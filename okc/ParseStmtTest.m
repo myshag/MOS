@@ -7,6 +7,7 @@ module ParseStmtTest;
 import Ast, AstShow, Diag, Out, ParseStmt, PState, Scan, Strings;
 
 var
+  bad: integer;
   t: Ast.Tree;
   d: Diag.List;
   p: PState.Parser;
@@ -96,6 +97,23 @@ begin
   assert(PState.Failed(p));
   assert(Diag.Errors(d) = 1)
 end Fails;
+
+(*@ purpose: Проверить, что разбор src остановлен ошибкой с текстом msg; несовпадение
+      печатается и считается в bad.
+    modifies: state
+*)
+procedure FailsWith(src, msg: array of char);
+  var m: array Diag.MaxText of char;
+begin
+  Start(src);
+  root := ParseStmt.Seq(p);
+  m[0] := 0X;
+  if Diag.Errors(d) >= 1 then Diag.GetText(d, 0, m) end;
+  if ~PState.Failed(p) or (Diag.Errors(d) # 1) or (m # msg) then
+    Out.String("FailsWith: "); Out.String(src); Out.String(" -> "); Out.String(m); Out.Ln;
+    inc(bad)
+  end
+end FailsWith;
 
 begin
   (* пусто *)
@@ -265,5 +283,22 @@ begin
   ParseStmt.AppendAnnots(p, first, last);
   assert((first = Ast.NoNode) & (Diag.Errors(d) = 1));
 
+
+  (* текст каждой ошибки разбора *)
+  bad := 0;
+  FailsWith("case x of 1 y := 1 else end", "colon expected");
+  FailsWith("while x y := 1 end", "do expected");
+  FailsWith("case x of 1: y := 1 end", "else expected");
+  FailsWith("if x then y := 1", "end expected");
+  FailsWith("for 1 := 1 to 2 do end", "identifier expected");
+  FailsWith("loop end", "loop, exit and with are not supported");
+  FailsWith("case x 1: y := 1 else end", "of expected");
+  FailsWith("f(1", "right parenthesis expected");
+  FailsWith("if x y := 1 end", "then expected");
+  FailsWith("for i := 1 2 do end", "to expected");
+  FailsWith("repeat y := 1", "until expected");
+  FailsWith("x := 1; )", "statement expected");
+  FailsWith("for i 1 to 2 do end", "assignment expected");
+  assert(bad = 0);
   Out.String("ParseStmtTest: OK"); Out.Ln
 end ParseStmtTest.

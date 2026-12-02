@@ -61,6 +61,18 @@ begin
   assert(Diag.Errors(d) = n)
 end Check;
 
+(*@ purpose: Разобрать text и проверить, что первая ошибка имеет текст msg.
+    modifies: state
+*)
+procedure ErrorWith(text, msg: array of char);
+  var m: array Diag.MaxText of char;
+begin
+  Parse(text);
+  assert(Diag.Errors(d) >= 1);
+  Diag.GetText(d, 0, m);
+  assert(m = msg)
+end ErrorWith;
+
 begin
   (* заголовок модуля: позиции и сжатые пробелы *)
   Parse(" module: IntStack`    kind: adt`    purpose: Stack  of~~ints.`    invariant 100: Valid`");
@@ -188,5 +200,18 @@ begin
   Check(" kind: a`", 1, 0);
   Check("kind: a`kind: b`", 2, 0);
 
+
+  (* текст каждой ошибки разбора аннотации *)
+  ErrorWith(" ", "empty annotation");
+  ErrorWith(" just words", "clause expected");
+  ErrorWith(" purpose:", "clause text expected");
+  ErrorWith(" pre: x > 0", "code or - expected");
+  ErrorWith(" pre 1000000: x > 0", "code too large");
+  ErrorWith(" old: x", "name expected");
+  ErrorWith(" old aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: x", "name too long");
+  ErrorWith(" purpose 5: x", "unexpected code or name");
+  s[0] := 0X;
+  for i := 0 to Annot.MaxClauses do Strings.Append(" note: x`", s) end;
+  ErrorWith(s, "too many clauses");
   Out.String("AnnotTest: OK"); Out.Ln
 end AnnotTest.

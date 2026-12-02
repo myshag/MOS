@@ -154,6 +154,17 @@ begin
   assert(PState.Mk(p, Ast.NNil, 1, 1) = Ast.NoNode);
   assert(PState.Failed(p));
   assert(Diag.Errors(d) = 1);
+  Diag.GetText(d, 0, s); assert(s = "too many nodes");
+
+  (* строки кончились: остановка *)
+  Start("x");
+  for i := 0 to 4000 - 2 do s[i] := "a" end;
+  s[4000 - 1] := 0X;
+  for i := 1 to Ast.MaxStringBytes div 4000 do k := Ast.AddString(t, s) end;
+  assert(~Ast.CanAddString(t, "x"));
+  assert(PState.LexemeStr(p) = Ast.NoStr);
+  assert(PState.Failed(p));
+  Diag.GetText(d, 0, s); assert(s = "too many strings");
 
   (* аннотации: пропуск, очередь, TakeAnnots *)
   Start("(*@ pre 1: a *) (*@ pre 2: b *)`  x (*@ post 3: c *) y");
@@ -208,6 +219,7 @@ begin
   Start(big);
   assert(PState.Failed(p));
   assert(Diag.Errors(d) = 1);
+  Diag.GetText(d, 0, s); assert(s = "too many annotations");
 
   (* незакрытый комментарий: ошибка сканера, разбор без второго сообщения *)
   Start("x (* abc");

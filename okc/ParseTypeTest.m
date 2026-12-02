@@ -7,6 +7,7 @@ module ParseTypeTest;
 import Ast, AstShow, Diag, Out, ParseType, PState, Scan, Strings;
 
 var
+  bad: integer;
   t: Ast.Tree;
   d: Diag.List;
   p: PState.Parser;
@@ -82,6 +83,23 @@ begin
   if re = Ast.NoNode then s[0] := 0X end;
   assert(s = result)
 end CheckPars;
+
+(*@ purpose: Проверить, что разбор src остановлен ошибкой с текстом msg; несовпадение
+      печатается и считается в bad.
+    modifies: state
+*)
+procedure FailsWith(src, msg: array of char);
+  var m: array Diag.MaxText of char;
+begin
+  Start(src);
+  root := ParseType.Type(p);
+  m[0] := 0X;
+  if Diag.Errors(d) >= 1 then Diag.GetText(d, 0, m) end;
+  if ~PState.Failed(p) or (Diag.Errors(d) # 1) or (m # msg) then
+    Out.String("FailsWith: "); Out.String(src); Out.String(" -> "); Out.String(m); Out.Ln;
+    inc(bad)
+  end
+end FailsWith;
 
 begin
   (* имена *)
@@ -231,5 +249,24 @@ begin
   assert(Diag.Errors(d) = 1);
   assert((first = Ast.NoNode) & (last = Ast.NoNode));
 
+
+  (* текст каждой ошибки разбора *)
+  bad := 0;
+  FailsWith("record x integer end", "colon expected");
+  FailsWith("record x: integer", "end expected");
+  FailsWith("procedure (var: integer)", "identifier expected");
+  FailsWith("M.", "identifier expected");
+  FailsWith("array 10 integer", "of expected");
+  FailsWith("procedure (a*: integer)", "parameters cannot be exported");
+  FailsWith("record x-: integer end", "read-only export mark is not supported");
+  FailsWith("record (T) x: integer end", "record extension is not supported");
+  FailsWith("procedure (a: integer", "right parenthesis expected");
+  FailsWith("pointer R", "to expected");
+  FailsWith("+", "type expected");
+  text := "record a";
+  for i := 1 to ParseType.MaxNames do Strings.Append(", a", text) end;
+  Strings.Append(": integer end", text);
+  FailsWith(text, "too many names in one declaration");
+  assert(bad = 0);
   Out.String("ParseTypeTest: OK"); Out.Ln
 end ParseTypeTest.

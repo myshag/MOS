@@ -186,7 +186,7 @@ begin
       variant: s.size - s.pos
   *)
   while IsLetter(s.src[s.pos]) or IsDigit(s.src[s.pos]) do Take(s, tooLong) end;
-  if tooLong then Fail(s, d, "identifier too tooLong") else s.kind := KeywordKind(s.lex) end
+  if tooLong then Fail(s, d, "identifier too long") else s.kind := KeywordKind(s.lex) end
 end ReadIdent;
 
 (*@ purpose: Вычислить значение первых n знаков лексемы в системе base.
@@ -277,7 +277,7 @@ begin
     s.kind := Int;
     if ~tooLong then SetValue(s, d, 10, s.lexLen) end
   end;
-  if tooLong then Fail(s, d, "number too tooLong") end
+  if tooLong then Fail(s, d, "number too long") end
 end ReadNumber;
 
 (*@ purpose: Прочитать строку в кавычках; текст лексемы -- без кавычек.
@@ -299,7 +299,7 @@ begin
   end;
   if c = 0X then Fail(s, d, "string not terminated") else Advance(s) end;
   if nl then Fail(s, d, "line break in string")
-  elsif tooLong then Fail(s, d, "string too tooLong")
+  elsif tooLong then Fail(s, d, "string too long")
   end
 end ReadString;
 
@@ -422,7 +422,7 @@ begin
     s.kind := Annotation;
     ReadComment(s, true, closed, tooLong);
     if ~closed then Fail(s, d, "annotation not terminated")
-    elsif tooLong then Fail(s, d, "annotation too tooLong")
+    elsif tooLong then Fail(s, d, "annotation too long")
     end
   else
     ReadSymbol(s, d)

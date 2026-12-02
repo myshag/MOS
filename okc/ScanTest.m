@@ -69,6 +69,38 @@ begin
   assert(Scan.Kind(sc) = Scan.Eof)
 end ExpectIllegal;
 
+(*@ purpose: Прочитать text до конца и проверить единственную ошибку с текстом msg.
+    modifies: state
+*)
+procedure ErrorWith(text, msg: array of char);
+  var m: array Diag.MaxText of char; guard: integer;
+begin
+  Start(text); guard := 0;
+  (*@ invariant -: прочитано guard лексем
+      variant: 100 - guard
+  *)
+  while (Scan.Kind(sc) # Scan.Eof) & (guard < 100) do Scan.Next(sc, d); inc(guard) end;
+  assert(Diag.Errors(d) = 1);
+  Diag.GetText(d, 0, m);
+  assert(m = msg)
+end ErrorWith;
+
+(*@ purpose: Заполнить big текстом: prefix, затем n знаков c, затем suffix.
+    modifies: big
+*)
+procedure Fill(prefix: array of char; c: char; n: integer; suffix: array of char);
+  var j: integer;
+begin
+  copy(prefix, big);
+  j := Strings.Length(big);
+  (*@ invariant -: big[0..j) -- prefix и уже записанные знаки c
+      variant: n
+  *)
+  while n > 0 do big[j] := c; inc(j); dec(n) end;
+  big[j] := 0X;
+  Strings.Append(suffix, big)
+end Fill;
+
 begin
   (* пустой текст *)
   Start("");
@@ -230,5 +262,20 @@ begin
   big[len(big) - 1] := 0X;
   ExpectIllegal(big);
 
+
+  (* текст каждой ошибки сканера *)
+  ErrorWith("$", "illegal character");
+  ErrorWith("'abc", "string not terminated");
+  ErrorWith("'ab`c'", "line break in string");
+  ErrorWith("99999999999999999999", "number too large");
+  ErrorWith("100X", "character code too large");
+  ErrorWith("1A.5", "hexadecimal digit in real number");
+  ErrorWith("1.5E", "digit expected in exponent");
+  ErrorWith("(* abc", "comment not terminated");
+  ErrorWith("(*@ abc", "annotation not terminated");
+  Fill("", "1", 4500, ""); ErrorWith(big, "number too long");
+  Fill("", "a", 4500, ""); ErrorWith(big, "identifier too long");
+  Fill('"', "a", 4500, '"'); ErrorWith(big, "string too long");
+  Fill("(*@ ", "a", 4500, " *)"); ErrorWith(big, "annotation too long");
   Out.String("ScanTest: OK"); Out.Ln
 end ScanTest.

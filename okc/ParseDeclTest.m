@@ -7,6 +7,7 @@ module ParseDeclTest;
 import Ast, AstShow, Diag, Out, ParseDecl, PState, Scan, Strings;
 
 var
+  bad: integer;
   t: Ast.Tree;
   d: Diag.List;
   p: PState.Parser;
@@ -89,6 +90,23 @@ begin
     n := Ast.Next(t, n)
   end
 end Items;
+
+(*@ purpose: Проверить, что разбор src остановлен ошибкой с текстом msg; несовпадение
+      печатается и считается в bad.
+    modifies: state
+*)
+procedure FailsWith(src, msg: array of char);
+  var m: array Diag.MaxText of char;
+begin
+  Start(src);
+  root := ParseDecl.Module(p);
+  m[0] := 0X;
+  if Diag.Errors(d) >= 1 then Diag.GetText(d, 0, m) end;
+  if ~PState.Failed(p) or (Diag.Errors(d) # 1) or (m # msg) then
+    Out.String("FailsWith: "); Out.String(src); Out.String(" -> "); Out.String(m); Out.Ln;
+    inc(bad)
+  end
+end FailsWith;
 
 begin
   (* пустой модуль и заголовок *)
@@ -232,5 +250,26 @@ begin
   root := ParseDecl.Imports(p);
   assert((root = Ast.NoNode) & (Diag.Errors(d) = 1));
 
+
+  (* текст каждой ошибки разбора *)
+  bad := 0;
+  FailsWith("module M; const C 1; end M.", "= expected");
+  FailsWith("module M; type T integer; end M.", "= expected");
+  FailsWith("module M; end M", "dot expected");
+  FailsWith("module M; begin x := 1 M.", "end expected");
+  FailsWith("module M; import 1; end M.", "identifier expected");
+  FailsWith("module M; import A := B; end M.", "import aliases are not supported");
+  FailsWith("module M; procedure (r: R) P; end P; end M.", "methods are not supported");
+  FailsWith("M; end M.", "module expected");
+  FailsWith("module 1; end M.", "module name expected");
+  FailsWith("module M; end N.", "name after end does not match");
+  FailsWith("module M; end .", "name expected after end");
+  FailsWith("module M; procedure P; procedure Q; end Q; end P; end M.",
+    "nested procedures are not supported");
+  FailsWith("module M; var x-: integer; end M.", "read-only export mark is not supported");
+  FailsWith("module M; const C* - 1; end M.", "= expected");
+  FailsWith("module M end M.", "semicolon expected");
+  FailsWith("module M; end M. x", "text after the end of the module");
+  assert(bad = 0);
   Out.String("ParseDeclTest: OK"); Out.Ln
 end ParseDeclTest.

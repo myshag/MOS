@@ -7,6 +7,7 @@ module ParseExprTest;
 import Ast, AstShow, Diag, Out, ParseExpr, PState, Scan, Strings;
 
 var
+  bad: integer;
   t: Ast.Tree;
   d: Diag.List;
   p: PState.Parser;
@@ -93,6 +94,23 @@ begin
     n := Ast.Next(t, n)
   end
 end ShowItems;
+
+(*@ purpose: Проверить, что разбор src остановлен ошибкой с текстом msg; несовпадение
+      печатается и считается в bad.
+    modifies: state
+*)
+procedure FailsWith(src, msg: array of char);
+  var m: array Diag.MaxText of char;
+begin
+  Start(src);
+  root := ParseExpr.Expr(p);
+  m[0] := 0X;
+  if Diag.Errors(d) >= 1 then Diag.GetText(d, 0, m) end;
+  if ~PState.Failed(p) or (Diag.Errors(d) # 1) or (m # msg) then
+    Out.String("FailsWith: "); Out.String(src); Out.String(" -> "); Out.String(m); Out.Ln;
+    inc(bad)
+  end
+end FailsWith;
 
 begin
   (* литералы *)
@@ -235,9 +253,11 @@ begin
   Start("M.");
   root := ParseExpr.Qualident(p);
   assert(PState.Failed(p) & (Diag.Errors(d) = 1));
+  Diag.GetText(d, 0, s); assert(s = "identifier expected");
   Start("1");
   root := ParseExpr.Qualident(p);
   assert(PState.Failed(p) & (Diag.Errors(d) = 1));
+  Diag.GetText(d, 0, s); assert(s = "identifier expected");
   Start("M.T");
   root := ParseExpr.Qualident(p);
   assert(~PState.Failed(p));
@@ -309,5 +329,22 @@ begin
   assert(Diag.Errors(d) = 1);
   assert(Ast.Count(t) <= 4);
 
+
+  (* текст каждой ошибки разбора *)
+  bad := 0;
+  FailsWith("(a + b", ") expected");
+  FailsWith("f(a, b", ") expected");
+  FailsWith("a[1", "] expected");
+  FailsWith("{1, 2", "} expected");
+  FailsWith("a + ", "expression expected");
+  FailsWith("a.", "field name expected");
+  FailsWith("a is T", "is is not supported");
+  Start("1"); root := ParseExpr.Qualident(p);
+  assert(PState.Failed(p) & (Diag.Errors(d) = 1));
+  Diag.GetText(d, 0, s); assert(s = "identifier expected");
+  Start("1"); root := ParseExpr.Designator(p);
+  assert(PState.Failed(p) & (Diag.Errors(d) = 1));
+  Diag.GetText(d, 0, s); assert(s = "identifier expected");
+  assert(bad = 0);
   Out.String("ParseExprTest: OK"); Out.Ln
 end ParseExprTest.
