@@ -4,7 +4,7 @@
 OBC = obc -rsb -j0
 BUILD = build
 
-TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest LintNamesTest LintFrameTest LintSizeTest LintTextTest
+TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest LintNamesTest LintFrameTest LintSizeTest LintTextTest NamesTest TypesTest
 
 .PHONY: test clean lint all
 
@@ -58,6 +58,12 @@ $(BUILD)/LintSizeTest: Diag.m Scan.m Ast.m AstShow.m PState.m ParseExpr.m ParseT
 
 $(BUILD)/LintTextTest: Diag.m LintText.m LintTextTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o LintTextTest $(addprefix ../,$^)
+
+$(BUILD)/NamesTest: Names.m NamesTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o NamesTest $(addprefix ../,$^)
+
+$(BUILD)/TypesTest: Types.m TypesTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o TypesTest $(addprefix ../,$^)
 
 $(BUILD)/okc: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m Okc.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o okc $(addprefix ../,$^)
