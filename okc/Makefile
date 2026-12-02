@@ -4,7 +4,7 @@
 OBC = obc -rsb -j0
 BUILD = build
 
-TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest LintNamesTest LintFrameTest LintSizeTest LintTextTest NamesTest TypesTest TypeRelTest SymbolsTest SemTest PredefTest CheckOpsTest CheckExprTest CheckTypeTest CheckStmtTest
+TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest LintNamesTest LintFrameTest LintSizeTest LintTextTest NamesTest TypesTest TypeRelTest SymbolsTest SemTest PredefTest CheckOpsTest CheckExprTest CheckTypeTest CheckStmtTest CheckDeclTest
 
 .PHONY: test clean lint all
 
@@ -101,3 +101,5 @@ $(BUILD)/CheckTypeTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m 
 	cd $(BUILD) && $(OBC) -o CheckTypeTest $(addprefix ../,$^)
 $(BUILD)/CheckStmtTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m CheckCtx.m CheckAccess.m CheckOps.m Predef.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckStmtTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o CheckStmtTest $(addprefix ../,$^)
+$(BUILD)/CheckDeclTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m CheckCtx.m CheckAccess.m CheckOps.m Predef.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckBody.m CheckDecl.m CheckDeclTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o CheckDeclTest $(addprefix ../,$^)

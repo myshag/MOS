@@ -70,6 +70,21 @@ begin
   Diag.Add(c.diag, Diag.Error, Ast.Line(c.tree, n), Ast.Col(c.tree, n), text)
 end Fail;
 
+(*@ purpose: Число ошибок в диагностиках контекста (чтобы не сообщать следствие уже найденной).
+    pre 20: c # nil
+    post 60: result >= 0
+    modifies: -
+    example: Errors(c) = 0 для нового контекста с пустым списком диагностик
+*)
+procedure Errors*(c: Ctx): integer;
+  var result: integer;
+begin
+  assert(c # nil, 20);
+  result := Diag.Errors(c.diag);
+  assert(result >= 0, 60);
+  return result
+end Errors;
+
 (*@ purpose: Тип строкового литерала длины length (создаётся при первом обращении).
     pre 20: c # nil
     pre 21: (length >= 0) & (length <= MaxStrLen)
@@ -116,5 +131,35 @@ begin
   assert(result >= -1, 60);
   return result
 end NameId;
+
+(*@ purpose: Объявить в текущей области c.scope объект вида kind с именем узла n и типом ty;
+      отметить экспорт (exported) и записать объект и тип в Sem узла n. NoObj с сообщением об
+      ошибке, если имя неверно, уже объявлено в этой области или таблица заполнена.
+    pre 20: c # nil
+    pre 21: Ast.IsNode(c.tree, n)
+    pre 22: (kind >= Symbols.OConst) & (kind <= Symbols.MaxKind) & (ty >= 0)
+    post 60: (result = Symbols.NoObj) or (result < Symbols.ObjCount(c.syms))
+    modifies: c.diag^, c.names^, c.syms^, c.sem^
+    example: Declare(c, n, Symbols.OVar, Types.TInt, false) для описания var x: integer
+*)
+procedure Declare*(c: Ctx; n, kind, ty: integer; exported: boolean): integer;
+  var result, id: integer;
+begin
+  assert(c # nil, 20);
+  assert(Ast.IsNode(c.tree, n), 21);
+  assert((kind >= Symbols.OConst) & (kind <= Symbols.MaxKind) & (ty >= 0), 22);
+  result := Symbols.NoObj;
+  id := NameId(c, n);
+  if id < 0 then Fail(c, n, "invalid name")
+  elsif Symbols.Find(c.syms, c.scope, id) # Symbols.NoObj then Fail(c, n, "duplicate declaration")
+  elsif Symbols.ObjCount(c.syms) >= Symbols.MaxObjects then Fail(c, n, "too many declarations")
+  else
+    result := Symbols.Add(c.syms, c.scope, kind, id, ty);
+    if exported then Symbols.Set(c.syms, result, Symbols.FFlags, Symbols.Exported) end;
+    Sem.Set(c.sem, n, ty, result)
+  end;
+  assert((result = Symbols.NoObj) or (result < Symbols.ObjCount(c.syms)), 60);
+  return result
+end Declare;
 
 end CheckCtx.

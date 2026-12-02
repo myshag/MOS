@@ -12,9 +12,10 @@
 *)
 module CheckType;
 
-import Ast, CheckAtom, CheckCtx, CheckExpr, Sem, Types;
+import Ast, CheckAtom, CheckCtx, CheckExpr, Sem, Symbols, Types;
 
 const
+  Pending* = 1;          (* Aux объекта-типа: описание ещё не разрешено *)
   MaxDims = 8;           (* наибольшее число длин в одном массиве *)
   MaxLength = 2147483647;
 
@@ -28,7 +29,8 @@ const
 *)
 procedure ^ Resolve*(c: CheckCtx.Ctx; n: integer; direct: boolean): integer;
 
-(*@ purpose: Разрешить имя типа n (простое или M.T): тип или 0 с ошибкой.
+(*@ purpose: Разрешить имя типа n (простое или M.T): тип или 0 с ошибкой; имя типа, описание
+      которого ещё не разрешено (Aux = Pending), -- ошибка использования до описания.
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NIdent)
     post 60: (result >= 0) & (result < Types.Count(c.types))
@@ -56,6 +58,10 @@ begin
   end;
   if CheckAtom.IsNonValue(c, n) or (result # Types.NoType) & ~CheckAtom.IsTypeName(c, n) then
     CheckCtx.Fail(c, n, "type name expected"); result := Types.NoType
+  elsif (result = Types.NoType) & CheckAtom.IsTypeName(c, n) then
+    if Symbols.Get(c.syms, Sem.ObjOf(c.sem, n), Symbols.FAux) = Pending then
+      CheckCtx.Fail(c, n, "type is used before its declaration")
+    end
   end;
   assert((result >= 0) & (result < Types.Count(c.types)), 60);
   return result

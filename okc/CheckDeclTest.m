@@ -1,0 +1,184 @@
+(*@ module: CheckDeclTest
+    kind: test
+    purpose: Тесты контракта CheckDecl (и CheckData, CheckTypeDecl, CheckProcDecl, CheckBody).
+*)
+module CheckDeclTest;
+
+import Ast, CheckCtx, CheckDecl, Diag, Names, Out, ParseDecl, Predef, PState, Strings, Symbols,
+  Types;
+
+var
+  n: Names.Table;
+  ty: Types.Table;
+  sy: Symbols.Table;
+  d: Diag.List;
+  c: CheckCtx.Ctx;
+  reg, bad: integer;
+  buf, lib: array 2048 of char;
+
+(*@ purpose: Начать текст в buf.
+    modifies: buf
+*)
+procedure Put(text: array of char);
+begin
+  copy(text, buf)
+end Put;
+
+(*@ purpose: Дописать text в buf через пробел.
+    modifies: buf
+*)
+procedure Add(text: array of char);
+begin
+  Strings.Append(" ", buf); Strings.Append(text, buf)
+end Add;
+
+(*@ purpose: Разобрать и проверить модуль text в общих таблицах с реестром reg.
+    modifies: state
+*)
+procedure Check(text: array of char);
+  var t: Ast.Tree; p: PState.Parser; root: integer;
+begin
+  d := Diag.New();
+  t := Ast.New();
+  p := PState.New(text, t, d);
+  root := ParseDecl.Module(p);
+  if PState.Failed(p) then Out.String("parse: "); Out.String(text); Out.Ln end;
+  assert(~PState.Failed(p));
+  c := CheckCtx.New(t, d, n, ty, sy);
+  CheckDecl.Module(c, root, reg)
+end Check;
+
+(*@ purpose: Новые таблицы с проверенным модулем Lib в реестре.
+    modifies: state
+*)
+procedure Fresh;
+begin
+  n := Names.New(); ty := Types.New(); sy := Symbols.New();
+  Predef.Install(n, sy);
+  reg := Symbols.NewScope(sy, Symbols.Universe);
+  Check(lib);
+  assert(Diag.Errors(d) = 0)
+end Fresh;
+
+(*@ purpose: Проверить, что модуль text проходит без ошибок; иначе печать и bad + 1.
+    modifies: state
+*)
+procedure Ok(text: array of char);
+  var m: array Diag.MaxText of char;
+begin
+  Fresh;
+  Check(text);
+  if Diag.Errors(d) # 0 then
+    Diag.GetText(d, 0, m);
+    Out.String(text); Out.String(" -> "); Out.String(m); Out.Ln; inc(bad)
+  end
+end Ok;
+
+(*@ purpose: Проверить, что модуль text даёт ровно одну ошибку с текстом msg.
+    modifies: state
+*)
+procedure Bad(text, msg: array of char);
+  var m: array Diag.MaxText of char;
+begin
+  Fresh;
+  Check(text);
+  m[0] := 0X;
+  if Diag.Total(d) >= 1 then Diag.GetText(d, 0, m) end;
+  if (Diag.Errors(d) # 1) or (m # msg) then
+    Out.String(text); Out.String(" -> "); Out.Int(Diag.Errors(d), 0); Out.String(" ");
+    Out.String(m); Out.Ln; inc(bad)
+  end
+end Bad;
+
+begin
+  bad := 0;
+  Put("module Lib; const Max* = 10; Hidden = 1; Name* = 'abc';");
+  Add("type T* = integer; Node* = pointer to NodeDesc;");
+  Add("NodeDesc* = record val*: integer; next*: Node end;");
+  Add("procedure Put*(x: integer); begin end Put;");
+  Add("procedure Get*(): integer; begin return 1 end Get; end Lib.");
+  copy(buf, lib);
+  (* правильные модули *)
+  Ok("module M; end M.");
+  Ok("module M; import Lib; var x: integer; begin x := Lib.Max; Lib.Put(x); x := Lib.Get() end M.");
+  Ok("module M; import Lib; var s: array 8 of char; begin copy(Lib.Name, s) end M.");
+  Put("module M; import Lib; var p: Lib.Node; v: Lib.T;");
+  Add("begin new(p); p.next := nil; v := p.val end M.");
+  Ok(buf);
+  Put("module M; const A = 2; B = A * 3; S = 'xy'; R = 1.5; C = 'c'; Neg = -R; S2 = S;");
+  Add("var a: array B of char; begin a[0] := C; a := S end M.");
+  Ok(buf);
+  Put("module M; type List = pointer to Node; Node = record v: integer; next: List end;");
+  Add("Pair = record a, b: Node end; Arr = array 4 of Pair;");
+  Add("Cmp = procedure (a, b: integer): boolean;");
+  Add("var l: List; begin new(l); l.next := l; l.next.v := 1 end M.");
+  Ok(buf);
+  Put("module M; type Vec = pointer to array of integer; var v: Vec;");
+  Add("begin new(v, 10); v[0] := 1 end M.");
+  Ok(buf);
+  Put("module M; procedure F(x: integer; var y: integer): integer; const K = 1; var z: integer;");
+  Add("begin z := x + K; y := z; return z end F; var q: integer; begin q := F(1, q) end M.");
+  Ok(buf);
+  Put("module M; procedure ^ Odd(n: integer): boolean;");
+  Add("procedure Even(n: integer): boolean; var r: boolean;");
+  Add("begin if n = 0 then r := true else r := Odd(n - 1) end; return r end Even;");
+  Add("procedure Odd(n: integer): boolean; var r: boolean;");
+  Add("begin if n = 0 then r := false else r := Even(n - 1) end; return r end Odd;");
+  Add("end M.");
+  Ok(buf);
+  Put("module M; procedure P(a: array of char; var b: array of integer); var i: integer;");
+  Add("begin i := len(a); b[0] := i end P; end M.");
+  Ok(buf);
+  Put("module M; procedure Rec(n: integer): integer; var r: integer;");
+  Add("begin r := 0; if n > 0 then r := Rec(n - 1) end; return r end Rec; end M.");
+  Ok(buf);
+
+  (* импорт *)
+  Bad("module M; import Nope; end M.", "unknown module");
+  Bad("module M; import Lib, Lib; end M.", "duplicate declaration");
+  Bad("module M; import Lib; var x: integer; begin x := Lib.Hidden end M.",
+    "name is not exported by the module");
+  Bad("module Lib; end Lib.", "duplicate module");
+  (* константы *)
+  Bad("module M; const A = 1; A = 2; end M.", "duplicate declaration");
+  Bad("module M; var x: integer; const A = x; end M.", "constant expression expected");
+  Bad("module M; const A = B; B = 1; end M.", "undeclared identifier");
+  Bad("module M; const A = 1.5 * 2.0; end M.", "constant expression expected");
+  Bad("module M; const A = 1 div 0; end M.", "division by zero");
+  (* типы *)
+  Bad("module M; type T = integer; T = char; end M.", "duplicate declaration");
+  Bad("module M; type A = B; B = integer; end M.", "type is used before its declaration");
+  Bad("module M; type R = record a: A end; A = array 2 of integer; end M.",
+    "type is used before its declaration");
+  Bad("module M; type R = record x: R end; end M.", "recursive record type");
+  Bad("module M; type R = record x: array 2 of R end; end M.", "recursive record type");
+  Bad("module M; type S = record r: integer end; R = record x: array 2 of S; y: R end; end M.",
+    "recursive record type");
+  Bad("module M; type A = array of integer; end M.", "open array in a type declaration");
+  Bad("module M; type P = pointer to integer; end M.", "pointer base must be a record or an array");
+  Bad("module M; type T = U; end M.", "undeclared identifier");
+  (* переменные *)
+  Bad("module M; var x: integer; x: char; end M.", "duplicate declaration");
+  Bad("module M; var x: array of integer; end M.", "open array as a variable type");
+  Bad("module M; var x: Undefined; end M.", "undeclared identifier");
+  Bad("module M; var x: integer; begin x := 'abc' end M.", "incompatible assignment");
+  (* процедуры *)
+  Bad("module M; procedure P; end P; procedure P; end P; end M.", "duplicate declaration");
+  Bad("module M; procedure ^ P(x: integer); procedure P(x: char); begin end P; end M.",
+    "procedure differs from its forward declaration");
+  Bad("module M; procedure ^ P; end M.", "forward procedure is not defined");
+  Bad("module M; procedure P; begin Q end P; procedure Q; begin end Q; end M.",
+    "undeclared identifier");
+  Bad("module M; procedure P(x: integer); var x: char; begin end P; end M.",
+    "duplicate declaration");
+  Bad("module M; procedure P(x: integer); begin x := 'a' end P; end M.", "incompatible assignment");
+  Bad("module M; procedure F(): integer; begin return 'a' end F; end M.",
+    "incompatible return value");
+  Bad("module M; procedure P; begin end P; begin return 1 end M.", "return outside a function");
+  Bad("module M; procedure P(var x: integer); begin end P; begin P(1) end M.",
+    "variable expected for a var parameter");
+  Bad("module M; procedure P; var y: integer; begin end P; begin y := 1 end M.",
+    "undeclared identifier");
+  assert(bad = 0);
+  Out.String("CheckDeclTest: OK"); Out.Ln
+end CheckDeclTest.
