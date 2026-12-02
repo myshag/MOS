@@ -46,7 +46,7 @@ PROCEDURE Count*(d: List): INTEGER;
   VAR result: INTEGER;
 BEGIN
   ASSERT(d # NIL, 20);
-  ASSERT(FALSE, 127); result := 0;
+  result := d.n;
   ASSERT((result >= 0) & (result <= MaxCount), 60);
   RETURN result
 END Count;
@@ -61,7 +61,7 @@ PROCEDURE Total*(d: List): INTEGER;
   VAR result: INTEGER;
 BEGIN
   ASSERT(d # NIL, 20);
-  ASSERT(FALSE, 127); result := 0;
+  result := d.total;
   ASSERT(result >= Count(d), 60);
   RETURN result
 END Total;
@@ -76,7 +76,7 @@ PROCEDURE Errors*(d: List): INTEGER;
   VAR result: INTEGER;
 BEGIN
   ASSERT(d # NIL, 20);
-  ASSERT(FALSE, 127); result := 0;
+  result := d.errors;
   ASSERT((result >= 0) & (result <= Total(d)), 60);
   RETURN result
 END Errors;
@@ -93,7 +93,7 @@ PROCEDURE Severity*(d: List; i: INTEGER): INTEGER;
 BEGIN
   ASSERT(d # NIL, 20);
   ASSERT((i >= 0) & (i < Count(d)), 21);
-  ASSERT(FALSE, 127); result := 0;
+  result := d.items[i].sev;
   ASSERT((result = Error) OR (result = Warning), 60);
   RETURN result
 END Severity;
@@ -110,7 +110,7 @@ PROCEDURE Line*(d: List; i: INTEGER): INTEGER;
 BEGIN
   ASSERT(d # NIL, 20);
   ASSERT((i >= 0) & (i < Count(d)), 21);
-  ASSERT(FALSE, 127); result := 0;
+  result := d.items[i].line;
   ASSERT(result >= 1, 60);
   RETURN result
 END Line;
@@ -127,7 +127,7 @@ PROCEDURE Col*(d: List; i: INTEGER): INTEGER;
 BEGIN
   ASSERT(d # NIL, 20);
   ASSERT((i >= 0) & (i < Count(d)), 21);
-  ASSERT(FALSE, 127); result := 0;
+  result := d.items[i].col;
   ASSERT(result >= 1, 60);
   RETURN result
 END Col;
@@ -146,7 +146,7 @@ BEGIN
   ASSERT(d # NIL, 20);
   ASSERT((i >= 0) & (i < Count(d)), 21);
   ASSERT(LEN(s) >= MaxText, 22);
-  ASSERT(FALSE, 127); s[0] := 0X;
+  COPY(d.items[i].text, s);
   ASSERT(Strings.Length(s) < MaxText, 60)
 END GetText;
 
@@ -159,7 +159,8 @@ END GetText;
 PROCEDURE New*(): List;
   VAR result: List;
 BEGIN
-  ASSERT(FALSE, 127); result := NIL;
+  NEW(result);
+  result.n := 0; result.total := 0; result.errors := 0;
   ASSERT(result # NIL, 60);
   ASSERT((Count(result) = 0) & (Total(result) = 0) & (Errors(result) = 0), 61);
   ASSERT(Valid(result), 100);
@@ -187,7 +188,7 @@ END New;
     example: Add(d, Error, 3, 5, "x") на новом d: Count(d) = 1, Errors(d) = 1, Line(d, 0) = 3
 *)
 PROCEDURE Add*(d: List; sev, line, col: INTEGER; text: ARRAY OF CHAR);
-  VAR oldCount, oldTotal, oldErrors: INTEGER;
+  VAR oldCount, oldTotal, oldErrors, j: INTEGER;
 BEGIN
   ASSERT(d # NIL, 20);
   ASSERT((sev = Error) OR (sev = Warning), 21);
@@ -197,7 +198,20 @@ BEGIN
   oldCount := Count(d);
   oldTotal := Total(d);
   oldErrors := Errors(d);
-  ASSERT(FALSE, 127);
+  IF d.n < MaxCount THEN
+    d.items[d.n].sev := sev; d.items[d.n].line := line; d.items[d.n].col := col;
+    j := 0;
+    (*@ invariant -: text[0..j) скопирован в начало буфера записи
+        variant: MaxText - 1 - j
+    *)
+    WHILE (j < LEN(text)) & (j < MaxText - 1) & (text[j] # 0X) DO
+      d.items[d.n].text[j] := text[j]; INC(j)
+    END;
+    d.items[d.n].text[j] := 0X;
+    INC(d.n)
+  END;
+  INC(d.total);
+  IF sev = Error THEN INC(d.errors) END;
   ASSERT(Total(d) = oldTotal + 1, 60);
   ASSERT((sev = Error) & (Errors(d) = oldErrors + 1)
     OR (sev = Warning) & (Errors(d) = oldErrors), 61);

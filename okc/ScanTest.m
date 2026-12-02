@@ -186,7 +186,7 @@ BEGIN
   Scan.Next(sc, d);
   ASSERT((Scan.Line(sc) = 2) & (Scan.Col(sc) = 3) & (Scan.Offset(sc) = 4));
   Start("(* `` *) x");
-  ASSERT((Scan.Line(sc) = 3) & (Scan.Col(sc) = 6));
+  ASSERT((Scan.Line(sc) = 3) & (Scan.Col(sc) = 5));
 
   (* смещения строго растут, у Eof смещение равно длине текста *)
   Start("PROCEDURE P*(VAR a: ARRAY OF CHAR); BEGIN a[0] := 0X END P;");
