@@ -1,0 +1,271 @@
+(*@ module: TypeRel
+    kind: lib
+    purpose: Отношения между типами Оберона-К: совпадение, совместимость по присваиванию, числа.
+    note: Числовые типы упорядочены integer < longint < real < longreal; меньший присваивается
+      большему, смешанная операция выполняется в большем. Строка совместима с массивом знаков
+      достаточной длины. Совпадение типов: один и тот же номер, либо массивы одной длины с
+      совпадающими элементами, либо процедурные типы с совпадающими результатом и параметрами
+      (глубина сравнения ограничена MaxDepth).
+*)
+module TypeRel;
+
+import Types;
+
+const
+  MaxDepth = 8;
+
+(*@ purpose: Ранг числового типа: integer 1, longint 2, real 3, longreal 4; иначе 0.
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t))
+    post 60: (result >= 0) & (result <= 4)
+    modifies: -
+    example: Rank(t, Types.TLong) = 2
+*)
+procedure Rank(t: Types.Table; a: integer): integer;
+  var result, k: integer;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)), 21);
+  k := Types.Kind(t, a);
+  if k = Types.TInt then result := 1
+  elsif k = Types.TLong then result := 2
+  elsif k = Types.TReal then result := 3
+  elsif k = Types.TLongReal then result := 4
+  else result := 0
+  end;
+  assert((result >= 0) & (result <= 4), 60);
+  return result
+end Rank;
+
+(*@ purpose: Тип a -- integer или longint.
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t))
+    modifies: -
+    example: IsInteger(t, Types.TInt) = true
+*)
+procedure IsInteger*(t: Types.Table; a: integer): boolean;
+  var result: boolean;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)), 21);
+  result := (Rank(t, a) = 1) or (Rank(t, a) = 2);
+  return result
+end IsInteger;
+
+(*@ purpose: Тип a -- числовой: integer, longint, real или longreal.
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t))
+    modifies: -
+    example: IsNumeric(t, Types.TReal) = true
+*)
+procedure IsNumeric*(t: Types.Table; a: integer): boolean;
+  var result: boolean;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)), 21);
+  result := Rank(t, a) > 0;
+  return result
+end IsNumeric;
+
+(*@ purpose: Тип a -- real или longreal.
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t))
+    modifies: -
+    example: IsReal(t, Types.TInt) = false
+*)
+procedure IsReal*(t: Types.Table; a: integer): boolean;
+  var result: boolean;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)), 21);
+  result := Rank(t, a) >= 3;
+  return result
+end IsReal;
+
+(*@ purpose: Общий тип результата смешанной операции: больший из двух числовых; иначе NoType.
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t))
+    post 60: (result = Types.NoType) or (result = a) or (result = b)
+    modifies: -
+    example: Common(t, Types.TInt, Types.TReal) = Types.TReal
+*)
+procedure Common*(t: Types.Table; a, b: integer): integer;
+  var result: integer;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t)), 21);
+  result := Types.NoType;
+  if (Rank(t, a) > 0) & (Rank(t, b) > 0) then
+    if Rank(t, a) >= Rank(t, b) then result := a else result := b end
+  end;
+  assert((result = Types.NoType) or (result = a) or (result = b), 60);
+  return result
+end Common;
+
+(*@ purpose: Тип a -- массив знаков (открытый или нет).
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t))
+    modifies: -
+    example: для array 8 of char результат true
+*)
+procedure IsCharArray*(t: Types.Table; a: integer): boolean;
+  var result: boolean;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)), 21);
+  result := (Types.Kind(t, a) = Types.KArray) & (Types.Kind(t, Types.Base(t, a)) = Types.TChar);
+  return result
+end IsCharArray;
+
+(*@ purpose: Совпадение типов a и b с ограничением глубины сравнения.
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t))
+    pre 22: depth >= 0
+    variant: depth
+    modifies: -
+    example: массивы из 8 знаков, созданные отдельно, совпадают
+*)
+procedure ^ SameD(t: Types.Table; a, b, depth: integer): boolean;
+
+(*@ purpose: Совпадение процедурных типов a и b: результаты и параметры (тип и признак var).
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t))
+    pre 22: (Types.Kind(t, a) = Types.KProc) & (Types.Kind(t, b) = Types.KProc)
+    pre 23: depth >= 1
+    variant: depth
+    modifies: -
+    example: два типа без параметров и результатов совпадают
+*)
+procedure SameProc(t: Types.Table; a, b, depth: integer): boolean;
+  var result: boolean; k, n: integer;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t)), 21);
+  assert((Types.Kind(t, a) = Types.KProc) & (Types.Kind(t, b) = Types.KProc), 22);
+  assert(depth >= 1, 23);
+  n := Types.MemberCount(t, a);
+  result := (n = Types.MemberCount(t, b)) & ((Types.Base(t, a) = Types.NoType)
+    = (Types.Base(t, b) = Types.NoType));
+  if result & (Types.Base(t, a) # Types.NoType) then
+    result := SameD(t, Types.Base(t, a), Types.Base(t, b), depth - 1)
+  end;
+  k := 0;
+  (*@ invariant -: result -- параметры 0..k-1 совпадают, если результат совпал
+      variant: n - k
+  *)
+  while result & (k < n) do
+    result := (Types.MemberFlag(t, a, k) = Types.MemberFlag(t, b, k))
+      & SameD(t, Types.MemberType(t, a, k), Types.MemberType(t, b, k), depth - 1);
+    inc(k)
+  end;
+  return result
+end SameProc;
+
+procedure SameD(t: Types.Table; a, b, depth: integer): boolean;
+  var result: boolean; k: integer;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t)), 21);
+  assert(depth >= 0, 22);
+  k := Types.Kind(t, a);
+  if a = b then result := true
+  elsif (depth = 0) or (k # Types.Kind(t, b)) then result := false
+  elsif k = Types.KArray then
+    result := (Types.Len(t, a) = Types.Len(t, b))
+      & SameD(t, Types.Base(t, a), Types.Base(t, b), depth - 1)
+  elsif k = Types.KProc then result := SameProc(t, a, b, depth)
+  else result := false
+  end;
+  return result
+end SameD;
+
+(*@ purpose: Типы a и b совпадают.
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t))
+    modifies: -
+    example: Same(t, Types.TInt, Types.TInt) = true
+*)
+procedure Same*(t: Types.Table; a, b: integer): boolean;
+  var result: boolean;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t)), 21);
+  result := SameD(t, a, b, MaxDepth);
+  return result
+end Same;
+
+(*@ purpose: Значение типа src можно присвоить переменной типа dst.
+    pre 20: t # nil
+    pre 21: (dst >= 1) & (dst < Types.Count(t)) & (src >= 1) & (src < Types.Count(t))
+    modifies: -
+    example: Assignable(t, Types.TReal, Types.TInt) = true, наоборот -- false
+*)
+procedure Assignable*(t: Types.Table; dst, src: integer): boolean;
+  var result: boolean; kd, ks: integer;
+begin
+  assert(t # nil, 20);
+  assert((dst >= 1) & (dst < Types.Count(t)) & (src >= 1) & (src < Types.Count(t)), 21);
+  kd := Types.Kind(t, dst); ks := Types.Kind(t, src);
+  if Same(t, dst, src) then result := true
+  elsif (Rank(t, dst) > 0) & (Rank(t, src) > 0) then result := Rank(t, src) <= Rank(t, dst)
+  elsif ks = Types.TNil then result := (kd = Types.KPointer) or (kd = Types.KProc)
+  elsif ks # Types.TString then result := false
+  elsif kd = Types.TChar then result := Types.Len(t, src) = 1
+  else result := IsCharArray(t, dst) & (Types.Len(t, dst) > Types.Len(t, src))
+  end;
+  return result
+end Assignable;
+
+(*@ purpose: Фактический аргумент типа actual подходит формальному параметру типа formal;
+      isVar -- параметр var. Открытый массив принимает любой массив с тем же элементом, а
+      параметр-значение типа array of char -- ещё и строку.
+    pre 20: t # nil
+    pre 21: (formal >= 1) & (formal < Types.Count(t)) & (actual >= 1) & (actual < Types.Count(t))
+    modifies: -
+    example: formal = array of char, actual = строка "ab", isVar = false -- true
+*)
+procedure ArgOK*(t: Types.Table; formal, actual: integer; isVar: boolean): boolean;
+  var result: boolean;
+begin
+  assert(t # nil, 20);
+  assert((formal >= 1) & (formal < Types.Count(t)) & (actual >= 1)
+    & (actual < Types.Count(t)), 21);
+  if (Types.Kind(t, formal) = Types.KArray) & (Types.Len(t, formal) = Types.Open) then
+    if Types.Kind(t, actual) = Types.KArray then
+      result := Same(t, Types.Base(t, formal), Types.Base(t, actual))
+    else
+      result := ~isVar & (Types.Kind(t, actual) = Types.TString) & IsCharArray(t, formal)
+    end
+  elsif isVar then result := Same(t, formal, actual)
+  else result := Assignable(t, formal, actual)
+  end;
+  return result
+end ArgOK;
+
+(*@ purpose: Значения типов a и b можно сравнить: на равенство (ordered = false) или на порядок.
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t))
+    modifies: -
+    example: Comparable(t, Types.TInt, Types.TReal, true) = true
+*)
+procedure Comparable*(t: Types.Table; a, b: integer; ordered: boolean): boolean;
+  var result, sa, sb: boolean;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t)), 21);
+  sa := (Types.Kind(t, a) = Types.TString) or IsCharArray(t, a);
+  sb := (Types.Kind(t, b) = Types.TString) or IsCharArray(t, b);
+  if IsNumeric(t, a) & IsNumeric(t, b) then result := true
+  elsif sa & sb then result := true
+  elsif (Types.Kind(t, a) = Types.TChar) & (Types.Kind(t, b) = Types.TChar) then result := true
+  elsif ordered then result := false
+  elsif (Types.Kind(t, a) = Types.TBool) or (Types.Kind(t, a) = Types.TSet) then
+    result := Same(t, a, b)
+  elsif (Types.Kind(t, a) = Types.TNil) or (Types.Kind(t, b) = Types.TNil) then
+    result := Assignable(t, a, b) or Assignable(t, b, a)
+  else result := Same(t, a, b)
+  end;
+  return result
+end Comparable;
+
+end TypeRel.
