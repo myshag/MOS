@@ -68,7 +68,7 @@ begin
     & (s.line >= 1) & (s.col >= 1) & (s.tokLine >= 1) & (s.tokCol >= 1)
     & (s.kind >= Eof) & (s.kind <= MaxKind)
     & (s.lexLen >= 0) & (s.lexLen < MaxLexeme) & (s.lex[s.lexLen] = 0X)
-    & (s.intVal >= 0)
+    & ((s.intVal >= 0) or (s.kind = Int))
 end Valid;
 
 (*@ purpose: Латинская буква.
@@ -139,6 +139,7 @@ end Take;
 *)
 procedure Fail(s: Scanner; d: Diag.List; msg: array of char);
 begin
+  s.intVal := 0;
   if s.kind # Illegal then
     s.kind := Illegal;
     Diag.Add(d, Diag.Error, s.tokLine, s.tokCol, msg)
@@ -189,10 +190,12 @@ begin
   if tooLong then Fail(s, d, "identifier too long") else s.kind := KeywordKind(s.lex) end
 end ReadIdent;
 
-(*@ purpose: Вычислить значение первых n знаков лексемы в системе base.
+(*@ purpose: Вычислить значение первых n знаков лексемы в системе base. Шестнадцатеричное число
+      из 16 значащих цифр со старшей цифрой 8..F -- отрицательное longint в дополнительном
+      коде, как в obc (8000000000000000H = min(longint)).
     pre 20: (base = 10) or (base = 16)
     pre 21: (n >= 0) & (n <= s.lexLen)
-    post -: при переполнении longint лексема объявлена ошибочной
+    post -: при переполнении лексема объявлена ошибочной
     modifies: s^, d^
 *)
 procedure SetValue(s: Scanner; d: Diag.List; base, n: integer);
@@ -201,13 +204,25 @@ begin
   assert((base = 10) or (base = 16), 20);
   assert((n >= 0) & (n <= s.lexLen), 21);
   v := 0; over := false; i := 0;
-  (*@ invariant -: ~over => v = значение s.lex[0..i); v >= 0
+  (*@ invariant -: s.lex[0..i) -- ведущие нули
+      variant: n - i
+  *)
+  while (i < n - 1) & (s.lex[i] = "0") do inc(i) end;
+  if (base = 16) & (n - i = 16) & (s.lex[i] >= "8") then
+    c := s.lex[i];
+    if IsDigit(c) then digit := ord(c) - ord("0") else digit := ord(c) - ord("A") + 10 end;
+    v := digit - 16; inc(i)
+  end;
+  (*@ invariant -: ~over => v = значение s.lex[0..i) (с поправкой на знак); |v| в пределах longint
       variant: n - i
   *)
   while i < n do
     c := s.lex[i];
     if IsDigit(c) then digit := ord(c) - ord("0") else digit := ord(c) - ord("A") + 10 end;
-    if v > (max(longint) - digit) div base then over := true else v := v * base + digit end;
+    if v < 0 then v := v * base + digit
+    elsif v > (max(longint) - digit) div base then over := true
+    else v := v * base + digit
+    end;
     inc(i)
   end;
   if over then Fail(s, d, "number too large") else s.intVal := v end
@@ -270,7 +285,9 @@ begin
     Take(s, tooLong);
     if c = "H" then s.kind := Int else s.kind := Char end;
     if ~tooLong then SetValue(s, d, 16, s.lexLen - 1) end;
-    if (s.kind = Char) & (s.intVal > 255) then Fail(s, d, "character code too large") end
+    if (s.kind = Char) & ((s.intVal < 0) or (s.intVal > 255)) then
+      Fail(s, d, "character code too large")
+    end
   elsif hex then
     Fail(s, d, "H or X expected after hexadecimal digits")
   else
@@ -543,7 +560,7 @@ end GetLexeme;
 (*@ purpose: Значение текущей лексемы Int или Char.
     pre 20: s # nil
     pre 21: (Kind(s) = Int) or (Kind(s) = Char)
-    post 60: result >= 0
+    post 60: (result >= 0) or (Kind(s) = Int)
     post 61: (Kind(s) # Char) or (result <= 255)
     modifies: -
     example: для текста "0FFH": IntValue(s) = 255; для "41X": IntValue(s) = 65
@@ -554,7 +571,7 @@ begin
   assert(s # nil, 20);
   assert((Kind(s) = Int) or (Kind(s) = Char), 21);
   result := s.intVal;
-  assert(result >= 0, 60);
+  assert((result >= 0) or (Kind(s) = Int), 60);
   assert((Kind(s) # Char) or (result <= 255), 61);
   return result
 end IntValue;

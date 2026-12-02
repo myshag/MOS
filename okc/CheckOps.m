@@ -205,11 +205,11 @@ begin
     end
   elsif (op = Scan.Plus) or (op = Scan.Minus) or (op = Scan.Times) then result := Arith(op, a, b, v)
   elsif op = Scan.KwDiv then
-    result := b # 0;
+    result := (b # 0) & ((b # -1) or (a # min(longint)));
     if result then v := a div b end
   elsif op = Scan.KwMod then
     result := b # 0;
-    if result then v := a mod b end
+    if result & (b = -1) then v := 0 elsif result then v := a mod b end
   elsif op = Scan.And then
     if (a # 0) & (b # 0) then v := 1 end
   elsif op = Scan.KwOr then

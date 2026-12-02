@@ -237,7 +237,12 @@ begin
   ExpectIllegal("'abc");
   ExpectIllegal("'ab`c'");
   ExpectIllegal("99999999999999999999");
-  ExpectIllegal("0FFFFFFFFFFFFFFFFH");
+  Start("8000000000000000H 0FFFFFFFFFFFFFFFFH 7FFFFFFFFFFFFFFFH 0FFFFFFFFH");
+  ExpectVal(Scan.Int, min(longint)); ExpectVal(Scan.Int, -1);
+  ExpectVal(Scan.Int, max(longint)); ExpectVal(Scan.Int, 4294967295);
+  assert(Diag.Errors(d) = 0);
+  ExpectIllegal("10000000000000000H");
+  ExpectIllegal("0FFFFFFFFFFFFFFFFX");
   ExpectIllegal("0FF");
   ExpectIllegal("100X");
   big[0] := chr(200); big[1] := 0X;

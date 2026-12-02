@@ -90,6 +90,9 @@ begin
   F(Scan.KwMod, -7, 2, 1);
   F(Scan.KwMod, 7, 2, 1);
   assert(~CheckOps.Fold(Scan.KwDiv, false, 1, 0, v));
+  assert(~CheckOps.Fold(Scan.KwDiv, false, min(longint), -1, v));
+  F(Scan.KwMod, min(longint), -1, 0);
+  F(Scan.KwDiv, min(longint), 1, min(longint));
   assert(~CheckOps.Fold(Scan.KwMod, false, 1, 0, v));
   assert(~CheckOps.Fold(Scan.Plus, false, max(longint), 1, v));
   assert(~CheckOps.Fold(Scan.Minus, false, min(longint), 1, v));

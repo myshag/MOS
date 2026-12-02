@@ -113,6 +113,9 @@ begin
   Put("module M; (*@ purpose: x`old o: x + 1`modifies: -`*) procedure P(x: integer); ");
   Add("var o: integer; begin o := (x +`1) end P; end M.");
   Clean;
+  Put("module M; (*@ purpose: x`old o:`modifies: -`*) procedure P(x: integer); ");
+  Add("var o: integer; begin o := x end P; end M.");
+  Clean;
 
   (* P-11, L-3 *)
   Put("module M; (*@ purpose: x`modifies: -`*) procedure F(): integer; begin end F; ");

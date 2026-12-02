@@ -142,7 +142,7 @@ begin
   Check("M.f(x)", "(call (. M f) x)");
   Check("f(g(x))", "(call f (call g x))");
   Check("a[i](x)", "(call ([] a i) x)");
-  Check("f(x)(y)", "(call (call f x) y)");
+  Leftover("f(x)(y)", "(call f x)");
 
   (* приоритеты и ассоциативность *)
   Check("a + b * c", "(+ a (* b c))");

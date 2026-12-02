@@ -152,9 +152,9 @@ end Remaining;
 (*@ purpose: Значение текущей лексемы Int или Char.
     pre 20: p # nil
     pre 21: (Kind(p) = Scan.Int) or (Kind(p) = Scan.Char)
-    post 60: result >= 0
+    post 60: (result >= 0) or (Kind(p) = Scan.Int)
     modifies: -
-    example: для текста " 0FFH": IntValue(p) = 255
+    example: для текста " 0FFH": IntValue(p) = 255; для "0FFFFFFFFFFFFFFFFH": -1
 *)
 procedure IntValue*(p: Parser): longint;
   var result: longint;
@@ -162,7 +162,7 @@ begin
   assert(p # nil, 20);
   assert((Kind(p) = Scan.Int) or (Kind(p) = Scan.Char), 21);
   result := Scan.IntValue(p.sc);
-  assert(result >= 0, 60);
+  assert((result >= 0) or (Kind(p) = Scan.Int), 60);
   return result
 end IntValue;
 

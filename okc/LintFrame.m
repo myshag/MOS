@@ -219,7 +219,7 @@ begin
       Diag.Add(d, Diag.Error, Annot.Line(a, i), Annot.Col(a, i),
         "P-9: old name is not a local variable")
     end;
-    if Annot.TextLength(a, i) < len(text) then
+    if (Annot.TextLength(a, i) > 0) & (Annot.TextLength(a, i) < len(text)) then
       Annot.GetText(a, i, text);
       if ~LintContract.ParseClause(text, t2, e)
           or ~HasSnapshot(t, Ast.Child(t, proc, 3), name, t2, e) then

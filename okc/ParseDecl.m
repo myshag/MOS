@@ -92,7 +92,8 @@ begin
       PState.Fail(p, "name after end does not match")
     else result := str
     end;
-    PState.Next(p)
+    PState.Next(p);
+    if PState.Failed(p) then result := Ast.NoStr end
   end;
   assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
   assert((result = Ast.NoStr) = PState.Failed(p), 61);
@@ -396,7 +397,7 @@ begin
   PState.Expect(p, Scan.KwEnd, "end expected");
   endStr := EndName(p, name);
   PState.Expect(p, Scan.Dot, "dot expected");
-  if ~PState.Failed(p) & (PState.Kind(p) # Scan.Eof) then
+  if ~PState.Failed(p) & ((PState.Kind(p) # Scan.Eof) or (PState.PendingCount(p) > 0)) then
     PState.Fail(p, "text after the end of the module")
   end;
   result := PState.Mk(p, Ast.NModule, line, col);

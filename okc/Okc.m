@@ -20,7 +20,6 @@ var
   i: integer;
 
 (*@ purpose: Прочитать файл name в buf; ok = false, если файл не открылся или слишком велик.
-    pre 20: name # ""
     post 60: ~ok or (buf[len(buf) - 1] = 0X)
     modifies: buf, ok
     example: для существующего файла ok = true
@@ -28,17 +27,15 @@ var
 procedure ReadFile(name: array of char; var ok: boolean);
   var f: Files.File; n: integer; c: char;
 begin
-  assert(name # "", 20);
-  ok := false; n := 0;
-  f := Files.Open(name, "r");
+  ok := false; n := 0; f := nil;
+  if name # "" then f := Files.Open(name, "r") end;
   if f # nil then
-    Files.ReadChar(f, c);
     (*@ invariant -: buf[0..n) -- прочитанные знаки файла
         variant: MaxFile - n
     *)
     while ~Files.Eof(f) & (n < MaxFile) do
-      buf[n] := c; inc(n);
-      Files.ReadChar(f, c)
+      Files.ReadChar(f, c);
+      buf[n] := c; inc(n)
     end;
     ok := Files.Eof(f);
     buf[n] := 0X;
@@ -73,14 +70,12 @@ begin
 end Report;
 
 (*@ purpose: Проверить один файл: разбор и линтер; ошибки печатаются, failed поднимается.
-    pre 20: name # ""
     modifies: io, failed
     example: файл с синтаксической ошибкой даёт одну строку диагностики и failed = true
 *)
 procedure CheckFile(name: array of char);
   var ok: boolean; d: Diag.List;
 begin
-  assert(name # "", 20);
   ReadFile(name, ok);
   if ~ok then
     Err.String(name); Err.String(": cannot read file"); Err.Ln;

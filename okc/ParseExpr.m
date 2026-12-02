@@ -370,10 +370,7 @@ begin
     result := Un(p, Scan.Tilde, line, col, n)
   elsif k = Scan.Ident then
     result := Designator(p);
-    (*@ invariant -: result -- выражение, разобранное к этому моменту
-        variant: PState.Remaining(p)
-    *)
-    while ~PState.Failed(p) & (PState.Kind(p) = Scan.LParen) do
+    if ~PState.Failed(p) & (PState.Kind(p) = Scan.LParen) then
       line := PState.Line(p); col := PState.Col(p);
       PState.Next(p);
       args := Ast.NoNode;

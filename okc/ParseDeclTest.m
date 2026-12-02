@@ -162,7 +162,6 @@ begin
     '(module M (decls (procdecl P (body (@ " a: b ") (:= x 1)))))');
   Check("module M; begin x := 1 (*@ a: b *) end M.",
     '(module M (body (:= x 1) (@ " a: b ")))');
-  Check("module M; end M. (*@ a: b *)", "(module M)");
 
   (* позиции *)
   Start("module M;`  const N* = 1;`  procedure P; end P;`end M.");
@@ -270,6 +269,10 @@ begin
   FailsWith("module M; const C* - 1; end M.", "= expected");
   FailsWith("module M end M.", "semicolon expected");
   FailsWith("module M; end M. x", "text after the end of the module");
+  FailsWith("module M; end M. (*@ note: a *)", "text after the end of the module");
+  FailsWith("module M; end M (*@ note: a *).", "text after the end of the module");
+  FailsWith("module M; end M$", "illegal character");
+  FailsWith("module M; procedure P; end P$ end M.", "illegal character");
   assert(bad = 0);
   Out.String("ParseDeclTest: OK"); Out.Ln
 end ParseDeclTest.
