@@ -4,7 +4,8 @@
 *)
 module CheckTypeTest;
 
-import Ast, CheckCtx, CheckType, Diag, Names, Out, ParseType, Predef, PState, Symbols, Types;
+import Ast, CheckCtx, CheckType, Diag, Names, Out, ParseType, Predef, PState, Strings, Symbols,
+  Types;
 
 var
   n: Names.Table;
@@ -14,7 +15,8 @@ var
   t: Ast.Tree;
   c: CheckCtx.Ctx;
   p: PState.Parser;
-  root, rec, modScope, a, b, r: integer;
+  root, rec, modScope, a, b, r, bad, i: integer;
+  buf: array 1024 of char;
 
 (*@ purpose: Объявить в области c.scope объект name вида kind с типом typ.
     modifies: state
@@ -60,27 +62,42 @@ begin
   return result
 end Ok;
 
-(*@ purpose: Проверить, что text даёт ровно одну ошибку и тип 0.
+(*@ purpose: Сверить диагностики: одна ошибка с текстом msg; иначе печать и bad + 1.
     modifies: state
 *)
-procedure Bad(text: array of char; direct: boolean);
+procedure Report(text, msg: array of char);
+  var m: array Diag.MaxText of char;
+begin
+  m[0] := 0X;
+  if Diag.Total(d) >= 1 then Diag.GetText(d, 0, m) end;
+  if (Diag.Errors(d) # 1) or (m # msg) then
+    Out.String(text); Out.String(" -> "); Out.Int(Diag.Errors(d), 0); Out.String(" ");
+    Out.String(m); Out.Ln; inc(bad)
+  end
+end Report;
+
+(*@ purpose: Проверить, что text даёт ровно одну ошибку с текстом msg и тип 0.
+    modifies: state
+*)
+procedure Bad(text: array of char; direct: boolean; msg: array of char);
 begin
   Prepare(text);
   assert(CheckType.Resolve(c, root, direct) = Types.NoType);
-  assert(Diag.Errors(d) = 1)
+  Report(text, msg)
 end Bad;
 
-(*@ purpose: Проверить, что запись text даёт ровно одну ошибку (тип всё равно строится).
+(*@ purpose: Проверить, что text даёт ровно одну ошибку с текстом msg (тип всё равно строится).
     modifies: state
 *)
-procedure Once(text: array of char; direct: boolean);
+procedure Once(text: array of char; direct: boolean; msg: array of char);
 begin
   Prepare(text);
   assert(CheckType.Resolve(c, root, direct) # Types.NoType);
-  assert(Diag.Errors(d) = 1)
+  Report(text, msg)
 end Once;
 
 begin
+  bad := 0;
   n := Names.New(); ty := Types.New(); sy := Symbols.New();
   Predef.Install(n, sy);
   rec := Types.Make(ty, Types.KRecord, Types.NoType, 0);
@@ -116,29 +133,59 @@ begin
   a := Ok("procedure (s: array of char)", false);
   assert(Types.Len(ty, Types.MemberType(ty, a, 0)) = Types.Open);
 
-  Bad("Undeclared", false);
-  Bad("K", false);
-  Bad("v", false);
-  Bad("M", false);
-  Bad("M.U", false);
-  Bad("array 0 of integer", false);
-  Bad("array v of integer", false);
-  Bad("array 3 of array of integer", false);
-  Bad("record x: integer end", false);
-  Bad("pointer to R", false);
-  Bad("pointer to integer", true);
-  Once("record x: integer; x: char end", true);
-  Once("record a: array of char end", true);
-  Once("procedure (a: integer): R", false);
-  Bad("v.T", false);
-  Bad("abs.T", false);
-  Bad("R.x", false);
-  Once("record a, b: K end", true);
+  Bad("Undeclared", false, "undeclared identifier");
+  Bad("K", false, "type name expected");
+  Bad("v", false, "type name expected");
+  Bad("M", false, "type name expected");
+  Bad("M.U", false, "name is not exported by the module");
+  Bad("array 0 of integer", false, "invalid array length");
+  Bad("array v of integer", false, "constant integer expected");
+  Bad("array 3 of array of integer", false, "open array as an element");
+  Bad("record x: integer end", false, "record and pointer types must be named");
+  Bad("pointer to R", false, "record and pointer types must be named");
+  Bad("pointer to integer", true, "pointer base must be a record or an array");
+  Once("record x: integer; x: char end", true, "duplicate field");
+  Once("record a: array of char end", true, "open array as a field");
+  Once("procedure (a: integer): R", false, "result must be a basic or pointer type");
+  Bad("v.T", false, "module name expected");
+  Bad("abs.T", false, "module name expected");
+  Bad("R.x", false, "module name expected");
+  Once("record a, b: K end", true, "type name expected");
   assert(Types.MemberCount(ty, CheckType.Resolve(c, root, true)) = 0);
   assert(Diag.Errors(d) = 1);
-  Once("record a, b: Undeclared end", true);
-  Once("procedure (a: integer; a: char)", false);
-  Once("procedure (a, b: Undeclared)", false);
+  Once("record a, b: Undeclared end", true, "undeclared identifier");
+  Once("procedure (a: integer; a: char)", false, "duplicate parameter");
+  Once("procedure (a, b: Undeclared)", false, "undeclared identifier");
+
+  Bad("array 1, 2, 3, 4, 5, 6, 7, 8, 9 of integer", false, "too many array dimensions");
+  buf := "record ";
+  for i := 1 to 300 do Strings.Append("x", buf) end;
+  Strings.Append(": integer end", buf);
+  Once(buf, true, "invalid field name");
+  buf := "procedure (";
+  for i := 1 to 300 do Strings.Append("x", buf) end;
+  Strings.Append(": integer)", buf);
+  Once(buf, false, "invalid parameter name");
+
+  (* пулы заполнены *)
+  r := Types.Make(ty, Types.KProc, Types.NoType, 0);
+  (*@ invariant -: в r добавлены параметры, пока есть место
+      variant: Types.MaxMembers - Types.MemberCount(ty, r)
+  *)
+  while Types.CanMake(ty, 1) do Types.AddMember(ty, r, 0, Types.TInt, 0) end;
+  Once("record x: integer end", true, "too many members");
+  Once("procedure (a: integer)", false, "too many members");
+  (*@ invariant -: создаются типы, пока есть место
+      variant: Types.MaxTypes - Types.Count(ty)
+  *)
+  while Types.CanMake(ty, 0) do a := Types.Make(ty, Types.KPointer, rec, 0) end;
+  Bad("array 3 of integer", false, "too many types");
+  Bad("array of integer", false, "too many types");
+  Bad("record x: integer end", true, "too many types");
+  Prepare("pointer to R");
+  assert(CheckType.Resolve(c, root, true) = Types.NoType);
+  Report("pointer to R", "too many types");
+  assert(bad = 0);
 
   Out.String("CheckTypeTest: OK"); Out.Ln
 end CheckTypeTest.

@@ -4,7 +4,8 @@
 *)
 module CheckExprTest;
 
-import Ast, CheckCtx, CheckExpr, Diag, Names, Out, ParseExpr, Predef, PState, Sem, Symbols, Types;
+import Ast, CheckCtx, CheckExpr, Diag, Names, Out, ParseExpr, Predef, PState, Sem, Strings, Symbols,
+  Types;
 
 const
   Int = Types.TInt; Long = Types.TLong; Real = Types.TReal; Bool = Types.TBool;
@@ -18,7 +19,8 @@ var
   t: Ast.Tree;
   c: CheckCtx.Ctx;
   p: PState.Parser;
-  root, rec, ptr, arr8, arrOpen, arr2, fsig, psig: integer;
+  root, rec, ptr, arr8, arrOpen, arr2, fsig, psig, gsig, hsig, mscope, bad, k: integer;
+  big: array 1024 of char;
 
 (*@ purpose: Объявить в области c.scope объект name вида kind с типом typ.
     modifies: state
@@ -58,6 +60,10 @@ begin
   Declare("m", Symbols.OVar, arr2);
   Declare("rec", Symbols.OVar, rec); Declare("p", Symbols.OVar, ptr);
   Declare("f", Symbols.OProc, fsig); Declare("q", Symbols.OProc, psig);
+  Declare("g", Symbols.OProc, gsig); Declare("h", Symbols.OProc, hsig);
+  Declare("R", Symbols.OType, rec);
+  Declare("M", Symbols.OModule, Types.NoType);
+  Symbols.Set(sy, Symbols.Find(sy, c.scope, Names.Intern(n, "M")), Symbols.FAux, mscope);
   Declare("T", Symbols.OType, Int);
   DeclConst("K", Int, 10); DeclConst("Big", Long, 5000000000);
   DeclConst("Q", Chr, 65); DeclConst("Yes", Bool, 1)
@@ -99,20 +105,42 @@ begin
   assert(~Sem.IsConst(c.sem, root))
 end NC;
 
-(*@ purpose: Проверить, что text даёт ровно одну ошибку.
+(*@ purpose: Сверить диагностики с ожиданием: одна ошибка с текстом msg; иначе печать и bad + 1.
     modifies: state
 *)
-procedure E(text: array of char);
+procedure Report(text, msg: array of char);
+  var m: array Diag.MaxText of char;
+begin
+  m[0] := 0X;
+  if Diag.Total(d) >= 1 then Diag.GetText(d, 0, m) end;
+  if (Diag.Errors(d) # 1) or (m # msg) then
+    Out.String(text); Out.String(" -> "); Out.Int(Diag.Errors(d), 0); Out.String(" ");
+    Out.String(m); Out.Ln; inc(bad)
+  end
+end Report;
+
+(*@ purpose: Проверить, что выражение text даёт ровно одну ошибку с текстом msg; несовпадение
+      печатается и считается в bad.
+    modifies: state
+*)
+procedure E(text, msg: array of char);
   var got: integer;
 begin
   Prepare(text);
   got := CheckExpr.Expr(c, root);
-  if Diag.Errors(d) # 1 then
-    Out.String(text); Out.String(" got "); Out.Int(got, 0);
-    Out.String(" errors "); Out.Int(Diag.Errors(d), 0); Out.Ln
-  end;
-  assert(Diag.Errors(d) = 1)
+  Report(text, msg)
 end E;
+
+(*@ purpose: То же для вызова text, проверенного как вызов собственно процедуры (Call).
+    modifies: state
+*)
+procedure P(text, msg: array of char);
+  var got: integer;
+begin
+  Prepare(text);
+  got := CheckExpr.Call(c, root);
+  Report(text, msg)
+end P;
 
 begin
   n := Names.New(); ty := Types.New(); sy := Symbols.New();
@@ -128,6 +156,14 @@ begin
   Types.AddMember(ty, fsig, Names.Intern(n, "x"), Int, 0);
   psig := Types.Make(ty, Types.KProc, Types.NoType, 0);
   Types.AddMember(ty, psig, Names.Intern(n, "v"), Int, 1);
+  gsig := Types.Make(ty, Types.KProc, Int, 0);
+  Types.AddMember(ty, gsig, Names.Intern(n, "v"), Int, 1);
+  hsig := Types.Make(ty, Types.KProc, ptr, 0);
+  mscope := Symbols.NewScope(sy, Symbols.Universe);
+  k := Symbols.Add(sy, mscope, Symbols.OVar, Names.Intern(n, "y"), Int);
+  Symbols.Set(sy, k, Symbols.FFlags, Symbols.Exported);
+  k := Symbols.Add(sy, mscope, Symbols.OVar, Names.Intern(n, "z"), Int);
+  bad := 0;
   C("1 + 2", Int, 3);
   C("K * 2", Int, 20);
   C("Big + 1", Long, 5000000001);
@@ -161,19 +197,62 @@ begin
   NC("i in s", Bool);
   NC("ai[0]", Int);
   NC("len(ai)", Int);
-  E("undeclared");
-  E("i + b");
-  E("a[1.5]");
-  E("a[i][i]");
-  E("rec.nosuch");
-  E("f(1, 2)");
-  E("f(r)");
-  E("q(i)");
-  E("i(1)");
-  E("~i");
-  E("-b");
-  E("1 div 0");
-  E("p.x.y");
-  E("i.x");
+  E("undeclared", "undeclared identifier");
+  E("i + b", "operands of wrong type");
+  E("a[1.5]", "integer index expected");
+  E("a[i][i]", "too many indices");
+  E("a[8]", "index out of range");
+  E("rec.nosuch", "no such field");
+  E("p.x.y", "record expected");
+  E("i.x", "record expected");
+  E("R.x", "selector applied to a type");
+  E("abs.x", "invalid selector");
+  E("M.z", "name is not exported by the module");
+  E("M.w", "name is not exported by the module");
+  E("M", "value expected");
+  E("abs", "value expected");
+  E("R", "type name used as a value");
+  E("i^", "pointer expected");
+  E("~i", "operand of wrong type");
+  E("-b", "operand of wrong type");
+  E("1 div 0", "division by zero");
+  E("max(integer) + 1", "constant overflow");
+  E("max(longint) + 1", "constant expression is not computable");
+  E("{32}", "set element out of range");
+  E("{r}", "integer expected");
+  E("f(1, 2)", "wrong number of arguments");
+  E("f(r)", "argument does not match the parameter");
+  E("g(1)", "variable expected for a var parameter");
+  E("q(i)", "procedure has no value");
+  E("i(1)", "procedure expected");
+  E("abs(i, i)", "wrong number of arguments");
+  E("abs(b)", "numeric argument expected");
+  E("chr(r)", "integer argument expected");
+  E("chr(300)", "character code out of range");
+  E("ord(1)", "character expected");
+  E("len(i)", "array expected");
+  E("long(b)", "argument of wrong type");
+  E("max(R)", "basic type expected");
+  E("max(i)", "type name expected");
+  E("max(i, b)", "arguments of wrong type");
+  E("entier(i)", "real argument expected");
+  E("odd(r)", "integer argument expected");
+  E("cap(i)", "argument of wrong type");
+  P("assert(i)", "argument of wrong type");
+  P("assert(b, i)", "constant expected");
+  P("inc(1)", "variable expected");
+  P("inc(i, r)", "integer argument expected");
+  P("incl(s + {1}, 2)", "variable expected");
+  P("new(i)", "argument of wrong type");
+  P("new(h())", "variable expected");
+  P("new()", "wrong number of arguments");
+  P("new(p, 3)", "wrong number of arguments");
+  P("copy(1, a)", "string expected");
+  P('copy("x", i)', "variable array of char expected");
+  big := "'";
+  for k := 1 to CheckCtx.MaxStrLen + 1 do Strings.Append("a", big) end;
+  Strings.Append("'", big);
+  E(big, "string literal is too long");
+  assert(bad = 0);
   Out.String("CheckExprTest: OK"); Out.Ln
 end CheckExprTest.

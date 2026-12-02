@@ -320,7 +320,8 @@ begin
   elsif (Types.Kind(c.types, base) # Types.KRecord)
       & (Types.Kind(c.types, base) # Types.KArray) then
     CheckCtx.Fail(c, n, "pointer base must be a record or an array")
-  elsif Types.CanMake(c.types, 0) then result := Types.Make(c.types, Types.KPointer, base, 0)
+  elsif ~Types.CanMake(c.types, 0) then CheckCtx.Fail(c, n, "too many types")
+  else result := Types.Make(c.types, Types.KPointer, base, 0)
   end;
   assert((result >= 0) & (result < Types.Count(c.types)), 60);
   return result
@@ -343,6 +344,7 @@ begin
   if Types.CanMake(c.types, 0) then
     result := Types.Make(c.types, Types.KRecord, Types.NoType, 0);
     FillRecord(c, result, n)
+  else CheckCtx.Fail(c, n, "too many types")
   end;
   assert((result >= 0) & (result < Types.Count(c.types)), 60);
   return result
