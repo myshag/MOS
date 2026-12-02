@@ -156,7 +156,8 @@ BEGIN
   RETURN result
 END Arm;
 
-(*@ purpose: Разобрать условный оператор или ветвь ELSIF как вложенный; END принимает самый внутренний.
+(*@ purpose: Разобрать условный оператор или ветвь ELSIF как вложенный; END принимает
+      самый внутренний.
     pre 20: p # NIL
     pre 21: PState.Failed(p) OR ((PState.Kind(p) = Scan.KwIf) OR (PState.Kind(p) = Scan.KwElsif))
     old oldPos: PState.Position(p)

@@ -169,7 +169,8 @@ BEGIN
   ELSIF k = Ast.NRepeat THEN Open(s, "repeat")
   ELSIF k = Ast.NFor THEN Open(s, "for"); PutName(t, n, s)
   ELSIF k = Ast.NReturn THEN Open(s, "return")
-  ELSIF k = Ast.NAnnot THEN Open(s, "@"); Put(s, " "); Put(s, '"'); PutStr(t, Ast.Str(t, n), s); Put(s, '"')
+  ELSIF k = Ast.NAnnot THEN
+    Open(s, "@"); Put(s, ' "'); PutStr(t, Ast.Str(t, n), s); Put(s, '"')
   ELSE Open(s, "k"); PutInt(s, k)
   END
 END Head;
