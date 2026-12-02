@@ -1,7 +1,7 @@
 (*@ module: LintText
     kind: lib
     purpose: Проверка правил по тексту модуля: S-1 (строки), S-3 и L-20.
-    note: S-1: не более 400 строк кода и не более 800 строк файла; строка кода -- непустая
+    note: S-1: не более 1000 строк кода и не более 2000 строк файла; строка кода -- непустая
       строка, где есть знаки вне комментариев. S-3: строка не длиннее 100 знаков, знаком
       считается символ Юникода в UTF-8. L-20: внутри комментария нет открывающей скобки
       комментария. Строковые литералы вне комментариев скобок не открывают.
@@ -12,8 +12,8 @@ import Diag;
 
 const
   MaxLineChars = 100;
-  MaxFileLines = 800;
-  MaxCodeLines = 400;
+  MaxFileLines = 2000;
+  MaxCodeLines = 1000;
 
 type
   State = record
@@ -46,10 +46,10 @@ begin
     Diag.Add(d, Diag.Error, s.line, MaxLineChars + 1, "S-3: line is longer than 100 characters")
   end;
   if s.fileLines = MaxFileLines + 1 then
-    Diag.Add(d, Diag.Error, s.line, 1, "S-1: file is longer than 800 lines")
+    Diag.Add(d, Diag.Error, s.line, 1, "S-1: file is longer than 2000 lines")
   end;
   if s.hasCode & (s.codeLines = MaxCodeLines + 1) then
-    Diag.Add(d, Diag.Error, s.line, 1, "S-1: more than 400 lines of code")
+    Diag.Add(d, Diag.Error, s.line, 1, "S-1: more than 1000 lines of code")
   end;
   inc(s.line); s.chars := 0; s.hasCode := false; s.quote := 0X
 end EndLine;

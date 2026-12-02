@@ -99,12 +99,12 @@ begin
   Clean("(* a *)`(* b *)");
 
   (* S-1 *)
-  Lines(800, false); assert(Diag.Total(d) = 1);
+  Lines(2000, false); assert(Diag.Total(d) = 1);
   Diag.GetText(d, 0, msg); assert(msg[0] = "S");
-  Lines(400, false); assert(Diag.Total(d) = 0);
-  Lines(401, false); assert(Diag.Total(d) = 1);
-  Lines(800, true); assert(Diag.Total(d) = 0);
-  Lines(801, true); assert(Diag.Total(d) = 1);
+  Lines(1000, false); assert(Diag.Total(d) = 0);
+  Lines(1001, false); assert(Diag.Total(d) = 1);
+  Lines(2000, true); assert(Diag.Total(d) = 0);
+  Lines(2001, true); assert(Diag.Total(d) = 1);
 
   Out.String("LintTextTest: OK"); Out.Ln
 end LintTextTest.

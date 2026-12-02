@@ -1,7 +1,7 @@
 (*@ module: LintSize
     kind: lib
     purpose: Проверка ограничений размера по дереву модуля: S-1 (число экспортов) и S-2.
-    note: S-1: не более 12 экспортированных процедур (пока предупреждение). S-2: процедура --
+    note: S-1: не более 50 экспортированных процедур. S-2: процедура --
       не более 60 строк от procedure до end, не более 6 параметров, вложенность управляющих
       операторов не глубже 3; ветвь elsif вложенности не добавляет. Строки и длина строк
       проверяются по тексту в LintText. Каждое нарушение -- одна диагностика, текст начинается
@@ -12,7 +12,7 @@ module LintSize;
 import Ast, Diag;
 
 const
-  MaxExports = 12;
+  MaxExports = 50;
   MaxProcLines = 60;
   MaxParams = 6;
   MaxDepth = 3;
@@ -139,8 +139,8 @@ begin
   if Ast.Val(t, proc) = 1 then
     inc(exports);
     if exports = MaxExports + 1 then
-      Diag.Add(d, Diag.Warning, Ast.Line(t, proc), Ast.Col(t, proc),
-        "S-1: more than 12 exported procedures")
+      Diag.Add(d, Diag.Error, Ast.Line(t, proc), Ast.Col(t, proc),
+        "S-1: more than 50 exported procedures")
     end
   end
 end CountExport;

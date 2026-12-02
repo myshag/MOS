@@ -30,6 +30,20 @@ begin
   Strings.Append(text, src)
 end Add;
 
+(*@ purpose: Собрать модуль с n экспортируемыми процедурами P0, P1, ...
+    modifies: state
+*)
+procedure Exports(n: integer);
+  var k: integer; digits: array 4 of char;
+begin
+  Put("module M; ");
+  for k := 1 to n do
+    digits[0] := chr(48 + k div 10); digits[1] := chr(48 + k mod 10); digits[2] := 0X;
+    Add("procedure P"); Add(digits); Add("*; end P"); Add(digits); Add("; ")
+  end;
+  Add("end M.")
+end Exports;
+
 (*@ purpose: Разобрать накопленный текст и выполнить LintSize.Check.
     modifies: state
 *)
@@ -97,16 +111,9 @@ begin
   Add("P;```````````````````````````````````````````````````````````` begin end P; ");
   Add("end M.");
   Only("S-2");
-  Put("module M; procedure A*; end A; procedure B*; end B; procedure C*; end C; ");
-  Add("procedure D*; end D; procedure E*; end E; procedure F*; end F; procedure G*; ");
-  Add("end G; procedure H*; end H; procedure I*; end I; procedure J*; end J; ");
-  Add("procedure K*; end K; procedure L*; end L; end M.");
-  Clean;
-  Put("module M; procedure A*; end A; procedure B*; end B; procedure C*; end C; ");
-  Add("procedure D*; end D; procedure E*; end E; procedure F*; end F; procedure G*; ");
-  Add("end G; procedure H*; end H; procedure I*; end I; procedure J*; end J; ");
-  Add("procedure K*; end K; procedure L*; end L; procedure N*; end N; end M.");
-  Only("S-1");
+  Exports(50); Clean;
+  Exports(51); Only("S-1");
+
 
   Out.String("LintSizeTest: OK"); Out.Ln
 end LintSizeTest.
