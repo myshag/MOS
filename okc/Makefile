@@ -2,7 +2,7 @@
 OBC = obc
 BUILD = build
 
-TESTS = DiagTest ScanTest
+TESTS = DiagTest ScanTest AnnotTest
 
 .PHONY: test clean
 
@@ -14,6 +14,9 @@ $(BUILD)/DiagTest: Diag.m DiagTest.m | $(BUILD)
 
 $(BUILD)/ScanTest: Diag.m Scan.m ScanTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o ScanTest $(addprefix ../,$^)
+
+$(BUILD)/AnnotTest: Diag.m Annot.m AnnotTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o AnnotTest $(addprefix ../,$^)
 
 # Каждый тест запускается отдельно, чтобы был виден результат всех.
 test: $(addprefix $(BUILD)/,$(TESTS))
