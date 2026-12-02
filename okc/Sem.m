@@ -151,6 +151,23 @@ begin
   assert(Valid(s), 100)
 end Set;
 
+(*@ purpose: Записать тип ty для узла n без объекта.
+    pre 20: s # nil
+    pre 21: (n >= 0) & (n < Size(s))
+    pre 22: ty >= 0
+    post 60: (TypeOf(s, n) = ty) & (ObjOf(s, n) = 0)
+    modifies: s^
+    example: SetType(s, n, 3) -- у узла n тип 3, объекта нет
+*)
+procedure SetType*(s: Info; n, ty: integer);
+begin
+  assert(s # nil, 20);
+  assert((n >= 0) & (n < Size(s)), 21);
+  assert(ty >= 0, 22);
+  Set(s, n, ty, 0);
+  assert((TypeOf(s, n) = ty) & (ObjOf(s, n) = 0), 60)
+end SetType;
+
 (*@ purpose: Отметить узел n константой со значением v.
     pre 20: s # nil
     pre 21: (n >= 0) & (n < Size(s))

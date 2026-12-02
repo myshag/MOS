@@ -94,5 +94,5 @@ test: $(addprefix $(BUILD)/,$(TESTS))
 clean:
 	rm -rf $(BUILD)
 
-$(BUILD)/CheckExprTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Ast.m PState.m ParseExpr.m CheckCtx.m CheckAccess.m CheckOps.m Predef.m CheckBuiltin.m CheckExpr.m CheckExprTest.m | $(BUILD)
+$(BUILD)/CheckExprTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Ast.m PState.m ParseExpr.m CheckCtx.m CheckAccess.m CheckOps.m Predef.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckExprTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o CheckExprTest $(addprefix ../,$^)

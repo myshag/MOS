@@ -87,7 +87,6 @@ procedure C(text: array of char; typ: integer; v: longint);
 begin
   T(text, typ);
   assert(Sem.IsConst(c.sem, root));
-  if Sem.Value(c.sem, root) # v then Out.String(text); Out.Int(short(Sem.Value(c.sem, root)), 0); Out.Ln end;
   assert(Sem.Value(c.sem, root) = v)
 end C;
 

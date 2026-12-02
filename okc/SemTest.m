@@ -20,5 +20,7 @@ begin
   assert(~Sem.IsConst(s, 8));
   Sem.Set(s, 0, 1, 1);
   assert(Sem.TypeOf(s, 0) = 1);
+  Sem.SetType(s, 5, 4);
+  assert((Sem.TypeOf(s, 5) = 4) & (Sem.ObjOf(s, 5) = 0));
   Out.String("SemTest: OK"); Out.Ln
 end SemTest.
