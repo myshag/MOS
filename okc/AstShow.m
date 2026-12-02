@@ -125,12 +125,17 @@ end Open;
     modifies: s
 *)
 procedure PutName(t: Ast.Tree; n: integer; var s: array of char);
+  var k: integer;
 begin
   assert(t # nil, 20);
   assert(Ast.IsNode(t, n), 21);
   assert(Strings.Length(s) < len(s), 22);
   Put(s, " "); PutStr(t, Ast.Str(t, n), s);
-  if (Ast.Kind(t, n) = Ast.NField) & (Ast.Val(t, n) = 1) then Put(s, "*") end
+  k := Ast.Kind(t, n);
+  if ((k = Ast.NField) or (k = Ast.NConstDecl) or (k = Ast.NTypeDecl) or (k = Ast.NVarDecl)
+      or (k = Ast.NProcDecl) or (k = Ast.NForward)) & (Ast.Val(t, n) = 1) then
+    Put(s, "*")
+  end
 end PutName;
 
 (*@ purpose: Дописать открывающую скобку и заголовок составного узла n вида k.
@@ -168,6 +173,13 @@ begin
   elsif k = Ast.NWhile then Open(s, "while")
   elsif k = Ast.NRepeat then Open(s, "repeat")
   elsif k = Ast.NFor then Open(s, "for"); PutName(t, n, s)
+  elsif k = Ast.NModule then Open(s, "module"); PutName(t, n, s)
+  elsif k = Ast.NImport then Open(s, "import"); PutName(t, n, s)
+  elsif k = Ast.NConstDecl then Open(s, "const"); PutName(t, n, s)
+  elsif k = Ast.NTypeDecl then Open(s, "type"); PutName(t, n, s)
+  elsif k = Ast.NVarDecl then Open(s, "vdecl"); PutName(t, n, s)
+  elsif k = Ast.NProcDecl then Open(s, "procdecl"); PutName(t, n, s)
+  elsif k = Ast.NForward then Open(s, "forward"); PutName(t, n, s)
   elsif k = Ast.NReturn then Open(s, "return")
   elsif k = Ast.NAnnot then
     Open(s, "@"); Put(s, ' "'); PutStr(t, Ast.Str(t, n), s); Put(s, '"')
@@ -203,8 +215,9 @@ begin
 end List;
 
 (*@ purpose: Вид обёртки списка в ячейке slot узла вида k: 0 -- нет, 1 -- (seq ...),
-      2 -- (else ...) всегда, 3 -- (seq ...) только если список не пуст.
-    post 60: (result >= 0) & (result <= 3)
+      2 -- (else ...) всегда; 3 -- (seq ...), 4 -- (imports ...), 5 -- (decls ...),
+      6 -- (locals ...), 7 -- (body ...), 8 -- (header ...) только если список не пуст.
+    post 60: (result >= 0) & (result <= 8)
     modifies: -
 *)
 procedure Wrap(k, slot: integer): integer;
@@ -216,10 +229,32 @@ begin
       or ((k = Ast.NFor) & (slot = 3)) then result := 1
   elsif (k = Ast.NCase) & (slot = 2) then result := 2
   elsif (k = Ast.NIf) & (slot = 2) then result := 3
+  elsif k = Ast.NModule then result := 4 + slot + slot div 2
+  elsif (k = Ast.NProcDecl) & (slot = 2) then result := 6
+  elsif (k = Ast.NProcDecl) & (slot = 3) then result := 7
   end;
-  assert((result >= 0) & (result <= 3), 60);
+  assert((result >= 0) & (result <= 8), 60);
   return result
 end Wrap;
+
+(*@ purpose: Дописать открывающую скобку и заголовок обёртки с кодом w из Wrap.
+    pre 20: Strings.Length(s) < len(s)
+    modifies: s
+*)
+procedure OpenWrap(w: integer; var s: array of char);
+begin
+  assert(Strings.Length(s) < len(s), 20);
+  case w of
+    1, 3: Open(s, "seq")
+  | 2: Open(s, "else")
+  | 4: Open(s, "imports")
+  | 5: Open(s, "decls")
+  | 6: Open(s, "locals")
+  | 7: Open(s, "body")
+  | 8: Open(s, "header")
+  else Open(s, "?")
+  end
+end OpenWrap;
 
 (*@ purpose: Дописать дочерний список ячейки slot узла n вида k с обёрткой по Wrap.
     pre 20: t # nil
@@ -236,10 +271,10 @@ begin
   assert(Strings.Length(s) < len(s), 22);
   c := Ast.Child(t, n, slot);
   w := Wrap(k, slot);
-  if (w = 0) or (w = 3) & (c = Ast.NoNode) then List(t, n, c, s)
+  if (w = 0) or (w >= 3) & (c = Ast.NoNode) then List(t, n, c, s)
   else
     Put(s, " ");
-    if w = 2 then Open(s, "else") else Open(s, "seq") end;
+    OpenWrap(w, s);
     List(t, n, c, s);
     Put(s, ")")
   end

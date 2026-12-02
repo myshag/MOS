@@ -4,12 +4,13 @@
 *)
 module AstShowTest;
 
-import Ast, AstShow, Out, Scan;
+import Ast, AstShow, Out, Scan, Strings;
 
 var
   t: Ast.Tree;
   s: array 256 of char;
   small: array 4 of char;
+  ex: array 256 of char;
   a, b, c, n, m: integer;
 
 (*@ purpose: Создать узел вида kind со строкой str.
@@ -95,9 +96,6 @@ begin
   n := Mk(Ast.NSet, "");
   Check(n, "(set)");
 
-  (* неизвестный вид: общий вид (kN ...) *)
-  n := Mk(Ast.NModule, ""); Ast.SetChild(t, n, 0, a);
-  Check(n, "(k1 f)");
 
   (* защита: элемент списка с номером не меньше родителя *)
   a := Mk(Ast.NIdent, "p");
@@ -143,7 +141,8 @@ begin
   Check(n, "(do() x)");
   m := Mk(Ast.NIf, ""); Ast.SetChild(t, m, 0, a); Ast.SetChild(t, m, 1, c);
   Check(m, "(if x (seq (:= x y)))");
-  n := Mk(Ast.NIf, ""); Ast.SetChild(t, n, 0, a); Ast.SetChild(t, n, 1, c); Ast.SetChild(t, n, 2, m);
+  n := Mk(Ast.NIf, ""); Ast.SetChild(t, n, 0, a); Ast.SetChild(t, n, 1, c);
+  Ast.SetChild(t, n, 2, m);
   Check(n, "(if x (seq (:= x y)) (seq (if x (seq (:= x y)))))");
   n := Mk(Ast.NWhile, ""); Ast.SetChild(t, n, 0, a);
   Check(n, "(while x (seq))");
@@ -164,6 +163,40 @@ begin
   Check(n, "(case x (arm (.. x) (seq (:= x y))) (else (:= x y)))");
   n := Mk(Ast.NAnnot, " pre 1: a ");
   Check(n, '(@ " pre 1: a ")');
+
+  (* описания, процедуры, модуль *)
+  a := Mk(Ast.NIdent, "integer");
+  b := Mk(Ast.NIntLit, ""); Ast.SetVal(t, b, 10);
+  c := Mk(Ast.NConstDecl, "N"); Ast.SetChild(t, c, 0, b); Ast.SetVal(t, c, 1);
+  Check(c, "(const N* 10)");
+  n := Mk(Ast.NTypeDecl, "T"); Ast.SetChild(t, n, 0, a);
+  Check(n, "(type T integer)");
+  Ast.SetNext(t, c, n);
+  m := Mk(Ast.NVarDecl, "x"); Ast.SetChild(t, m, 0, a);
+  Check(m, "(vdecl x integer)");
+  Ast.SetNext(t, n, m);
+  b := Mk(Ast.NParam, "p"); Ast.SetChild(t, b, 0, a);
+  n := Mk(Ast.NProcDecl, "P"); Ast.SetChild(t, n, 0, b); Ast.SetChild(t, n, 1, a);
+  Check(n, "(procdecl P (param p integer) integer)");
+  Ast.SetChild(t, n, 2, m);
+  Ast.SetVal(t, n, 1);
+  Check(n, "(procdecl P* (param p integer) integer (locals (vdecl x integer)))");
+  Ast.SetNext(t, m, n);
+  Ast.SetChild(t, n, 2, Ast.NoNode);
+  Ast.SetChild(t, n, 3, a);
+  Check(n, "(procdecl P* (param p integer) integer (body integer))");
+  m := Mk(Ast.NForward, "Q"); Ast.SetChild(t, m, 0, b);
+  Check(m, "(forward Q (param p integer))");
+  b := Mk(Ast.NImport, "Out");
+  Check(b, "(import Out)");
+  m := Mk(Ast.NModule, "M"); Ast.SetChild(t, m, 0, b); Ast.SetChild(t, m, 1, c);
+  ex := "(module M (imports (import Out)) (decls (const N* 10) (type T integer) ";
+  Strings.Append("(vdecl x integer) (procdecl P* (param p integer) integer ", ex);
+  Strings.Append("(body integer))))", ex);
+  Check(m, ex);
+  n := Mk(Ast.NAnnot, " a: b ");
+  m := Mk(Ast.NModule, "N"); Ast.SetChild(t, m, 3, n);
+  Check(m, '(module N (header (@ " a: b ")))');
 
   (* несуществующий узел и усечение до размера буфера *)
   Check(Ast.NoNode, "?");
