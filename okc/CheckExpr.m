@@ -241,6 +241,12 @@ begin
     if ~CheckOpNode.AddBits(mask, Sem.Value(c.sem, lo), Sem.Value(c.sem, hi)) then
       CheckCtx.Fail(c, el, "set element out of range")
     end
+  elsif ok & (Sem.IsConst(c.sem, lo) or Sem.IsConst(c.sem, hi)) then
+    ok := false; t := lo;
+    if ~Sem.IsConst(c.sem, lo) then t := hi end;
+    if (Sem.Value(c.sem, t) < 0) or (Sem.Value(c.sem, t) > 31) then
+      CheckCtx.Fail(c, el, "set element out of range")
+    end
   else ok := false
   end
 end Element;

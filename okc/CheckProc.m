@@ -42,14 +42,41 @@ begin
   return result
 end PrAssert;
 
-(*@ purpose: Проверить inc(v), inc(v, n), dec(v), dec(v, n): v -- целая переменная, n -- целое.
+(*@ purpose: Проверить шаг b для inc/dec целой переменной a: целое не шире типа a, константа --
+      в диапазоне типа a.
+    pre 20: c # nil
+    pre 21: Ast.IsNode(c.tree, a) & Ast.IsNode(c.tree, b)
+    pre 22: TypeRel.IsInteger(c.types, CheckArg.TypeAt(c, a))
+    modifies: c.diag^
+    example: шаг l (longint) для i (integer) -- ошибка
+*)
+procedure Step(c: CheckCtx.Ctx; a, b: integer): boolean;
+  var result: boolean; ta: integer;
+begin
+  assert(c # nil, 20);
+  assert(Ast.IsNode(c.tree, a) & Ast.IsNode(c.tree, b), 21);
+  assert(TypeRel.IsInteger(c.types, CheckArg.TypeAt(c, a)), 22);
+  ta := CheckArg.TypeAt(c, a);
+  result := CheckArg.WantInt(c, b);
+  if ~result then (* ошибка уже сообщена *)
+  elsif CheckArg.IsConst(c, b) then
+    result := CheckArg.Fits(c, ta, CheckArg.Value(c, b));
+    if ~result then CheckCtx.Fail(c, b, "constant out of range") end
+  elsif TypeRel.Common(c.types, ta, CheckArg.TypeAt(c, b)) # ta then
+    CheckCtx.Fail(c, b, "argument of wrong type"); result := false
+  end;
+  return result
+end Step;
+
+(*@ purpose: Проверить inc(v), inc(v, n), dec(v), dec(v, n): v -- целая переменная, n -- целое
+      не шире типа v (константа -- помещается в тип v).
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n)
     modifies: c.diag^
     example: inc(i), dec(i, 2)
 *)
 procedure PrIncDec(c: CheckCtx.Ctx; n: integer): boolean;
-  var result: boolean; a: integer;
+  var result: boolean; a, b: integer;
 begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, n), 21);
@@ -60,21 +87,20 @@ begin
     if result & ~CheckAccess.IsVariable(c, a) then
       CheckCtx.Fail(c, a, "variable expected"); result := false
     end;
-    if result & (CheckArg.ArgCount(c, n) = 2) then
-      result := CheckArg.WantInt(c, CheckArg.Arg(c, n, 1))
-    end
+    if result & (CheckArg.ArgCount(c, n) = 2) then result := Step(c, a, CheckArg.Arg(c, n, 1)) end
   end;
   return result
 end PrIncDec;
 
-(*@ purpose: Проверить incl(s, i) и excl(s, i): s -- переменная типа set, i -- целое.
+(*@ purpose: Проверить incl(s, i) и excl(s, i): s -- переменная типа set, i -- целое
+      (константа -- от 0 до 31).
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n)
     modifies: c.diag^
     example: incl(s, 3)
 *)
 procedure PrInclExcl(c: CheckCtx.Ctx; n: integer): boolean;
-  var result: boolean; a: integer;
+  var result: boolean; a, b: integer;
 begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, n), 21);
@@ -85,7 +111,12 @@ begin
     if result & ~CheckAccess.IsVariable(c, a) then
       CheckCtx.Fail(c, a, "variable expected"); result := false
     end;
-    if result then result := CheckArg.WantInt(c, CheckArg.Arg(c, n, 1)) end
+    b := CheckArg.Arg(c, n, 1);
+    if result then result := CheckArg.WantInt(c, b) end;
+    if result & CheckArg.IsConst(c, b) & ((CheckArg.Value(c, b) < 0) or (CheckArg.Value(c, b) > 31))
+    then
+      CheckCtx.Fail(c, b, "set element out of range"); result := false
+    end
   end;
   return result
 end PrInclExcl;

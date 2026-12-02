@@ -49,7 +49,9 @@ begin
   assert(CheckOps.BinaryType(t, Scan.Plus, Chr, Chr) = 0);
   assert(CheckOps.BinaryType(t, Scan.Plus, Bool, Bool) = 0);
   assert(CheckOps.BinaryType(t, Scan.Slash, Real, Int) = Real);
-  assert(CheckOps.BinaryType(t, Scan.Slash, Int, Int) = 0);
+  assert(CheckOps.BinaryType(t, Scan.Slash, Int, Int) = Real);
+  assert(CheckOps.BinaryType(t, Scan.Slash, Long, Int) = Real);
+  assert(CheckOps.BinaryType(t, Scan.Slash, Chr, Int) = 0);
   assert(CheckOps.BinaryType(t, Scan.Slash, Set, Set) = Set);
   assert(CheckOps.BinaryType(t, Scan.KwDiv, Int, Long) = Long);
   assert(CheckOps.BinaryType(t, Scan.KwMod, Int, Int) = Int);

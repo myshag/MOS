@@ -52,7 +52,7 @@ procedure AddBits*(var mask: longint; lo, hi: longint): boolean;
   var result: boolean; i, p, m: longint;
 begin
   assert((mask >= 0) & (mask <= 4294967295), 20);
-  result := (lo >= 0) & (hi <= 31);
+  result := (lo >= 0) & (lo <= 31) & (hi >= 0) & (hi <= 31);
   p := 1; i := 0; m := 0;
   (*@ invariant -: p = 2^i
       variant: 32 - i
@@ -64,7 +64,8 @@ begin
   return result
 end AddBits;
 
-(*@ purpose: Тип унарной операции n над операндом a типа ta (ta # 0), свёртка константы.
+(*@ purpose: Тип унарной операции n над операндом a типа ta (ta # 0), свёртка константы;
+      минус от целого литерала, дающий значение типа integer, имеет тип integer.
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n) & Ast.IsNode(c.tree, a)
     pre 22: (ta >= 1) & (ta < Types.Count(c.types))
@@ -81,12 +82,21 @@ begin
   op := short(Ast.Val(c.tree, n)); v := 0;
   result := CheckOps.UnaryType(c.types, op, ta);
   if result = Types.NoType then CheckCtx.Fail(c, n, "operand of wrong type")
-  else
-    Sem.SetType(c.sem, n, result);
-    if Sem.IsConst(c.sem, a) & CheckOps.FoldUnary(op, Types.Kind(c.types, ta) = Types.TSet,
-        Sem.Value(c.sem, a), v) & CheckOps.Fits(c.types, result, v) then
-      Sem.SetConst(c.sem, n, v)
+  elsif Sem.IsConst(c.sem, a) then
+    if ~CheckOps.FoldUnary(op, Types.Kind(c.types, ta) = Types.TSet, Sem.Value(c.sem, a), v) then
+      CheckCtx.Fail(c, n, "constant overflow"); result := Types.NoType
+    else
+      if (result = Types.TLong) & (Ast.Kind(c.tree, a) = Ast.NIntLit)
+          & CheckOps.Fits(c.types, Types.TInt, v) then
+        result := Types.TInt (* -2147483648 -- integer *)
+      end;
+      if CheckOps.Fits(c.types, result, v) then
+        Sem.SetType(c.sem, n, result); Sem.SetConst(c.sem, n, v)
+      else
+        CheckCtx.Fail(c, n, "constant overflow"); result := Types.NoType
+      end
     end
+  else Sem.SetType(c.sem, n, result)
   end;
   assert((result >= 0) & (result < Types.Count(c.types)), 60);
   return result

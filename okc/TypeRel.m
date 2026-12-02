@@ -242,7 +242,8 @@ begin
   return result
 end ArgOK;
 
-(*@ purpose: Значения типов a и b можно сравнить: на равенство (ordered = false) или на порядок.
+(*@ purpose: Значения типов a и b можно сравнить: на равенство (ordered = false) или на порядок;
+      записи и массивы (кроме массивов знаков) не сравниваются.
     pre 20: t # nil
     pre 21: (a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t))
     modifies: -
@@ -267,7 +268,9 @@ begin
     result := Same(t, a, b)
   elsif (Types.Kind(t, a) = Types.TNil) or (Types.Kind(t, b) = Types.TNil) then
     result := Assignable(t, a, b) or Assignable(t, b, a)
-  else result := Same(t, a, b)
+  elsif (Types.Kind(t, a) = Types.KPointer) or (Types.Kind(t, a) = Types.KProc) then
+    result := Same(t, a, b)
+  else result := false (* записи и массивы не сравниваются *)
   end;
   return result
 end Comparable;

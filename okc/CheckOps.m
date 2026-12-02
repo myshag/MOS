@@ -15,7 +15,7 @@ const
   MaxSet = 4294967295;        (* 2^32 - 1 *)
 
 (*@ purpose: Тип результата бинарной операции op (вид лексемы) над операндами типов a и b;
-      0, если операция к таким типам не применима.
+      0, если операция к таким типам не применима; / над целыми даёт real.
     pre 20: t # nil
     pre 21: (a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t))
     post 60: (result >= 0) & (result < Types.Count(t))
@@ -34,7 +34,9 @@ begin
     end
   elsif op = Scan.Slash then
     if (Types.Kind(t, a) = Types.TSet) & (Types.Kind(t, b) = Types.TSet) then result := a
+    elsif TypeRel.Common(t, a, b) = Types.NoType then (* не числа *)
     elsif TypeRel.IsReal(t, TypeRel.Common(t, a, b)) then result := TypeRel.Common(t, a, b)
+    else result := Types.TReal
     end
   elsif (op = Scan.KwDiv) or (op = Scan.KwMod) then
     if TypeRel.IsInteger(t, a) & TypeRel.IsInteger(t, b) then result := TypeRel.Common(t, a, b) end

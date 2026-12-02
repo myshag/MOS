@@ -168,11 +168,14 @@ begin
   Once(buf, false, "invalid parameter name");
 
   (* пулы заполнены *)
-  r := Types.Make(ty, Types.KProc, Types.NoType, 0);
-  (*@ invariant -: в r добавлены параметры, пока есть место
-      variant: Types.MaxMembers - Types.MemberCount(ty, r)
+  r := Types.Make(ty, Types.KProc, Types.NoType, 0); i := 0;
+  (*@ invariant -: добавлено i параметров, не больше 100 в одном типе
+      variant: Types.MaxMembers - i
   *)
-  while Types.CanMake(ty, 1) do Types.AddMember(ty, r, 0, Types.TInt, 0) end;
+  while Types.CanMake(ty, 1) do
+    if Types.MemberCount(ty, r) = 100 then r := Types.Make(ty, Types.KProc, Types.NoType, 0) end;
+    Types.AddMember(ty, r, 0, Types.TInt, 0); inc(i)
+  end;
   Once("record x: integer end", true, "too many members");
   Once("procedure (a: integer)", false, "too many members");
   (*@ invariant -: создаются типы, пока есть место

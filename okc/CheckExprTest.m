@@ -177,6 +177,40 @@ begin
   C("{0 .. 2}", Set, 7);
   C("len(a)", Int, 8);
   C("max(integer)", Int, 2147483647);
+  C("true", Bool, 1);
+  C("false or true", Bool, 1);
+  C("-2147483648", Int, -2147483648);
+  C("-(2147483648)", Int, -2147483648);
+  C("-2147483649", Long, -2147483649);
+  C("-K", Int, -10);
+  C("abs(-5)", Int, 5);
+  C("abs(min(integer) + 1)", Int, 2147483647);
+  C("odd(3)", Bool, 1);
+  C("odd(-3)", Bool, 1);
+  C("odd(K)", Bool, 0);
+  C('cap("a")', Chr, 65);
+  C("cap(Q)", Chr, 65);
+  C('cap("1")', Chr, 49);
+  C("long(K)", Long, 10);
+  C("short(long(K))", Int, 10);
+  C("ash(1, 4)", Int, 16);
+  C("ash(-1, -1)", Int, -1);
+  C("ash(-8, -2)", Int, -2);
+  C("ash(7, -1)", Int, 3);
+  C("ash(0, 1000)", Int, 0);
+  C("ash(1, 30)", Int, 1073741824);
+  C("len(m, 0)", Int, 3);
+  C("len(m, 1)", Int, 8);
+  C('len("abc")', Int, 4);
+  C('len("")', Int, 1);
+  C("{5 .. 2}", Set, 0);
+  T("7 / 2", Real);
+  T("l / i", Real);
+  NC("ash(i, 2)", Int);
+  NC("cap(ch)", Chr);
+  NC("len(ai, 0)", Int);
+  NC("{i .. 3}", Set);
+  NC("p = p", Bool);
   NC("i + 1", Int);
   NC("l + i", Long);
   NC("r * 2.0", Real);
@@ -234,10 +268,44 @@ begin
   E("long(b)", "argument of wrong type");
   E("max(R)", "basic type expected");
   E("max(i)", "type name expected");
-  E("max(i, b)", "arguments of wrong type");
+  E("max(i, b)", "wrong number of arguments");
   E("entier(i)", "real argument expected");
   E("odd(r)", "integer argument expected");
-  E("cap(i)", "argument of wrong type");
+  E("cap(i)", "character expected");
+  (* имена типов, модулей и встроенных не значения *)
+  E("abs(integer)", "type name used as a value");
+  E("abs(M)", "value expected");
+  E("ord(len)", "value expected");
+  E("len(R)", "type name used as a value");
+  P("inc(T)", "type name used as a value");
+  (* сравнение записей и массивов *)
+  E("rec = rec", "operands of wrong type");
+  NC("m[0] = m[1]", Bool);
+  E("ai # ai", "operands of wrong type");
+  (* переполнение унарных операций и встроенных *)
+  E("-min(integer)", "constant overflow");
+  E("-min(longint)", "constant overflow");
+  E("abs(min(integer))", "constant overflow");
+  E("abs(min(longint))", "constant overflow");
+  E("short(Big)", "constant overflow");
+  E("ash(1, 31)", "constant overflow");
+  E("ash(l, 1)", "argument of wrong type");
+  E("ash(1)", "wrong number of arguments");
+  (* len с размерностью *)
+  E("len(m, i)", "constant expected");
+  E("len(m, 2)", "invalid dimension");
+  E("len(m, -1)", "invalid dimension");
+  E("len(m, 1.0)", "integer argument expected");
+  E('len("ab", 1)', "invalid dimension");
+  (* множества и incl *)
+  E("{35 .. 2}", "set element out of range");
+  E("{i .. 32}", "set element out of range");
+  P("incl(s, 32)", "set element out of range");
+  P("excl(s, -1)", "set element out of range");
+  (* второй аргумент inc и dec *)
+  P("inc(i, l)", "argument of wrong type");
+  P("dec(i, Big)", "constant out of range");
+  P("inc(ch)", "integer argument expected");
   P("assert(i)", "argument of wrong type");
   P("assert(b, i)", "constant expected");
   P("inc(1)", "variable expected");

@@ -38,6 +38,7 @@ begin
   Is("false", Symbols.OConst, Types.TBool, Symbols.FValue, 0);
   Is("assert", Symbols.OBuiltin, 0, Symbols.FAux, Predef.BAssert);
   Is("short", Symbols.OBuiltin, 0, Symbols.FAux, Predef.BShort);
+  Is("ash", Symbols.OBuiltin, 0, Symbols.FAux, Predef.BAsh);
   Is("len", Symbols.OBuiltin, 0, Symbols.FAux, Predef.BLen);
   Is("max", Symbols.OBuiltin, 0, Symbols.FAux, Predef.BMax);
   assert(Names.Find(n, "shortint") = -1);

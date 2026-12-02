@@ -70,23 +70,28 @@ begin
   return result
 end Arity;
 
-(*@ purpose: Тип аргумента a (0, если он ошибочный или это тип-аргумент).
+(*@ purpose: Тип значения-аргумента a; 0, если он ошибочный (о ней уже сообщено) или называет
+      тип, модуль или встроенную (тогда сообщается ошибка).
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, a)
     post 60: result >= 0
-    modifies: -
+    modifies: c.diag^
     example: для переменной типа integer результат Types.TInt
 *)
 procedure TypeAt*(c: CheckCtx.Ctx; a: integer): integer;
-  var result: integer;
+  var result, k: integer;
 begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, a), 21);
   result := Sem.TypeOf(c.sem, a);
+  k := Symbols.NoObj;
   if Sem.ObjOf(c.sem, a) # Symbols.NoObj then
-    if Symbols.Get(c.syms, Sem.ObjOf(c.sem, a), Symbols.FKind) = Symbols.OType then
-      result := Types.NoType
-    end
+    k := short(Symbols.Get(c.syms, Sem.ObjOf(c.sem, a), Symbols.FKind))
+  end;
+  if k = Symbols.OType then
+    CheckCtx.Fail(c, a, "type name used as a value"); result := Types.NoType
+  elsif (k = Symbols.OModule) or (k = Symbols.OBuiltin) then
+    CheckCtx.Fail(c, a, "value expected"); result := Types.NoType
   end;
   assert(result >= 0, 60);
   return result
@@ -177,6 +182,21 @@ begin
   result := Sem.IsConst(c.sem, a);
   return result
 end IsConst;
+
+(*@ purpose: Значение константы a.
+    pre 20: c # nil
+    pre 21: Ast.IsNode(c.tree, a) & Sem.IsConst(c.sem, a)
+    modifies: -
+    example: Value(c, a) для литерала 5 -- 5
+*)
+procedure Value*(c: CheckCtx.Ctx; a: integer): longint;
+  var result: longint;
+begin
+  assert(c # nil, 20);
+  assert(Ast.IsNode(c.tree, a) & Sem.IsConst(c.sem, a), 21);
+  result := Sem.Value(c.sem, a);
+  return result
+end Value;
 
 (*@ purpose: Значение v помещается в тип ty.
     pre 20: c # nil

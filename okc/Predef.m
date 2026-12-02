@@ -2,9 +2,10 @@
     kind: lib
     purpose: Заполнить Universe предописанными типами, константами и встроенными процедурами.
     note: Типы: boolean char integer longint real longreal set. Константы true и false (тип
-      boolean, значения 1 и 0). Встроенные процедуры и функции -- объекты вида OBuiltin, номер
-      встроенной в поле Aux: BAssert ... BShort. Типы встроенных не задаются: проверка их вызовов
-      -- в проверяющих модулях. Таблицы n и s должны быть новыми, а s -- без объектов.
+      boolean, значения 1 и 0, Aux = 1 -- значение известно). Встроенные процедуры и функции --
+      объекты вида OBuiltin, номер встроенной в поле Aux: BAssert ... BAsh. Типы встроенных не
+      задаются: проверка их вызовов -- в проверяющих модулях. Таблицы n и s должны быть новыми,
+      а s -- без объектов.
 *)
 module Predef;
 
@@ -13,8 +14,8 @@ import Names, Symbols, Types;
 const
   BAssert* = 1; BCopy* = 2; BDec* = 3; BHalt* = 4; BInc* = 5; BIncl* = 6; BExcl* = 7;
   BNew* = 8; BAbs* = 9; BCap* = 10; BChr* = 11; BEntier* = 12; BLen* = 13; BLong* = 14;
-  BMax* = 15; BMin* = 16; BOdd* = 17; BOrd* = 18; BShort* = 19;
-  MaxBuiltin* = 19;
+  BMax* = 15; BMin* = 16; BOdd* = 17; BOrd* = 18; BShort* = 19; BAsh* = 20;
+  MaxBuiltin* = 20;
 
 (*@ purpose: Добавить в Universe объект вида kind с именем text, типом ty и значением v.
     pre 20: (n # nil) & (s # nil)
@@ -32,7 +33,9 @@ begin
   assert(Symbols.ObjCount(s) < Symbols.MaxObjects, 22);
   o := Symbols.Add(s, Symbols.Universe, kind, Names.Intern(n, text), ty);
   if kind = Symbols.OBuiltin then Symbols.Set(s, o, Symbols.FAux, v)
-  else Symbols.Set(s, o, Symbols.FValue, v)
+  else
+    Symbols.Set(s, o, Symbols.FValue, v);
+    if kind = Symbols.OConst then Symbols.Set(s, o, Symbols.FAux, 1) end
   end
 end Add;
 
@@ -74,7 +77,7 @@ begin
   Add(n, s, "len", B, 0, BLen); Add(n, s, "long", B, 0, BLong);
   Add(n, s, "max", B, 0, BMax); Add(n, s, "min", B, 0, BMin);
   Add(n, s, "odd", B, 0, BOdd); Add(n, s, "ord", B, 0, BOrd);
-  Add(n, s, "short", B, 0, BShort)
+  Add(n, s, "short", B, 0, BShort); Add(n, s, "ash", B, 0, BAsh)
 end AddBuiltins;
 
 (*@ purpose: Заполнить область Universe таблицы s предописанными именами из таблицы имён n.
