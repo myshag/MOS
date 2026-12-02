@@ -116,6 +116,31 @@ begin
   return result
 end StringLit;
 
+(*@ purpose: Тип вещественного литерала n: longreal при порядке с буквой D, иначе real.
+    pre 20: c # nil
+    pre 21: Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NRealLit)
+    post 60: (result = Types.TReal) or (result = Types.TLongReal)
+    modifies: -
+    example: 1.0D0 -- longreal, 1.5E3 -- real
+*)
+procedure RealType(c: CheckCtx.Ctx; n: integer): integer;
+  var result, i: integer; s: array 64 of char;
+begin
+  assert(c # nil, 20);
+  assert(Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NRealLit), 21);
+  result := Types.TReal;
+  if Ast.StringLength(c.tree, Ast.Str(c.tree, n)) < len(s) then
+    Ast.GetString(c.tree, Ast.Str(c.tree, n), s); i := 0;
+    (*@ invariant -: в s[0..i) нет буквы D
+        variant: len(s) - i
+    *)
+    while (i < len(s)) & (s[i] # 0X) & (s[i] # "D") do inc(i) end;
+    if (i < len(s)) & (s[i] = "D") then result := Types.TLongReal end
+  end;
+  assert((result = Types.TReal) or (result = Types.TLongReal), 60);
+  return result
+end RealType;
+
 (*@ purpose: Проверить литерал n (число, вещественное, знак, строка, nil).
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n)
@@ -138,7 +163,7 @@ begin
     Sem.SetType(c.sem, n, result);
     Sem.SetConst(c.sem, n, Ast.Val(c.tree, n))
   elsif k = Ast.NRealLit then
-    result := Types.TReal; Sem.SetType(c.sem, n, result)
+    result := RealType(c, n); Sem.SetType(c.sem, n, result)
   elsif k = Ast.NCharLit then
     result := Types.TChar; Sem.SetType(c.sem, n, result);
     Sem.SetConst(c.sem, n, Ast.Val(c.tree, n))

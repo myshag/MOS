@@ -205,6 +205,9 @@ begin
   C('len("")', Int, 1);
   C("{5 .. 2}", Set, 0);
   T("7 / 2", Real);
+  T("1.5E3", Real);
+  T("1.0D0", Types.TLongReal);
+  T("r * 2.0D0", Types.TLongReal);
   T("l / i", Real);
   NC("ash(i, 2)", Int);
   NC("cap(ch)", Chr);

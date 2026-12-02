@@ -117,13 +117,15 @@ begin
   return result
 end IsCharArray;
 
-(*@ purpose: Совпадение типов a и b с ограничением глубины сравнения.
+(*@ purpose: Совпадение типов a и b с ограничением глубины сравнения: один и тот же тип, открытые
+      массивы с совпадающими элементами или процедурные типы с совпадающими сигнатурами
+      (закрытые массивы, записи и указатели совпадают только сами с собой, как в obc).
     pre 20: t # nil
     pre 21: (a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t))
     pre 22: depth >= 0
     variant: depth
     modifies: -
-    example: массивы из 8 знаков, созданные отдельно, совпадают
+    example: открытые массивы знаков, созданные отдельно, совпадают; array 8 of char -- нет
 *)
 procedure ^ SameD(t: Types.Table; a, b, depth: integer): boolean;
 
@@ -171,7 +173,7 @@ begin
   if a = b then result := true
   elsif (depth = 0) or (k # Types.Kind(t, b)) then result := false
   elsif k = Types.KArray then
-    result := (Types.Len(t, a) = Types.Len(t, b))
+    result := (Types.Len(t, a) = Types.Open) & (Types.Len(t, b) = Types.Open)
       & SameD(t, Types.Base(t, a), Types.Base(t, b), depth - 1)
   elsif k = Types.KProc then result := SameProc(t, a, b, depth)
   else result := false
@@ -217,22 +219,31 @@ begin
 end Assignable;
 
 (*@ purpose: Фактический аргумент типа actual подходит формальному параметру типа formal;
-      isVar -- параметр var. Открытый массив принимает любой массив с тем же элементом, а
-      параметр-значение типа array of char -- ещё и строку.
+      isVar -- параметр var. Открытый массив принимает любой массив с тем же элементом
+      (многомерный -- массив с тем же числом начальных размерностей), а параметр-значение типа
+      array of char -- ещё и строку.
     pre 20: t # nil
     pre 21: (formal >= 1) & (formal < Types.Count(t)) & (actual >= 1) & (actual < Types.Count(t))
     modifies: -
     example: formal = array of char, actual = строка "ab", isVar = false -- true
 *)
 procedure ArgOK*(t: Types.Table; formal, actual: integer; isVar: boolean): boolean;
-  var result: boolean;
+  var result: boolean; f, a: integer;
 begin
   assert(t # nil, 20);
   assert((formal >= 1) & (formal < Types.Count(t)) & (actual >= 1)
     & (actual < Types.Count(t)), 21);
   if (Types.Kind(t, formal) = Types.KArray) & (Types.Len(t, formal) = Types.Open) then
     if Types.Kind(t, actual) = Types.KArray then
-      result := Same(t, Types.Base(t, formal), Types.Base(t, actual))
+      f := formal; a := actual;
+      (*@ invariant -: открытые размерности f сопоставлены размерностям a
+          variant: f
+      *)
+      while (Types.Kind(t, f) = Types.KArray) & (Types.Len(t, f) = Types.Open)
+          & (Types.Kind(t, a) = Types.KArray) do
+        f := Types.Base(t, f); a := Types.Base(t, a)
+      end;
+      result := Same(t, f, a)
     else
       result := ~isVar & (Types.Kind(t, actual) = Types.TString) & IsCharArray(t, formal)
     end

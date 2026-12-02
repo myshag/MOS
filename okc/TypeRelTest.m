@@ -12,7 +12,7 @@ const
 
 var
   t: Types.Table;
-  a8, a8b, a9, open, openInt, rec, ptr, p1, p2, p3, p4, str1, str3, str9: integer;
+  a8, a8b, a9, open, openInt, open2, m34, rec, ptr, p1, p2, p3, p4, str1, str3, str9: integer;
 
 begin
   t := Types.New();
@@ -43,7 +43,8 @@ begin
 
   (* совпадение *)
   assert(TypeRel.Same(t, Int, Int) & ~TypeRel.Same(t, Int, Long));
-  assert(TypeRel.Same(t, a8, a8b) & ~TypeRel.Same(t, a8, a9));
+  assert(TypeRel.Same(t, a8, a8) & ~TypeRel.Same(t, a8, a8b) & ~TypeRel.Same(t, a8, a9));
+  assert(TypeRel.Same(t, open, Types.Make(t, Types.KArray, Chr, Types.Open)));
   assert(~TypeRel.Same(t, a8, open));
   assert(~TypeRel.Same(t, rec, Types.Make(t, Types.KRecord, Types.NoType, 0)));
   p1 := Types.Make(t, Types.KProc, Int, 0);
@@ -69,7 +70,7 @@ begin
   assert(TypeRel.Assignable(t, a8, str3) & TypeRel.Assignable(t, a8, str1));
   assert(~TypeRel.Assignable(t, a8, str9) & ~TypeRel.Assignable(t, open, str1));
   assert(TypeRel.Assignable(t, Chr, str1) & ~TypeRel.Assignable(t, Chr, str3));
-  assert(~TypeRel.Assignable(t, a8, a9) & TypeRel.Assignable(t, a8, a8b));
+  assert(~TypeRel.Assignable(t, a8, a9) & ~TypeRel.Assignable(t, a8, a8b));
   assert(TypeRel.Assignable(t, Bool, Bool) & ~TypeRel.Assignable(t, Bool, Int));
 
   (* аргументы *)
@@ -79,6 +80,13 @@ begin
   assert(~TypeRel.ArgOK(t, openInt, str3, false));
   assert(TypeRel.ArgOK(t, Real, Int, false) & ~TypeRel.ArgOK(t, Real, Int, true));
   assert(TypeRel.ArgOK(t, Int, Int, true));
+  assert(~TypeRel.ArgOK(t, a8, a8b, true) & TypeRel.ArgOK(t, a8, a8, true));
+  (* многомерные открытые массивы *)
+  open2 := Types.Make(t, Types.KArray, openInt, Types.Open);
+  m34 := Types.Make(t, Types.KArray, Types.Make(t, Types.KArray, Int, 4), 3);
+  assert(TypeRel.ArgOK(t, open2, m34, true) & ~TypeRel.ArgOK(t, openInt, m34, false));
+  assert(TypeRel.ArgOK(t, open2, open2, true) & ~TypeRel.ArgOK(t, open2, openInt, true));
+  assert(~TypeRel.ArgOK(t, open2, Types.Make(t, Types.KArray, a8, 3), true));
 
   (* сравнение *)
   assert(TypeRel.Comparable(t, Int, Real, true) & TypeRel.Comparable(t, Chr, Chr, true));
