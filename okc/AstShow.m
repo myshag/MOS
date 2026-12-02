@@ -133,6 +133,47 @@ BEGIN
   IF (Ast.Kind(t, n) = Ast.NField) & (Ast.Val(t, n) = 1) THEN Put(s, "*") END
 END PutName;
 
+(*@ purpose: Дописать открывающую скобку и заголовок составного узла n вида k.
+    pre 20: t # NIL
+    pre 21: Ast.IsNode(t, n)
+    pre 22: Strings.Length(s) < LEN(s)
+    modifies: s
+*)
+PROCEDURE Head(t: Ast.Tree; n, k: INTEGER; VAR s: ARRAY OF CHAR);
+BEGIN
+  ASSERT(t # NIL, 20);
+  ASSERT(Ast.IsNode(t, n), 21);
+  ASSERT(Strings.Length(s) < LEN(s), 22);
+  IF (k = Ast.NUnary) OR (k = Ast.NBinary) THEN
+    Open(s, ""); PutOp(SHORT(Ast.Val(t, n)), s)
+  ELSIF k = Ast.NSet THEN Open(s, "set")
+  ELSIF (k = Ast.NElement) OR (k = Ast.NRange) THEN Open(s, "..")
+  ELSIF k = Ast.NSelect THEN Open(s, ".")
+  ELSIF k = Ast.NIndex THEN Open(s, "[]")
+  ELSIF k = Ast.NDeref THEN Open(s, "^")
+  ELSIF k = Ast.NCall THEN Open(s, "call")
+  ELSIF k = Ast.NArrayType THEN Open(s, "array")
+  ELSIF k = Ast.NRecordType THEN Open(s, "record")
+  ELSIF k = Ast.NPointerType THEN Open(s, "pointer")
+  ELSIF k = Ast.NProcType THEN Open(s, "proc")
+  ELSIF k = Ast.NField THEN Open(s, "field"); PutName(t, n, s)
+  ELSIF (k = Ast.NParam) & (Ast.Val(t, n) = 1) THEN Open(s, "var"); PutName(t, n, s)
+  ELSIF k = Ast.NParam THEN Open(s, "param"); PutName(t, n, s)
+  ELSIF k = Ast.NAssign THEN Open(s, ":=")
+  ELSIF (k = Ast.NCallStmt) & (Ast.Val(t, n) = 1) THEN Open(s, "do()")
+  ELSIF k = Ast.NCallStmt THEN Open(s, "do")
+  ELSIF k = Ast.NIf THEN Open(s, "if")
+  ELSIF k = Ast.NCase THEN Open(s, "case")
+  ELSIF k = Ast.NArm THEN Open(s, "arm")
+  ELSIF k = Ast.NWhile THEN Open(s, "while")
+  ELSIF k = Ast.NRepeat THEN Open(s, "repeat")
+  ELSIF k = Ast.NFor THEN Open(s, "for"); PutName(t, n, s)
+  ELSIF k = Ast.NReturn THEN Open(s, "return")
+  ELSIF k = Ast.NAnnot THEN Open(s, "@"); Put(s, " "); Put(s, '"'); PutStr(t, Ast.Str(t, n), s); Put(s, '"')
+  ELSE Open(s, "k"); PutInt(s, k)
+  END
+END Head;
+
 PROCEDURE ^ Show(t: Ast.Tree; n: INTEGER; VAR s: ARRAY OF CHAR);
 
 (*@ purpose: Дописать пробел и каждый элемент списка, начиная с first, как дочерний узел
@@ -160,6 +201,49 @@ BEGIN
   END
 END List;
 
+(*@ purpose: Вид обёртки списка в ячейке slot узла вида k: 0 -- нет, 1 -- (seq ...),
+      2 -- (else ...) всегда, 3 -- (seq ...) только если список не пуст.
+    post 60: (result >= 0) & (result <= 3)
+    modifies: -
+*)
+PROCEDURE Wrap(k, slot: INTEGER): INTEGER;
+  VAR result: INTEGER;
+BEGIN
+  result := 0;
+  IF ((k = Ast.NIf) & (slot = 1)) OR ((k = Ast.NArm) & (slot = 1))
+      OR ((k = Ast.NWhile) & (slot = 1)) OR ((k = Ast.NRepeat) & (slot = 0))
+      OR ((k = Ast.NFor) & (slot = 3)) THEN result := 1
+  ELSIF (k = Ast.NCase) & (slot = 2) THEN result := 2
+  ELSIF (k = Ast.NIf) & (slot = 2) THEN result := 3
+  END;
+  ASSERT((result >= 0) & (result <= 3), 60);
+  RETURN result
+END Wrap;
+
+(*@ purpose: Дописать дочерний список ячейки slot узла n вида k с обёрткой по Wrap.
+    pre 20: t # NIL
+    pre 21: Ast.IsNode(t, n)
+    pre 22: Strings.Length(s) < LEN(s)
+    variant: n
+    modifies: s
+*)
+PROCEDURE Slot(t: Ast.Tree; n, k, slot: INTEGER; VAR s: ARRAY OF CHAR);
+  VAR w, c: INTEGER;
+BEGIN
+  ASSERT(t # NIL, 20);
+  ASSERT(Ast.IsNode(t, n), 21);
+  ASSERT(Strings.Length(s) < LEN(s), 22);
+  c := Ast.Child(t, n, slot);
+  w := Wrap(k, slot);
+  IF (w = 0) OR (w = 3) & (c = Ast.NoNode) THEN List(t, n, c, s)
+  ELSE
+    Put(s, " ");
+    IF w = 2 THEN Open(s, "else") ELSE Open(s, "seq") END;
+    List(t, n, c, s);
+    Put(s, ")")
+  END
+END Slot;
+
 (*@ purpose: Дописать представление узла n.
     pre 20: t # NIL
     pre 21: Strings.Length(s) < LEN(s)
@@ -185,24 +269,8 @@ BEGIN
     ELSIF k = Ast.NStringLit THEN Put(s, '"'); PutStr(t, Ast.Str(t, n), s); Put(s, '"')
     ELSIF k = Ast.NNil THEN Put(s, "nil")
     ELSE
-      IF (k = Ast.NUnary) OR (k = Ast.NBinary) THEN
-        Open(s, ""); PutOp(SHORT(Ast.Val(t, n)), s)
-      ELSIF k = Ast.NSet THEN Open(s, "set")
-      ELSIF (k = Ast.NElement) OR (k = Ast.NRange) THEN Open(s, "..")
-      ELSIF k = Ast.NSelect THEN Open(s, ".")
-      ELSIF k = Ast.NIndex THEN Open(s, "[]")
-      ELSIF k = Ast.NDeref THEN Open(s, "^")
-      ELSIF k = Ast.NCall THEN Open(s, "call")
-      ELSIF k = Ast.NArrayType THEN Open(s, "array")
-      ELSIF k = Ast.NRecordType THEN Open(s, "record")
-      ELSIF k = Ast.NPointerType THEN Open(s, "pointer")
-      ELSIF k = Ast.NProcType THEN Open(s, "proc")
-      ELSIF k = Ast.NField THEN Open(s, "field"); PutName(t, n, s)
-      ELSIF (k = Ast.NParam) & (Ast.Val(t, n) = 1) THEN Open(s, "var"); PutName(t, n, s)
-      ELSIF k = Ast.NParam THEN Open(s, "param"); PutName(t, n, s)
-      ELSE Open(s, "k"); PutInt(s, k)
-      END;
-      FOR i := 0 TO Ast.Children - 1 DO List(t, n, Ast.Child(t, n, i), s) END;
+      Head(t, n, k, s);
+      FOR i := 0 TO Ast.Children - 1 DO Slot(t, n, k, i, s) END;
       IF k = Ast.NSelect THEN Put(s, " "); PutStr(t, Ast.Str(t, n), s) END;
       Put(s, ")")
     END

@@ -96,8 +96,8 @@ BEGIN
   Check(n, "(set)");
 
   (* неизвестный вид: общий вид (kN ...) *)
-  n := Mk(Ast.NWhile, ""); Ast.SetChild(t, n, 0, a);
-  Check(n, "(k35 f)");
+  n := Mk(Ast.NModule, ""); Ast.SetChild(t, n, 0, a);
+  Check(n, "(k1 f)");
 
   (* защита: элемент списка с номером не меньше родителя *)
   a := Mk(Ast.NIdent, "p");
@@ -131,6 +131,39 @@ BEGIN
   Check(n, "(proc (param v INTEGER) (var w INTEGER) INTEGER)");
   n := Mk(Ast.NProcType, "");
   Check(n, "(proc)");
+
+  (* операторы *)
+  a := Mk(Ast.NIdent, "x");
+  b := Mk(Ast.NIdent, "y");
+  c := Mk(Ast.NAssign, ""); Ast.SetChild(t, c, 0, a); Ast.SetChild(t, c, 1, b);
+  Check(c, "(:= x y)");
+  n := Mk(Ast.NCallStmt, ""); Ast.SetChild(t, n, 0, a);
+  Check(n, "(do x)");
+  Ast.SetVal(t, n, 1);
+  Check(n, "(do() x)");
+  m := Mk(Ast.NIf, ""); Ast.SetChild(t, m, 0, a); Ast.SetChild(t, m, 1, c);
+  Check(m, "(if x (seq (:= x y)))");
+  n := Mk(Ast.NIf, ""); Ast.SetChild(t, n, 0, a); Ast.SetChild(t, n, 1, c); Ast.SetChild(t, n, 2, m);
+  Check(n, "(if x (seq (:= x y)) (seq (if x (seq (:= x y)))))");
+  n := Mk(Ast.NWhile, ""); Ast.SetChild(t, n, 0, a);
+  Check(n, "(while x (seq))");
+  n := Mk(Ast.NRepeat, ""); Ast.SetChild(t, n, 1, a); Ast.SetChild(t, n, 0, c);
+  Check(n, "(repeat (seq (:= x y)) x)");
+  n := Mk(Ast.NFor, "i"); Ast.SetChild(t, n, 0, a); Ast.SetChild(t, n, 1, b);
+  Check(n, "(for i x y (seq))");
+  n := Mk(Ast.NReturn, "");
+  Check(n, "(return)");
+  Ast.SetChild(t, n, 0, a);
+  Check(n, "(return x)");
+  n := Mk(Ast.NRange, ""); Ast.SetChild(t, n, 0, a);
+  m := Mk(Ast.NArm, ""); Ast.SetChild(t, m, 0, n); Ast.SetChild(t, m, 1, c);
+  Check(m, "(arm (.. x) (seq (:= x y)))");
+  n := Mk(Ast.NCase, ""); Ast.SetChild(t, n, 0, a); Ast.SetChild(t, n, 1, m);
+  Check(n, "(case x (arm (.. x) (seq (:= x y))) (else))");
+  Ast.SetChild(t, n, 2, c);
+  Check(n, "(case x (arm (.. x) (seq (:= x y))) (else (:= x y)))");
+  n := Mk(Ast.NAnnot, " pre 1: a ");
+  Check(n, '(@ " pre 1: a ")');
 
   (* несуществующий узел и усечение до размера буфера *)
   Check(Ast.NoNode, "?");
