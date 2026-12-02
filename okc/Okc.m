@@ -6,7 +6,7 @@
 *)
 module Okc;
 
-import Args, Ast, Diag, Err, Files, LintContract, Out, ParseDecl, PState;
+import Args, Diag, Err, Files, Lint, Out;
 
 const
   MaxFile = 400000;    (* наибольший размер читаемого файла в знаках *)
@@ -73,7 +73,7 @@ end Report;
     example: файл с синтаксической ошибкой даёт одну строку диагностики и failed = true
 *)
 procedure CheckFile(name: array of char);
-  var ok: boolean; t: Ast.Tree; d: Diag.List; p: PState.Parser; root: integer;
+  var ok: boolean; d: Diag.List;
 begin
   assert(name # "", 20);
   ReadFile(name, ok);
@@ -81,10 +81,8 @@ begin
     Err.String(name); Err.String(": cannot read file"); Err.Ln;
     failed := true
   else
-    t := Ast.New(); d := Diag.New();
-    p := PState.New(buf, t, d);
-    root := ParseDecl.Module(p);
-    if ~PState.Failed(p) then LintContract.Check(t, root, d) end;
+    d := Diag.New();
+    Lint.Source(buf, d);
     Report(name, d);
     if Diag.Errors(d) > 0 then failed := true end
   end

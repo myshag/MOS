@@ -23,7 +23,7 @@ const
     modifies: -
     example: узел для текста "assert(x, 20)" даёт true
 *)
-procedure IsAssert(t: Ast.Tree; n: integer): boolean;
+procedure IsAssert*(t: Ast.Tree; n: integer): boolean;
   var result: boolean; c: integer; name: array 16 of char;
 begin
   assert(t # nil, 20);
@@ -47,7 +47,7 @@ end IsAssert;
     modifies: -
     example: для "assert(x, 20)" результат 20
 *)
-procedure AssertCode(t: Ast.Tree; n: integer): integer;
+procedure AssertCode*(t: Ast.Tree; n: integer): integer;
   var result, a, b: integer;
 begin
   assert(t # nil, 20);
@@ -210,7 +210,7 @@ end CheckTopAssert;
     modifies: d^
     example: для аннотации "(*@ purpose: x *)" результат содержит одну клаузу
 *)
-procedure ParseAnnot(t: Ast.Tree; ann: integer; d: Diag.List): Annot.Annotation;
+procedure ParseAnnot*(t: Ast.Tree; ann: integer; d: Diag.List): Annot.Annotation;
   var result: Annot.Annotation; text: array Buf of char;
 begin
   assert((t # nil) & (d # nil), 20);

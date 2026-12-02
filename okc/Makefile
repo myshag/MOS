@@ -4,7 +4,7 @@
 OBC = obc -rsb -j0
 BUILD = build
 
-TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest
+TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest
 
 .PHONY: test clean lint all
 
@@ -41,10 +41,13 @@ $(BUILD)/ParseStmtTest: Diag.m Scan.m Ast.m AstShow.m PState.m ParseExpr.m Parse
 $(BUILD)/ParseDeclTest: Diag.m Scan.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m ParseDeclTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o ParseDeclTest $(addprefix ../,$^)
 
-$(BUILD)/LintContractTest: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintContractTest.m | $(BUILD)
+$(BUILD)/LintContractTest: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintModule.m LintContractTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o LintContractTest $(addprefix ../,$^)
 
-$(BUILD)/okc: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m Okc.m | $(BUILD)
+$(BUILD)/LintModuleTest: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintModule.m LintModuleTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o LintModuleTest $(addprefix ../,$^)
+
+$(BUILD)/okc: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintModule.m Lint.m Okc.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o okc $(addprefix ../,$^)
 
 # Линтер проверяет сам проект.
