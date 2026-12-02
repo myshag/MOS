@@ -3,9 +3,11 @@
     purpose: Разрешение узлов типов Оберона-К в типы пула Types и проверка их ограничений.
     note: Resolve возвращает номер типа, 0 при ошибке (о ней уже сообщено). Тип записи и тип
       указателя допустимы только непосредственно в описании типа (параметр direct), как требует
-      L-13. Длины массивов -- константные целые выражения. Открытый массив допустим только как
-      тип параметра и как основа указателя. Узел типа, общий для группы имён, разрешается один
-      раз: результат записан в Sem. Signature строит процедурный тип по списку параметров и
+      L-13. Длины массивов -- константные целые выражения. Открытый массив отвергается как
+      элемент массива и поле записи; запрет открытого массива у переменных и в описаниях типов
+      (кроме основы указателя) проверяет вызывающий. Узел типа, общий для группы имён,
+      разрешается один раз (отметка Sem.Done): повторный Resolve возвращает тот же результат,
+      в том числе 0, без новых сообщений. Signature строит процедурный тип по списку параметров и
       типу результата -- для NProcType и для заголовков процедур.
 *)
 module CheckType;
@@ -45,7 +47,11 @@ begin
     result := CheckAtom.Ident(c, q);
     if CheckAtom.IsModuleName(c, q) then
       result := CheckAtom.Member(c, n, Sem.ObjOf(c.sem, q), CheckCtx.NameId(c, n))
-    elsif result # Types.NoType then CheckCtx.Fail(c, q, "module name expected")
+    else
+      if (result # Types.NoType) or (Sem.ObjOf(c.sem, q) # 0) then
+        CheckCtx.Fail(c, q, "module name expected")
+      end;
+      result := Types.NoType
     end
   end;
   if CheckAtom.IsNonValue(c, n) or (result # Types.NoType) & ~CheckAtom.IsTypeName(c, n) then
@@ -111,27 +117,34 @@ begin
 end Storable;
 
 (*@ purpose: Обернуть элемент elem массивами по длинам lens[0..count): первая длина внешняя;
-      count = 0 -- открытый массив; отрицательная длина даёт 0.
+      count = 0 -- открытый массив; отрицательная длина или полный пул типов (ошибка у узла n)
+      дают 0.
     pre 20: c # nil
-    pre 21: (elem >= 1) & (elem < Types.Count(c.types))
+    pre 21: Ast.IsNode(c.tree, n) & (elem >= 1) & (elem < Types.Count(c.types))
     pre 22: (count >= 0) & (count <= len(lens))
     post 60: (result >= 0) & (result < Types.Count(c.types))
-    modifies: c.types^
+    modifies: c.diag^, c.types^
     example: elem = char, lens = (2, 3) -- array 2 of array 3 of char
 *)
-procedure WrapDims(c: CheckCtx.Ctx; elem: integer; lens: array of integer; count: integer): integer;
+procedure WrapDims(c: CheckCtx.Ctx; n, elem: integer; lens: array of integer;
+    count: integer): integer;
   var result, k: integer;
 begin
   assert(c # nil, 20);
-  assert((elem >= 1) & (elem < Types.Count(c.types)), 21);
+  assert(Ast.IsNode(c.tree, n) & (elem >= 1) & (elem < Types.Count(c.types)), 21);
   assert((count >= 0) & (count <= len(lens)), 22);
   result := elem; k := count - 1;
-  if count = 0 then result := Types.Make(c.types, Types.KArray, elem, Types.Open) end;
+  if ~Types.CanMake(c.types, 0) then
+    CheckCtx.Fail(c, n, "too many types"); result := Types.NoType
+  elsif count = 0 then result := Types.Make(c.types, Types.KArray, elem, Types.Open)
+  end;
   (*@ invariant -: result -- массив по длинам k+1..count-1, 0 после ошибки
       variant: k + 1
   *)
   while (k >= 0) & (result # Types.NoType) do
     if lens[k] < 0 then result := Types.NoType
+    elsif ~Types.CanMake(c.types, 0) then
+      CheckCtx.Fail(c, n, "too many types"); result := Types.NoType
     else result := Types.Make(c.types, Types.KArray, result, lens[k])
     end;
     dec(k)
@@ -168,7 +181,7 @@ begin
   if (result # Types.NoType) & (count > 0) & ~Storable(c, result) then
     CheckCtx.Fail(c, n, "open array as an element"); result := Types.NoType
   end;
-  if result # Types.NoType then result := WrapDims(c, result, lens, count) end;
+  if result # Types.NoType then result := WrapDims(c, n, result, lens, count) end;
   assert((result >= 0) & (result < Types.Count(c.types)), 60);
   return result
 end ArrayType;
@@ -222,21 +235,47 @@ begin
   end
 end FillRecord;
 
+(*@ purpose: Дописать в процедурный тип pt параметр из узла p; ошибка при повторе имени или
+      полном пуле членов. Параметр с ошибочным типом получает тип integer, чтобы число
+      параметров сохранилось.
+    pre 20: c # nil
+    pre 21: Ast.IsNode(c.tree, p) & (Ast.Kind(c.tree, p) = Ast.NParam)
+    pre 22: (pt >= 1) & (pt < Types.Count(c.types)) & (Types.Kind(c.types, pt) = Types.KProc)
+    variant: p
+    modifies: c.diag^, c.names^, c.types^, c.sem^
+    example: параметр var b: char
+*)
+procedure AddParam(c: CheckCtx.Ctx; pt, p: integer);
+  var id, ty: integer;
+begin
+  assert(c # nil, 20);
+  assert(Ast.IsNode(c.tree, p) & (Ast.Kind(c.tree, p) = Ast.NParam), 21);
+  assert((pt >= 1) & (pt < Types.Count(c.types)) & (Types.Kind(c.types, pt) = Types.KProc), 22);
+  id := CheckCtx.NameId(c, p);
+  ty := Resolve(c, Ast.Child(c.tree, p, 0), false);
+  if ty = Types.NoType then ty := Types.TInt end;
+  if id < 0 then CheckCtx.Fail(c, p, "invalid parameter name")
+  elsif Types.FindMember(c.types, pt, id) >= 0 then CheckCtx.Fail(c, p, "duplicate parameter")
+  elsif ~Types.CanMake(c.types, 1) then CheckCtx.Fail(c, p, "too many members")
+  else Types.AddMember(c.types, pt, id, ty, short(Ast.Val(c.tree, p)))
+  end
+end AddParam;
+
 (*@ purpose: Построить процедурный тип по списку параметров params и узлу результата res
       (NoNode -- нет результата).
     pre 20: c # nil
-    pre 21: (params = Ast.NoNode) or Ast.IsNode(c.tree, params)
+    pre 21: Ast.IsNode(c.tree, n) & ((params = Ast.NoNode) or Ast.IsNode(c.tree, params))
     pre 22: (res = Ast.NoNode) or Ast.IsNode(c.tree, res)
-    variant: res
+    variant: n
     post 60: (result >= 0) & (result < Types.Count(c.types))
     modifies: c.diag^, c.names^, c.types^, c.sem^
     example: "(a: integer; var b: char): boolean"
 *)
-procedure Signature*(c: CheckCtx.Ctx; params, res: integer): integer;
-  var result, rt, p, id, ty: integer;
+procedure Signature*(c: CheckCtx.Ctx; n, params, res: integer): integer;
+  var result, rt, p: integer;
 begin
   assert(c # nil, 20);
-  assert((params = Ast.NoNode) or Ast.IsNode(c.tree, params), 21);
+  assert(Ast.IsNode(c.tree, n) & ((params = Ast.NoNode) or Ast.IsNode(c.tree, params)), 21);
   assert((res = Ast.NoNode) or Ast.IsNode(c.tree, res), 22);
   rt := Types.NoType;
   if res # Ast.NoNode then
@@ -246,19 +285,16 @@ begin
       CheckCtx.Fail(c, res, "result must be a basic or pointer type"); rt := Types.NoType
     end
   end;
-  result := Types.Make(c.types, Types.KProc, rt, 0);
+  result := Types.NoType;
+  if Types.CanMake(c.types, 0) then result := Types.Make(c.types, Types.KProc, rt, 0)
+  else CheckCtx.Fail(c, n, "too many types")
+  end;
   p := params;
   (*@ invariant -: параметры до p добавлены в result
       variant: Ast.Count(c.tree) - p
   *)
-  while p # Ast.NoNode do
-    id := CheckCtx.NameId(c, p);
-    ty := Resolve(c, Ast.Child(c.tree, p, 0), false);
-    if ty = Types.NoType then ty := Types.TInt end;
-    if id < 0 then CheckCtx.Fail(c, p, "invalid parameter name")
-    elsif Types.CanMake(c.types, 1) then
-      Types.AddMember(c.types, result, id, ty, short(Ast.Val(c.tree, p)))
-    end;
+  while (p # Ast.NoNode) & (result # Types.NoType) do
+    AddParam(c, result, p);
     p := Ast.Next(c.tree, p)
   end;
   assert((result >= 0) & (result < Types.Count(c.types)), 60);
@@ -318,19 +354,22 @@ begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, n), 21);
   k := Ast.Kind(c.tree, n);
-  result := Sem.TypeOf(c.sem, n);
-  if result # Types.NoType then (* уже разрешён *)
+  result := Types.NoType;
+  if Sem.Done(c.sem, n) then result := Sem.TypeOf(c.sem, n) (* уже разрешён, возможно с ошибкой *)
   elsif k = Ast.NIdent then result := Named(c, n)
   elsif k = Ast.NArrayType then result := ArrayType(c, n)
   elsif k = Ast.NProcType then
-    result := Signature(c, Ast.Child(c.tree, n, 0), Ast.Child(c.tree, n, 1))
+    result := Signature(c, n, Ast.Child(c.tree, n, 0), Ast.Child(c.tree, n, 1))
   elsif ~direct & ((k = Ast.NRecordType) or (k = Ast.NPointerType)) then
     CheckCtx.Fail(c, n, "record and pointer types must be named")
   elsif k = Ast.NRecordType then result := RecordType(c, n)
   elsif k = Ast.NPointerType then result := PointerType(c, n)
   else CheckCtx.Fail(c, n, "type expected")
   end;
-  if result # Types.NoType then Sem.SetType(c.sem, n, result) end;
+  if ~Sem.Done(c.sem, n) then
+    if (result = Types.NoType) or (k # Ast.NIdent) then Sem.SetType(c.sem, n, result) end;
+    Sem.MarkDone(c.sem, n)
+  end;
   assert((result >= 0) & (result < Types.Count(c.types)), 60);
   return result
 end Resolve;

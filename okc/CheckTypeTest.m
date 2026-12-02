@@ -130,6 +130,15 @@ begin
   Once("record x: integer; x: char end", true);
   Once("record a: array of char end", true);
   Once("procedure (a: integer): R", false);
+  Bad("v.T", false);
+  Bad("abs.T", false);
+  Bad("R.x", false);
+  Once("record a, b: K end", true);
+  assert(Types.MemberCount(ty, CheckType.Resolve(c, root, true)) = 0);
+  assert(Diag.Errors(d) = 1);
+  Once("record a, b: Undeclared end", true);
+  Once("procedure (a: integer; a: char)", false);
+  Once("procedure (a, b: Undeclared)", false);
 
   Out.String("CheckTypeTest: OK"); Out.Ln
 end CheckTypeTest.

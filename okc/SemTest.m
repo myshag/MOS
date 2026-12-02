@@ -22,5 +22,8 @@ begin
   assert(Sem.TypeOf(s, 0) = 1);
   Sem.SetType(s, 5, 4);
   assert((Sem.TypeOf(s, 5) = 4) & (Sem.ObjOf(s, 5) = 0));
+  assert(~Sem.Done(s, 3));
+  Sem.MarkDone(s, 3);
+  assert(Sem.Done(s, 3) & ~Sem.Done(s, 2));
   Out.String("SemTest: OK"); Out.Ln
 end SemTest.

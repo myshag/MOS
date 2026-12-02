@@ -5,7 +5,9 @@
     note: Вектор заводится под число узлов дерева. Узел без записи имеет тип 0 (NoType), объект 0
       (NoObj) и не является константой. Тип -- номер из Types, объект -- номер из Symbols.
       Значение константы хранится числом longint: целые -- сами, знак -- код, boolean -- 0 или 1,
-      set -- битовая маска; вещественные и строковые значения здесь не хранятся.
+      set -- битовая маска; вещественные и строковые значения здесь не хранятся. Отметка Done
+      говорит, что узел уже проверен (в том числе с ошибкой), и позволяет не проверять повторно
+      узел, общий для нескольких имён.
 *)
 module Sem;
 
@@ -18,7 +20,7 @@ type
     n: integer;              (* число узлов дерева *)
     types, objs: Ints;
     vals: Longs;
-    isConst: Flags
+    isConst, done: Flags
   end;
 
 (*@ purpose: Инвариант типа: векторы на месте и одной длины n.
@@ -28,7 +30,7 @@ procedure Valid(s: Info): boolean;
 begin
   return (s # nil) & (s.types # nil) & (s.objs # nil) & (s.vals # nil) & (s.isConst # nil)
     & (s.n >= 1) & (len(s.types^) = s.n) & (len(s.objs^) = s.n) & (len(s.vals^) = s.n)
-    & (len(s.isConst^) = s.n)
+    & (len(s.isConst^) = s.n) & (s.done # nil) & (len(s.done^) = s.n)
 end Valid;
 
 (*@ purpose: Пустые результаты для дерева из n узлов (n -- Ast.Count).
@@ -43,9 +45,11 @@ begin
   assert(n >= 1, 20);
   new(result);
   new(result.types, n); new(result.objs, n); new(result.vals, n); new(result.isConst, n);
+  new(result.done, n);
   result.n := n;
   for k := 0 to n - 1 do
-    result.types[k] := 0; result.objs[k] := 0; result.vals[k] := 0; result.isConst[k] := false
+    result.types[k] := 0; result.objs[k] := 0; result.vals[k] := 0; result.isConst[k] := false;
+    result.done[k] := false
   end;
   assert(result # nil, 60);
   assert(Valid(result), 100);
@@ -167,6 +171,37 @@ begin
   Set(s, n, ty, 0);
   assert((TypeOf(s, n) = ty) & (ObjOf(s, n) = 0), 60)
 end SetType;
+
+(*@ purpose: Узел n отмечен как проверенный.
+    pre 20: s # nil
+    pre 21: (n >= 0) & (n < Size(s))
+    modifies: -
+    example: для нового Info результат false
+*)
+procedure Done*(s: Info; n: integer): boolean;
+  var result: boolean;
+begin
+  assert(s # nil, 20);
+  assert((n >= 0) & (n < Size(s)), 21);
+  result := s.done[n];
+  return result
+end Done;
+
+(*@ purpose: Отметить узел n как проверенный.
+    pre 20: s # nil
+    pre 21: (n >= 0) & (n < Size(s))
+    post 60: Done(s, n)
+    modifies: s^
+    example: после MarkDone(s, n): Done(s, n)
+*)
+procedure MarkDone*(s: Info; n: integer);
+begin
+  assert(s # nil, 20);
+  assert((n >= 0) & (n < Size(s)), 21);
+  s.done[n] := true;
+  assert(Done(s, n), 60);
+  assert(Valid(s), 100)
+end MarkDone;
 
 (*@ purpose: Отметить узел n константой со значением v.
     pre 20: s # nil
