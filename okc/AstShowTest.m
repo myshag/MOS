@@ -1,0 +1,118 @@
+(*@ module: AstShowTest
+    kind: test
+    purpose: Тесты контракта AstShow.
+*)
+MODULE AstShowTest;
+
+IMPORT Ast, AstShow, Out, Scan;
+
+VAR
+  t: Ast.Tree;
+  s: ARRAY 256 OF CHAR;
+  small: ARRAY 4 OF CHAR;
+  a, b, c, n, m: INTEGER;
+
+(*@ purpose: Создать узел вида kind со строкой str.
+    modifies: state
+*)
+PROCEDURE Mk(kind: INTEGER; str: ARRAY OF CHAR): INTEGER;
+  VAR n: INTEGER;
+BEGIN
+  n := Ast.Add(t, kind, 1, 1);
+  IF str # "" THEN Ast.SetStr(t, n, Ast.AddString(t, str)) END;
+  RETURN n
+END Mk;
+
+(*@ purpose: Проверить представление узла n.
+    modifies: state
+*)
+PROCEDURE Check(n: INTEGER; expected: ARRAY OF CHAR);
+BEGIN
+  AstShow.Render(t, n, s);
+  ASSERT(s = expected)
+END Check;
+
+BEGIN
+  t := Ast.New();
+
+  (* листья *)
+  Check(Mk(Ast.NIdent, "abc"), "abc");
+  n := Mk(Ast.NIntLit, ""); Ast.SetVal(t, n, 0); Check(n, "0");
+  n := Mk(Ast.NIntLit, ""); Ast.SetVal(t, n, 2147483648); Check(n, "2147483648");
+  n := Mk(Ast.NIntLit, ""); Ast.SetVal(t, n, MAX(LONGINT)); Check(n, "9223372036854775807");
+  n := Mk(Ast.NIntLit, ""); Ast.SetVal(t, n, -5); Check(n, "-5");
+  Check(Mk(Ast.NRealLit, "1.5E3"), "1.5E3");
+  n := Mk(Ast.NCharLit, ""); Ast.SetVal(t, n, 65); Check(n, "#65");
+  Check(Mk(Ast.NStringLit, "hi there"), '"hi there"');
+  Check(Mk(Ast.NNil, ""), "nil");
+
+  (* квалифицированное имя *)
+  a := Mk(Ast.NIdent, "M");
+  b := Mk(Ast.NIdent, "T");
+  Ast.SetChild(t, b, 0, a);
+  Check(b, "M.T");
+
+  (* операции: вложенность *)
+  a := Mk(Ast.NIdent, "a");
+  b := Mk(Ast.NIdent, "b");
+  c := Mk(Ast.NIdent, "c");
+  m := Mk(Ast.NBinary, "");
+  Ast.SetVal(t, m, Scan.Times); Ast.SetChild(t, m, 0, b); Ast.SetChild(t, m, 1, c);
+  n := Mk(Ast.NBinary, "");
+  Ast.SetVal(t, n, Scan.Plus); Ast.SetChild(t, n, 0, a); Ast.SetChild(t, n, 1, m);
+  Check(n, "(+ a (* b c))");
+  n := Mk(Ast.NUnary, ""); Ast.SetVal(t, n, Scan.Minus); Ast.SetChild(t, n, 0, a);
+  Check(n, "(- a)");
+  n := Mk(Ast.NUnary, ""); Ast.SetVal(t, n, Scan.Tilde); Ast.SetChild(t, n, 0, a);
+  Check(n, "(~ a)");
+  n := Mk(Ast.NBinary, ""); Ast.SetVal(t, n, Scan.KwDiv); Ast.SetChild(t, n, 0, a);
+  Ast.SetChild(t, n, 1, b);
+  Check(n, "(div a b)");
+  n := Mk(Ast.NBinary, ""); Ast.SetVal(t, n, Scan.Leq); Ast.SetChild(t, n, 0, a);
+  Ast.SetChild(t, n, 1, b);
+  Check(n, "(<= a b)");
+
+  (* список аргументов, выбор, индекс, разыменование, множество *)
+  a := Mk(Ast.NIdent, "f");
+  b := Mk(Ast.NIdent, "x");
+  c := Mk(Ast.NIdent, "y");
+  Ast.SetNext(t, b, c);
+  n := Mk(Ast.NCall, ""); Ast.SetChild(t, n, 0, a); Ast.SetChild(t, n, 1, b);
+  Check(n, "(call f x y)");
+  n := Mk(Ast.NCall, ""); Ast.SetChild(t, n, 0, a);
+  Check(n, "(call f)");
+  m := Mk(Ast.NSelect, "fld"); Ast.SetChild(t, m, 0, a);
+  Check(m, "(. f fld)");
+  n := Mk(Ast.NIndex, ""); Ast.SetChild(t, n, 0, m); Ast.SetChild(t, n, 1, b);
+  Check(n, "([] (. f fld) x y)");
+  n := Mk(Ast.NDeref, ""); Ast.SetChild(t, n, 0, a);
+  Check(n, "(^ f)");
+  b := Mk(Ast.NElement, ""); Ast.SetChild(t, b, 0, a);
+  c := Mk(Ast.NElement, ""); Ast.SetChild(t, c, 0, a); Ast.SetChild(t, c, 1, a);
+  Ast.SetNext(t, b, c);
+  n := Mk(Ast.NSet, ""); Ast.SetChild(t, n, 0, b);
+  Check(n, "(set (.. f) (.. f f))");
+  n := Mk(Ast.NSet, "");
+  Check(n, "(set)");
+
+  (* неизвестный вид: общий вид (kN ...) *)
+  n := Mk(Ast.NWhile, ""); Ast.SetChild(t, n, 0, a);
+  Check(n, "(k35 f)");
+
+  (* защита: элемент списка с номером не меньше родителя *)
+  a := Mk(Ast.NIdent, "p");
+  b := Mk(Ast.NIdent, "q");
+  n := Mk(Ast.NIndex, ""); Ast.SetChild(t, n, 0, a); Ast.SetChild(t, n, 1, b);
+  m := Mk(Ast.NIdent, "late");
+  Ast.SetNext(t, b, m);
+  Check(n, "([] p q ?)");
+
+  (* несуществующий узел и усечение до размера буфера *)
+  Check(Ast.NoNode, "?");
+  Check(Ast.Count(t) + 5, "?");
+  n := Mk(Ast.NIdent, "abcdefghij");
+  AstShow.Render(t, n, small);
+  ASSERT(small = "abc");
+
+  Out.String("AstShowTest: OK"); Out.Ln
+END AstShowTest.
