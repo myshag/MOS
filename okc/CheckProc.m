@@ -76,7 +76,7 @@ end Step;
     example: inc(i), dec(i, 2)
 *)
 procedure PrIncDec(c: CheckCtx.Ctx; n: integer): boolean;
-  var result: boolean; a, b: integer;
+  var result: boolean; a: integer;
 begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, n), 21);

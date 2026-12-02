@@ -90,6 +90,33 @@ begin
   return result
 end Ident;
 
+(*@ purpose: Проверить управляющую переменную цикла for n: имя объявлено и называет переменную
+      или параметр целого типа; результат -- её тип или 0 (с сообщением об ошибке).
+    pre 20: c # nil
+    pre 21: Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NFor)
+    post 60: (result = Types.NoType) or TypeRel.IsInteger(c.types, result)
+    modifies: c.diag^, c.names^, c.sem^
+    example: для for i := 0 to 9 с i типа integer результат Types.TInt
+*)
+procedure ForVar*(c: CheckCtx.Ctx; n: integer): integer;
+  var result, o: integer;
+begin
+  assert(c # nil, 20);
+  assert(Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NFor), 21);
+  result := Types.NoType;
+  o := Declared(c, n);
+  if o = Symbols.NoObj then (* ошибка уже сообщена *)
+  elsif KindIs(c, o, Symbols.OVar, Symbols.OVarParam) then
+    result := UseObj(c, n, o);
+    if (result # Types.NoType) & ~TypeRel.IsInteger(c.types, result) then
+      CheckCtx.Fail(c, n, "integer variable expected"); result := Types.NoType
+    end
+  else CheckCtx.Fail(c, n, "integer variable expected")
+  end;
+  assert((result = Types.NoType) or TypeRel.IsInteger(c.types, result), 60);
+  return result
+end ForVar;
+
 (*@ purpose: Записать тип строкового литерала n; строка из одного знака -- константа с кодом знака.
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NStringLit)
