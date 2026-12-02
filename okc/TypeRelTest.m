@@ -83,6 +83,8 @@ begin
   (* сравнение *)
   assert(TypeRel.Comparable(t, Int, Real, true) & TypeRel.Comparable(t, Chr, Chr, true));
   assert(TypeRel.Comparable(t, a8, str3, true) & TypeRel.Comparable(t, open, a8, false));
+  assert(TypeRel.Comparable(t, Chr, str1, false) & TypeRel.Comparable(t, str1, Chr, true));
+  assert(~TypeRel.Comparable(t, Chr, str3, false));
   assert(~TypeRel.Comparable(t, Int, Chr, false) & ~TypeRel.Comparable(t, Bool, Bool, true));
   assert(TypeRel.Comparable(t, Bool, Bool, false) & TypeRel.Comparable(t, Set, Set, false));
   assert(TypeRel.Comparable(t, ptr, Nil, false) & TypeRel.Comparable(t, Nil, ptr, false));

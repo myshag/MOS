@@ -258,6 +258,10 @@ begin
   if IsNumeric(t, a) & IsNumeric(t, b) then result := true
   elsif sa & sb then result := true
   elsif (Types.Kind(t, a) = Types.TChar) & (Types.Kind(t, b) = Types.TChar) then result := true
+  elsif (Types.Kind(t, a) = Types.TChar) & (Types.Kind(t, b) = Types.TString) then
+    result := Types.Len(t, b) = 1
+  elsif (Types.Kind(t, a) = Types.TString) & (Types.Kind(t, b) = Types.TChar) then
+    result := Types.Len(t, a) = 1
   elsif ordered then result := false
   elsif (Types.Kind(t, a) = Types.TBool) or (Types.Kind(t, a) = Types.TSet) then
     result := Same(t, a, b)
