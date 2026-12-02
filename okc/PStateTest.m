@@ -187,10 +187,20 @@ begin
   assert(PState.Kind(p) = Scan.Ident);
   assert(PState.PendingCount(p) = 1);
   assert((PState.Line(p) = 2) & (PState.Col(p) = 22));
-  PState.Next(p);
-  assert(PState.Kind(p) = Scan.Eof);
   PState.TakeAnnots(p, first, last);
   assert((first = 3) & (last = 3));
+  PState.Next(p);
+  assert(PState.Kind(p) = Scan.Eof);
+  assert(~PState.Failed(p));
+
+  (* не забранная аннотация перед лексемой: переход дальше -- ошибка в позиции аннотации *)
+  Start("x`  (*@ a *) y z");
+  PState.Next(p);
+  assert((PState.Kind(p) = Scan.Ident) & (PState.PendingCount(p) = 1));
+  PState.Next(p);
+  assert(PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
+  assert((Diag.Errors(d) = 1) & (Diag.Line(d, 0) = 2) & (Diag.Col(d, 0) = 3));
+  Diag.GetText(d, 0, s); assert(s = "annotation is not allowed here");
 
   (* аннотация в конце текста; только аннотации *)
   Start("x (*@ a: b *)");

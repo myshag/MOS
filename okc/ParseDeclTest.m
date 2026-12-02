@@ -270,7 +270,14 @@ begin
   FailsWith("module M end M.", "semicolon expected");
   FailsWith("module M; end M. x", "text after the end of the module");
   FailsWith("module M; end M. (*@ note: a *)", "text after the end of the module");
-  FailsWith("module M; end M (*@ note: a *).", "text after the end of the module");
+  FailsWith("module M; end M (*@ note: a *).", "annotation is not allowed here");
+  FailsWith("module M; end M. (*@ note: a *)", "text after the end of the module");
+  FailsWith("module M; type T = record (*@ a *) x: integer end; end M.",
+    "annotation is not allowed here");
+  FailsWith("module M; procedure P((*@ a *) x: integer); begin end P; end M.",
+    "annotation is not allowed here");
+  FailsWith("module M; begin if (*@ a *) b then end end M.", "annotation is not allowed here");
+  FailsWith("module M; begin x := 1 (*@ a *); y := 2 end M.", "annotation is not allowed here");
   FailsWith("module M; end M$", "illegal character");
   FailsWith("module M; procedure P; end P$ end M.", "illegal character");
   assert(bad = 0);

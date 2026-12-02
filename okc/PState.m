@@ -258,7 +258,9 @@ begin
 end SkipAnnots;
 
 (*@ purpose: Перейти к следующей лексеме; аннотации пропускаются и запоминаются.
-      На конце текста и после ошибки ничего не делает.
+      На конце текста и после ошибки ничего не делает. Если перед текущей лексемой остались
+      не забранные (TakeAnnots) аннотации, она не начало элемента списка: аннотация стоит в
+      недопустимом месте -- ошибка "annotation is not allowed here", разбор останавливается.
     pre 20: p # nil
     old oldPos: Position(p)
     post 60: (Kind(p) = Scan.Eof) or (Position(p) > oldPos)
@@ -270,7 +272,10 @@ procedure Next*(p: Parser);
 begin
   assert(p # nil, 20);
   oldPos := Position(p);
-  if ~p.failed & (Scan.Kind(p.sc) # Scan.Eof) then
+  if ~p.failed & (p.np > 0) then
+    Diag.Add(p.d, Diag.Error, p.pend[0].line, p.pend[0].col, "annotation is not allowed here");
+    p.np := 0; Stop(p)
+  elsif ~p.failed & (Scan.Kind(p.sc) # Scan.Eof) then
     Scan.Next(p.sc, p.d);
     SkipAnnots(p)
   end;

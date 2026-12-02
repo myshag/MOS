@@ -180,8 +180,9 @@ begin
   (* пробелы, комментарии, аннотации, переводы строк *)
   Check("  a`  +  b  ", "(+ a b)");
   Check("a (* c *) + b", "(+ a b)");
-  Check("a (*@ x: y *) + b", "(+ a b)");
-  assert(PState.PendingCount(p) = 1);
+  FailsWith("a (*@ x: y *) + b", "annotation is not allowed here");
+  FailsWith("f((*@ x *) 1)", "annotation is not allowed here");
+  assert(PState.PendingCount(p) = 0);
 
   (* позиции узлов: операции и вызовы -- в месте знака *)
   Start("x + y");
