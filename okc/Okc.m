@@ -15,6 +15,9 @@ const
 var
   buf: array MaxFile + 1 of char;
   failed: boolean;
+  cmd: array 16 of char;
+  arg: array NameBuf of char;
+  i: integer;
 
 (*@ purpose: Прочитать файл name в buf; ok = false, если файл не открылся или слишком велик.
     pre 20: name # ""
@@ -51,14 +54,14 @@ end ReadFile;
     example: ошибка в строке 3 столбце 5 печатается как "f.m:3:5: error: текст"
 *)
 procedure Report(name: array of char; d: Diag.List);
-  var i: integer; text: array Diag.MaxText of char;
+  var k: integer; text: array Diag.MaxText of char;
 begin
   assert((d # nil) & (name # ""), 20);
-  for i := 0 to Diag.Count(d) - 1 do
-    Diag.GetText(d, i, text);
+  for k := 0 to Diag.Count(d) - 1 do
+    Diag.GetText(d, k, text);
     Out.String(name); Out.Char(":");
-    Out.Int(Diag.Line(d, i), 0); Out.Char(":"); Out.Int(Diag.Col(d, i), 0);
-    if Diag.Severity(d, i) = Diag.Error then Out.String(": error: ") else Out.String(": warning: ") end;
+    Out.Int(Diag.Line(d, k), 0); Out.Char(":"); Out.Int(Diag.Col(d, k), 0);
+    if Diag.Severity(d, k) = Diag.Error then Out.String(": error: ") else Out.String(": warning: ") end;
     Out.String(text); Out.Ln
   end;
   if Diag.Total(d) > Diag.Count(d) then
@@ -87,8 +90,6 @@ begin
     if Diag.Errors(d) > 0 then failed := true end
   end
 end CheckFile;
-
-var cmd: array 16 of char; arg: array NameBuf of char; i: integer;
 
 begin
   failed := false;

@@ -5,7 +5,7 @@
 *)
 module Lint;
 
-import Ast, Diag, LintContract, LintModule, ParseDecl, PState;
+import Ast, Diag, LintContract, LintModule, LintNames, ParseDecl, PState;
 
 (*@ purpose: Проверить модуль text: разбор и все правила линтера; диагностики дописываются в d.
     pre 20: d # nil
@@ -23,7 +23,8 @@ begin
   root := ParseDecl.Module(p);
   if ~PState.Failed(p) then
     LintContract.Check(t, root, d);
-    LintModule.Check(t, root, d)
+    LintModule.Check(t, root, d);
+    LintNames.Check(t, root, d)
   end
 end Source;
 

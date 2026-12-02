@@ -24,6 +24,8 @@ const
   KModule* = 1; KKind* = 2; KPurpose* = 3; KInvariant* = 4; KPre* = 5; KPost* = 6;
   KOld* = 7; KModifies* = 8; KExample* = 9; KVariant* = 10; KNote* = 11;
   MaxKind* = 11;
+  (* вид знака после ключа в заголовке клаузы *)
+  TokNone = 0; TokDash = 1; TokNumber = 2; TokName = 3;
 
 type
   Annotation* = pointer to AnnotDesc;
@@ -40,21 +42,6 @@ type
     bufLen: integer;                   (* занятая часть buf *)
     items: array MaxClauses of Clause
   end;
-
-(*@ purpose: Инвариант типа: счётчики в пределах, буфер на месте.
-    modifies: -
-*)
-procedure Valid(a: Annotation): boolean;
-begin
-  return (a # nil) & (a.buf # nil) & (a.n >= 0) & (a.n <= MaxClauses)
-    & (a.bufLen >= 0) & (a.bufLen <= len(a.buf^))
-end Valid;
-
-const
-  (* вид знака после ключа в заголовке клаузы *)
-  TokNone = 0; TokDash = 1; TokNumber = 2; TokName = 3;
-
-type
   Head = record                        (* разобранный заголовок клаузы *)
     kind, tok, code: integer;
     nameStart, nameLen: integer;
@@ -67,6 +54,15 @@ type
     reported: boolean;                 (* уже сообщено о тексте вне клауз *)
     overflow: boolean                  (* уже сообщено о переполнении *)
   end;
+
+(*@ purpose: Инвариант типа: счётчики в пределах, буфер на месте.
+    modifies: -
+*)
+procedure Valid(a: Annotation): boolean;
+begin
+  return (a # nil) & (a.buf # nil) & (a.n >= 0) & (a.n <= MaxClauses)
+    & (a.bufLen >= 0) & (a.bufLen <= len(a.buf^))
+end Valid;
 
 (*@ purpose: Латинская буква.
     modifies: -

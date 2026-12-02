@@ -80,6 +80,9 @@ const
   MaxKind* = 38;
 
   Children* = 4;               (* число дочерних ссылок узла *)
+  InitNodes = 256;
+  InitStrings = 64;
+  InitChars = 4096;
 
 type
   Tree* = pointer to TreeDesc;
@@ -110,11 +113,6 @@ begin
     & (t.ns >= 0) & (t.ns <= len(t.offs^))
     & (t.nchars >= 0) & (t.nchars <= MaxStringBytes) & (t.nchars <= len(t.chars^))
 end Valid;
-
-const
-  InitNodes = 256;
-  InitStrings = 64;
-  InitChars = 4096;
 
 (*@ purpose: Увеличить ёмкость пула узлов вдвое, но не выше MaxNodes.
     pre 20: Valid(t)

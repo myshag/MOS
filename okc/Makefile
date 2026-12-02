@@ -4,7 +4,7 @@
 OBC = obc -rsb -j0
 BUILD = build
 
-TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest
+TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest LintNamesTest
 
 .PHONY: test clean lint all
 
@@ -47,7 +47,10 @@ $(BUILD)/LintContractTest: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseE
 $(BUILD)/LintModuleTest: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintModule.m LintModuleTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o LintModuleTest $(addprefix ../,$^)
 
-$(BUILD)/okc: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintModule.m Lint.m Okc.m | $(BUILD)
+$(BUILD)/LintNamesTest: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintModule.m LintNames.m LintNamesTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o LintNamesTest $(addprefix ../,$^)
+
+$(BUILD)/okc: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintModule.m LintNames.m Lint.m Okc.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o okc $(addprefix ../,$^)
 
 # Линтер проверяет сам проект.

@@ -37,18 +37,18 @@ begin
   Parse(buf)
 end Parse2;
 
-(*@ purpose: Проверить вид, код и текст клаузы номер i.
+(*@ purpose: Проверить вид, код и текст клаузы номер k.
     modifies: -
 *)
-procedure Clause(i, kind, code: integer; text: array of char);
-  var t: array 4096 of char;
+procedure Clause(k, kind, code: integer; text: array of char);
+  var got: array 4096 of char;
 begin
-  assert(i < Annot.Count(a));
-  assert(Annot.Kind(a, i) = kind);
-  assert(Annot.Code(a, i) = code);
-  Annot.GetText(a, i, t);
-  assert(t = text);
-  assert(Annot.TextLength(a, i) = Strings.Length(text))
+  assert(k < Annot.Count(a));
+  assert(Annot.Kind(a, k) = kind);
+  assert(Annot.Code(a, k) = code);
+  Annot.GetText(a, k, got);
+  assert(got = text);
+  assert(Annot.TextLength(a, k) = Strings.Length(text))
 end Clause;
 
 (*@ purpose: Проверить, что разбор text дал ровно n ошибок и k клауз.

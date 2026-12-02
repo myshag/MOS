@@ -17,19 +17,19 @@ var
     modifies: state
 *)
 procedure Mk(kind: integer; str: array of char): integer;
-  var n: integer;
+  var node: integer;
 begin
-  n := Ast.Add(t, kind, 1, 1);
-  if str # "" then Ast.SetStr(t, n, Ast.AddString(t, str)) end;
-  return n
+  node := Ast.Add(t, kind, 1, 1);
+  if str # "" then Ast.SetStr(t, node, Ast.AddString(t, str)) end;
+  return node
 end Mk;
 
-(*@ purpose: Проверить представление узла n.
+(*@ purpose: Проверить представление узла node.
     modifies: state
 *)
-procedure Check(n: integer; expected: array of char);
+procedure Check(node: integer; expected: array of char);
 begin
-  AstShow.Render(t, n, s);
+  AstShow.Render(t, node, s);
   assert(s = expected)
 end Check;
 
