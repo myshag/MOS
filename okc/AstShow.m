@@ -5,7 +5,9 @@
       строка -- в двойных кавычках; составной узел -- (знак дети...); списки печатаются
       подряд. Отсутствующий дочерний узел не печатается; элемент списка с номером не меньше
       номера родителя печатается как ?. Узлы видов, не описанных здесь, печатаются как
-      (kN дети...), где N -- вид.
+      (kN дети...), где N -- вид. Типы: (array длины... элемент), (record поля...),
+      (pointer база), (proc параметры... результат); поле -- (field имя типа) с * у
+      экспортируемого; параметр -- (param имя тип) или (var имя тип).
 *)
 MODULE AstShow;
 
@@ -116,6 +118,21 @@ BEGIN
   Put(s, "("); Put(s, h)
 END Open;
 
+(*@ purpose: Дописать пробел, имя узла n и знак * у экспортируемого поля.
+    pre 20: t # NIL
+    pre 21: Ast.IsNode(t, n)
+    pre 22: Strings.Length(s) < LEN(s)
+    modifies: s
+*)
+PROCEDURE PutName(t: Ast.Tree; n: INTEGER; VAR s: ARRAY OF CHAR);
+BEGIN
+  ASSERT(t # NIL, 20);
+  ASSERT(Ast.IsNode(t, n), 21);
+  ASSERT(Strings.Length(s) < LEN(s), 22);
+  Put(s, " "); PutStr(t, Ast.Str(t, n), s);
+  IF (Ast.Kind(t, n) = Ast.NField) & (Ast.Val(t, n) = 1) THEN Put(s, "*") END
+END PutName;
+
 PROCEDURE ^ Show(t: Ast.Tree; n: INTEGER; VAR s: ARRAY OF CHAR);
 
 (*@ purpose: Дописать пробел и каждый элемент списка, начиная с first, как дочерний узел
@@ -176,6 +193,13 @@ BEGIN
       ELSIF k = Ast.NIndex THEN Open(s, "[]")
       ELSIF k = Ast.NDeref THEN Open(s, "^")
       ELSIF k = Ast.NCall THEN Open(s, "call")
+      ELSIF k = Ast.NArrayType THEN Open(s, "array")
+      ELSIF k = Ast.NRecordType THEN Open(s, "record")
+      ELSIF k = Ast.NPointerType THEN Open(s, "pointer")
+      ELSIF k = Ast.NProcType THEN Open(s, "proc")
+      ELSIF k = Ast.NField THEN Open(s, "field"); PutName(t, n, s)
+      ELSIF (k = Ast.NParam) & (Ast.Val(t, n) = 1) THEN Open(s, "var"); PutName(t, n, s)
+      ELSIF k = Ast.NParam THEN Open(s, "param"); PutName(t, n, s)
       ELSE Open(s, "k"); PutInt(s, k)
       END;
       FOR i := 0 TO Ast.Children - 1 DO List(t, n, Ast.Child(t, n, i), s) END;

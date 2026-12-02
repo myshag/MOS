@@ -107,6 +107,31 @@ BEGIN
   Ast.SetNext(t, b, m);
   Check(n, "([] p q ?)");
 
+  (* типы, поля, параметры *)
+  a := Mk(Ast.NIdent, "INTEGER");
+  b := Mk(Ast.NIntLit, ""); Ast.SetVal(t, b, 10);
+  n := Mk(Ast.NArrayType, ""); Ast.SetChild(t, n, 0, b); Ast.SetChild(t, n, 1, a);
+  Check(n, "(array 10 INTEGER)");
+  n := Mk(Ast.NArrayType, ""); Ast.SetChild(t, n, 1, a);
+  Check(n, "(array INTEGER)");
+  m := Mk(Ast.NPointerType, ""); Ast.SetChild(t, m, 0, a);
+  Check(m, "(pointer INTEGER)");
+  c := Mk(Ast.NField, "x"); Ast.SetChild(t, c, 0, a); Ast.SetVal(t, c, 1);
+  Check(c, "(field x* INTEGER)");
+  b := Mk(Ast.NField, "y"); Ast.SetChild(t, b, 0, a);
+  Ast.SetNext(t, c, b);
+  n := Mk(Ast.NRecordType, ""); Ast.SetChild(t, n, 0, c);
+  Check(n, "(record (field x* INTEGER) (field y INTEGER))");
+  n := Mk(Ast.NRecordType, "");
+  Check(n, "(record)");
+  b := Mk(Ast.NParam, "v"); Ast.SetChild(t, b, 0, a);
+  c := Mk(Ast.NParam, "w"); Ast.SetChild(t, c, 0, a); Ast.SetVal(t, c, 1);
+  Ast.SetNext(t, b, c);
+  n := Mk(Ast.NProcType, ""); Ast.SetChild(t, n, 0, b); Ast.SetChild(t, n, 1, a);
+  Check(n, "(proc (param v INTEGER) (var w INTEGER) INTEGER)");
+  n := Mk(Ast.NProcType, "");
+  Check(n, "(proc)");
+
   (* несуществующий узел и усечение до размера буфера *)
   Check(Ast.NoNode, "?");
   Check(Ast.Count(t) + 5, "?");

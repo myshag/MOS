@@ -2,7 +2,7 @@
 OBC = obc
 BUILD = build
 
-TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest
+TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest
 
 .PHONY: test clean
 
@@ -29,6 +29,9 @@ $(BUILD)/AstShowTest: Diag.m Scan.m Ast.m AstShow.m AstShowTest.m | $(BUILD)
 
 $(BUILD)/ParseExprTest: Diag.m Scan.m Ast.m AstShow.m PState.m ParseExpr.m ParseExprTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o ParseExprTest $(addprefix ../,$^)
+
+$(BUILD)/ParseTypeTest: Diag.m Scan.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseTypeTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o ParseTypeTest $(addprefix ../,$^)
 
 # Каждый тест запускается отдельно, чтобы был виден результат всех.
 test: $(addprefix $(BUILD)/,$(TESTS))
