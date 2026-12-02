@@ -4,7 +4,9 @@
     note: S-1: не более 1000 строк кода и не более 2000 строк файла; строка кода -- непустая
       строка, где есть знаки вне комментариев. S-3: строка не длиннее 100 знаков, знаком
       считается символ Юникода в UTF-8. L-20: внутри комментария нет открывающей скобки
-      комментария. Строковые литералы вне комментариев скобок не открывают.
+      комментария. Строковые литералы вне комментариев скобок не открывают. Последняя строка
+      без перевода строки проверяется так же; CR перед LF знаком строки не считается. Столбец
+      L-20 -- в байтах, как у остальных диагностик.
 *)
 module LintText;
 
@@ -18,6 +20,7 @@ const
 type
   State = record
     line, chars, depth: integer;     (* номер строки, знаков в ней, вложенность комментариев *)
+    bytes: integer;                  (* байтов в строке (столбец для диагностик) *)
     fileLines, codeLines: integer;   (* законченные строки: всего и с кодом *)
     quote: char;                     (* закрывающий знак открытого литерала или 0X *)
     hasCode: boolean                 (* в текущей строке есть знаки вне комментариев *)
@@ -51,7 +54,7 @@ begin
   if s.hasCode & (s.codeLines = MaxCodeLines + 1) then
     Diag.Add(d, Diag.Error, s.line, 1, "S-1: more than 1000 lines of code")
   end;
-  inc(s.line); s.chars := 0; s.hasCode := false; s.quote := 0X
+  inc(s.line); s.chars := 0; s.bytes := 0; s.hasCode := false; s.quote := 0X
 end EndLine;
 
 (*@ purpose: Учесть знак c вне комментария: открыть или закрыть литерал, отметить код.
@@ -77,7 +80,7 @@ procedure OpenComment(var s: State; d: Diag.List);
 begin
   assert(d # nil, 20);
   if s.depth > 0 then
-    Diag.Add(d, Diag.Error, s.line, s.chars, "L-20: comment bracket inside a comment")
+    Diag.Add(d, Diag.Error, s.line, s.bytes, "L-20: comment bracket inside a comment")
   end;
   inc(s.depth)
 end OpenComment;
@@ -95,7 +98,10 @@ begin
   assert((d # nil) & (i >= 0) & (i < len(text)), 20);
   result := 0;
   two := i + 1 < len(text);
-  if IsStart(text[i]) then inc(s.chars) end;
+  inc(s.bytes);
+  if two & (text[i] = 0DX) & (text[i + 1] = 0AX) then (* CR перед LF -- часть конца строки *)
+  elsif IsStart(text[i]) then inc(s.chars)
+  end;
   if two & (text[i] = "(") & (text[i + 1] = "*") & (s.quote = 0X) then
     OpenComment(s, d); result := 1
   elsif two & (text[i] = "*") & (text[i + 1] = ")") & (s.depth > 0) then
@@ -103,7 +109,7 @@ begin
   elsif s.depth = 0 then
     Plain(text[i], s)
   end;
-  if result = 1 then inc(s.chars) end;
+  if result = 1 then inc(s.chars); inc(s.bytes) end;
   assert((result = 0) or (result = 1), 60);
   return result
 end Step;
@@ -118,7 +124,7 @@ procedure Check*(var text: array of char; d: Diag.List);
   var i: integer; s: State;
 begin
   assert(d # nil, 20);
-  s.line := 1; s.chars := 0; s.depth := 0; s.fileLines := 0; s.codeLines := 0;
+  s.line := 1; s.chars := 0; s.bytes := 0; s.depth := 0; s.fileLines := 0; s.codeLines := 0;
   s.quote := 0X; s.hasCode := false;
   i := 0;
   (*@ invariant -: обработаны знаки text[0..i)
@@ -129,7 +135,8 @@ begin
     else i := i + Step(text, i, s, d)
     end;
     inc(i)
-  end
+  end;
+  if (s.chars > 0) or s.hasCode then EndLine(s, d) end (* последняя строка без перевода *)
 end Check;
 
 end LintText.

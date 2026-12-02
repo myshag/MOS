@@ -102,6 +102,9 @@ begin
   Put("module M; procedure P; begin if a then x := 1 elsif b then if c then if e ");
   Add("then x := 2 end end end end P; end M.");
   Clean;
+  Put("module M; procedure P; begin if a then x := 1 else if b then if c then if e ");
+  Add("then x := 2 end end end end end P; end M.");
+  Only("S-2");
   Put("module M; procedure P; begin while a do repeat for i := 1 to 2 do case x of ");
   Add("1: y := 1 else y := 2 end end until b end end P; end M.");
   Only("S-2");

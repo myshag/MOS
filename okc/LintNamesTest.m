@@ -88,6 +88,14 @@ begin
   Put("module M; const A = 1; B = 2; var x: integer; y: integer; procedure P; end P; ");
   Add("end M.");
   Clean;
+  Put("module M; const A = 1; const B = 2; end M.");
+  Only("L-12");
+  Put("module M; var x: integer; var y: integer; end M.");
+  Only("L-12");
+  Put("module M; procedure P; type T = integer; type U = char; begin end P; end M.");
+  Only("L-12");
+  Put("module M; const A = 1; (*@ note *) B = 2; type T = integer; var x: integer; end M.");
+  Clean;
 
   (* L-18 *)
   Put("module M; var Count: integer; end M.");

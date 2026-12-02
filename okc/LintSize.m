@@ -41,7 +41,7 @@ begin
 end IsControl;
 
 (*@ purpose: Поправка глубины для дочернего списка слота slot узла n вида k: -1 для ветви elsif
-      (вложенный if в слоте 2 оператора if), иначе 0.
+      (вложенный NIf с val 1 в слоте 2 оператора if; else с if внутри не считается), иначе 0.
     pre 20: t # nil
     pre 21: Ast.IsNode(t, n)
     post 60: (result = 0) or (result = -1)
@@ -56,7 +56,7 @@ begin
   result := 0;
   if (k = Ast.NIf) & (slot = 2) then
     c := Ast.Child(t, n, 2);
-    if (c # Ast.NoNode) & (Ast.Kind(t, c) = Ast.NIf) then result := -1 end
+    if (c # Ast.NoNode) & (Ast.Kind(t, c) = Ast.NIf) & (Ast.Val(t, c) = 1) then result := -1 end
   end;
   assert((result = 0) or (result = -1), 60);
   return result

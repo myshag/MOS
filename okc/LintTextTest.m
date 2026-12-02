@@ -97,6 +97,12 @@ begin
   Clean('x := "(*"');
   Clean("y := '(*'");
   Clean("(* a *)`(* b *)");
+  Only("(* Жук (* b *) *)", "L-20", 1, 11);
+
+  (* последняя строка без перевода строки и CR перед LF *)
+  Row("", "0", 101, ""); row[Strings.Length(row) - 1] := 0X; Only(row, "S-3", 1, 101);
+  Row("", "0", 100, 0DX); Clean(row);
+  Row("", "0", 101, 0DX); Only(row, "S-3", 1, 101);
 
   (* S-1 *)
   Lines(2000, false); assert(Diag.Total(d) = 1);

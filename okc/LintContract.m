@@ -312,6 +312,31 @@ begin
   end
 end Nested;
 
+(*@ purpose: P-15 для assert верхнего уровня списка first, не сверяемых с контрактом: код из
+      таблицы 20..127 (в тестовом модуле -- любой).
+    pre 20: (t # nil) & (d # nil)
+    pre 21: (first = Ast.NoNode) or Ast.IsNode(t, first)
+    modifies: d^
+    example: assert(x > 0, 5) в теле модуля даёт ошибку P-15
+*)
+procedure TopCodes(t: Ast.Tree; first: integer; isTest: boolean; d: Diag.List);
+  var n: integer;
+begin
+  assert((t # nil) & (d # nil), 20);
+  assert((first = Ast.NoNode) or Ast.IsNode(t, first), 21);
+  n := first;
+  (*@ invariant -: проверены коды assert верхнего уровня среди узлов до n
+      variant: Ast.Count(t) - n
+  *)
+  while n # Ast.NoNode do
+    if IsAssert(t, n) & ~isTest & ((AssertCode(t, n) < 20) or (AssertCode(t, n) > 127)) then
+      Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n),
+        "P-15: assert code is out of the table")
+    end;
+    n := Ast.Next(t, n)
+  end
+end TopCodes;
+
 (*@ purpose: Проверить процедуру proc с аннотацией ann (может быть пустой): P-1, P-8, P-10,
       P-12, P-15, C-1.
     pre 20: (t # nil) & (d # nil)
@@ -329,7 +354,8 @@ begin
   body := Ast.Child(t, proc, 3);
   if ann = Ast.NoNode then
     Diag.Add(d, Diag.Error, Ast.Line(t, proc), Ast.Col(t, proc),
-      "P-1: procedure has no annotation")
+      "P-1: procedure has no annotation");
+    TopCodes(t, body, isTest, d)
   elsif Ast.Kind(t, proc) = Ast.NProcDecl then
     a := ParseAnnot(t, ann, d);
     CheckClauses(t, body, a, d);
@@ -345,24 +371,26 @@ begin
   Nested(t, body, proc, true, isTest, d)
 end CheckProc;
 
-(*@ purpose: Проверить, что заголовочная аннотация модуля объявляет вид test.
+(*@ purpose: Проверить, что заголовочная аннотация модуля объявляет вид test; ошибки разбора
+      заголовка здесь не сообщаются (их сообщает LintModule).
     pre 20: (t # nil) & (d # nil)
     pre 21: Ast.IsNode(t, root) & (Ast.Kind(t, root) = Ast.NModule)
-    modifies: d^
+    modifies: -
     example: для заголовка с "kind: test" результат true
 *)
 procedure IsTestModule(t: Ast.Tree; root: integer; d: Diag.List): boolean;
   var result: boolean; a: Annot.Annotation; h, i: integer; text: array Buf of char;
+    quiet: Diag.List;
 begin
   assert((t # nil) & (d # nil), 20);
   assert(Ast.IsNode(t, root) & (Ast.Kind(t, root) = Ast.NModule), 21);
-  result := false;
+  result := false; quiet := Diag.New(); (* ошибки заголовка сообщает LintModule *)
   h := Ast.Child(t, root, 3);
   (*@ invariant -: result -- среди заголовочных аннотаций до h есть kind: test
       variant: Ast.Count(t) - h
   *)
   while h # Ast.NoNode do
-    a := ParseAnnot(t, h, d);
+    a := ParseAnnot(t, h, quiet);
     i := Annot.Find(a, Annot.KKind, 0);
     if i >= 0 then
       Annot.GetText(a, i, text);
@@ -406,7 +434,8 @@ begin
   return result
 end ForwardAnn;
 
-(*@ purpose: Проверить правила контракта процедур и циклов модуля с корнем root.
+(*@ purpose: Проверить правила контракта процедур и циклов модуля с корнем root, включая
+      циклы и assert в теле модуля.
     pre 20: (t # nil) & (d # nil)
     pre 21: Ast.IsNode(t, root) & (Ast.Kind(t, root) = Ast.NModule)
     modifies: d^
@@ -432,7 +461,9 @@ begin
       CheckProc(t, ann, n, isTest, d)
     end;
     prev := n; n := Ast.Next(t, n)
-  end
+  end;
+  TopCodes(t, Ast.Child(t, root, 2), isTest, d); (* тело модуля: assert(Valid(), 100) допустим *)
+  Nested(t, Ast.Child(t, root, 2), root, true, isTest, d)
 end Check;
 
 end LintContract.

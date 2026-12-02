@@ -140,6 +140,9 @@ begin
 
   (* граница числа узлов *)
   t := Ast.New();
+  (*@ invariant -: в дереве узлы 0..Count(t)
+      variant: Ast.MaxNodes - Ast.Count(t)
+  *)
   while ~Ast.Full(t) do n := Ast.Add(t, Ast.NNil, 1, 1) end;
   assert(Ast.Count(t) = Ast.MaxNodes);
   assert(n = Ast.MaxNodes - 1);
@@ -150,6 +153,9 @@ begin
   for i := 0 to len(big) - 2 do big[i] := "z" end;
   big[len(big) - 1] := 0X;
   k := 0;
+  (*@ invariant -: в пуле k строк big
+      variant: Ast.MaxStringBytes div len(big) - k
+  *)
   while Ast.CanAddString(t, big) do
     assert(Ast.AddString(t, big) = k);
     inc(k)

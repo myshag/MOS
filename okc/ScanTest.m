@@ -224,6 +224,9 @@ begin
   (* смещения строго растут, у Eof смещение равно длине текста *)
   Start("procedure P*(var a: array of char); begin a[0] := 0X end P;");
   prev := -1;
+  (*@ invariant -: prev -- смещение предыдущей лексемы
+      variant: Scan.Size(sc) - prev
+  *)
   while Scan.Kind(sc) # Scan.Eof do
     assert(Scan.Offset(sc) > prev);
     prev := Scan.Offset(sc);

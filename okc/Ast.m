@@ -49,7 +49,8 @@
        KwIn, KwIs); c0 левый операнд; c1 правый.
      NAssign: c0 левая часть; c1 правая.
      NCallStmt: c0 обозначение; c1 аргументы; val 1 если были скобки.
-     NIf: c0 условие; c1 оператор then; c2 ветвь else (elsif -- вложенный NIf в ней).
+     endLine у NConstDecl, NTypeDecl, NVarDecl: 1 у первого описания раздела, иначе 0.
+     NIf: c0 условие; c1 оператор then; c2 ветвь else (elsif -- вложенный NIf в ней, val 1).
      NCase: c0 выражение; c1 варианты (список NArm); c2 ветвь else.
      NArm: c0 метки (список NRange); c1 операторы.
      NRange: c0 значение или нижняя граница; c1 верхняя граница или пусто.

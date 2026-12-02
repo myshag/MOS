@@ -159,7 +159,8 @@ begin
 end TypeDecl;
 
 (*@ purpose: Разобрать описания раздела после слова const, type или var, каждое с точкой с
-      запятой, и дописать узлы вида kind (и аннотации) в конец списка (first, last).
+      запятой, и дописать узлы вида kind (и аннотации) в конец списка (first, last). Первое
+      описание раздела получает endLine = 1 (начало раздела) -- для проверки L-12.
     pre 20: p # nil
     pre 21: (kind = Ast.NConstDecl) or (kind = Ast.NTypeDecl) or (kind = Ast.NVarDecl)
     pre 22: (first = Ast.NoNode) = (last = Ast.NoNode)
@@ -169,12 +170,14 @@ end TypeDecl;
     example: для текста "a, b: T; c: U;" и NVarDecl: три узла
 *)
 procedure Section(p: PState.Parser; kind: integer; var first, last: integer);
+  var n: integer;
 begin
   assert(p # nil, 20);
   assert((kind = Ast.NConstDecl) or (kind = Ast.NTypeDecl) or (kind = Ast.NVarDecl), 21);
   assert((first = Ast.NoNode) = (last = Ast.NoNode), 22);
   assert((last = Ast.NoNode) or Ast.IsNode(PState.Tree(p), last), 23);
   ParseStmt.AppendAnnots(p, first, last);
+  n := last;
   (*@ invariant -: first и last -- начало и конец списка уже разобранных описаний
       variant: PState.Remaining(p)
   *)
@@ -186,6 +189,16 @@ begin
     PState.Expect(p, Scan.Semicolon, "semicolon expected");
     ParseStmt.AppendAnnots(p, first, last)
   end;
+  if n = Ast.NoNode then n := first
+  elsif ~PState.Failed(p) then n := Ast.Next(PState.Tree(p), n)
+  end;
+  (*@ invariant -: среди узлов от прежнего конца списка до n нет описаний вида kind
+      variant: Ast.Count(PState.Tree(p)) - n
+  *)
+  while ~PState.Failed(p) & (n # Ast.NoNode) & (Ast.Kind(PState.Tree(p), n) # kind) do
+    n := Ast.Next(PState.Tree(p), n)
+  end;
+  if ~PState.Failed(p) & (n # Ast.NoNode) then Ast.SetEndLine(PState.Tree(p), n, 1) end;
   assert((first = Ast.NoNode) = (last = Ast.NoNode), 60)
 end Section;
 

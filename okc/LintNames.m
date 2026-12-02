@@ -116,23 +116,25 @@ end Rank;
     example: var, затем const даёт ошибку L-12
 *)
 procedure CheckOrder(t: Ast.Tree; first: integer; d: Diag.List);
-  var n, top, r: integer;
+  var n, top, r: integer; seen: set;
 begin
   assert((t # nil) & (d # nil), 20);
   assert((first = Ast.NoNode) or Ast.IsNode(t, first), 21);
-  top := 0; n := first;
-  (*@ invariant -: top -- наибольший номер раздела среди описаний до n
+  top := 0; n := first; seen := {};
+  (*@ invariant -: top -- наибольший номер раздела среди описаний до n; seen -- начатые разделы
       variant: Ast.Count(t) - n
   *)
   while n # Ast.NoNode do
     r := Rank(Ast.Kind(t, n));
-    if r > 0 then
-      if r < top then
-        Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n),
-          "L-12: declaration is out of section order")
-      else
-        top := r
-      end
+    if r = 0 then (* аннотация *)
+    elsif r < top then
+      Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n),
+        "L-12: declaration is out of section order")
+    elsif (r < 4) & (Ast.EndLine(t, n) = 1) & (r in seen) then
+      Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n), "L-12: section appears more than once")
+    else
+      top := r;
+      if (r < 4) & (Ast.EndLine(t, n) = 1) then incl(seen, r) end
     end;
     n := Ast.Next(t, n)
   end

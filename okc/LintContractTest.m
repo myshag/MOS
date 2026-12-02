@@ -169,6 +169,25 @@ begin
   L("procedure F(x: integer); begin if x > 0 then assert(false, 120) end end F;");
   L("end M."); Clean;
 
+  (* тело модуля и процедура без аннотации *)
+  Head("main");
+  L("var i: integer;");
+  L("begin while i > 0 do i := i - 1 end");
+  L("end M."); Only("C-1");
+  Head("main");
+  L("begin assert(true, 5)");
+  L("end M."); Only("P-15");
+  Head("main");
+  L("var i: integer;");
+  L("begin if i > 0 then assert(true, 30) end");
+  L("end M."); Only("P-10");
+  Head("state");
+  L("begin assert(true, 100)");
+  L("end M."); Clean;
+  Head("lib");
+  L("procedure F(x: integer); begin assert(x > 0, 5) end F;");
+  L("end M."); Run; assert(Diag.Total(d) = 2);
+
   (* C-1 *)
   Head("lib");
   L("(*@ purpose: x *)");

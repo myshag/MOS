@@ -168,11 +168,12 @@ end Arm;
     example: для текста "if a then x := 1 end": NIf без ветви else
 *)
 procedure IfStmt(p: PState.Parser): integer;
-  var result, oldPos, line, col, cond, thenPart, elsePart: integer;
+  var result, oldPos, line, col, cond, thenPart, elsePart: integer; isElsif: boolean;
 begin
   assert(p # nil, 20);
   assert(PState.Failed(p) or ((PState.Kind(p) = Scan.KwIf) or (PState.Kind(p) = Scan.KwElsif)), 21);
   oldPos := PState.Position(p);
+  isElsif := PState.Kind(p) = Scan.KwElsif;
   line := PState.Line(p); col := PState.Col(p);
   PState.Next(p);
   cond := ParseExpr.Expr(p);
@@ -189,7 +190,8 @@ begin
   if result # Ast.NoNode then
     Ast.SetChild(PState.Tree(p), result, 0, cond);
     Ast.SetChild(PState.Tree(p), result, 1, thenPart);
-    Ast.SetChild(PState.Tree(p), result, 2, elsePart)
+    Ast.SetChild(PState.Tree(p), result, 2, elsePart);
+    if isElsif then Ast.SetVal(PState.Tree(p), result, 1) end
   end;
   assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
   assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NIf), 61);
