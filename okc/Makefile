@@ -1,0 +1,23 @@
+# Компилятор okc. Модули перечисляются в порядке зависимостей.
+OBC = obc
+BUILD = build
+
+TESTS = DiagTest ScanTest
+
+.PHONY: test clean
+
+$(BUILD):
+	mkdir -p $(BUILD)
+
+$(BUILD)/DiagTest: Diag.m DiagTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o DiagTest $(addprefix ../,$^)
+
+$(BUILD)/ScanTest: Diag.m Scan.m ScanTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o ScanTest $(addprefix ../,$^)
+
+# Каждый тест запускается отдельно, чтобы был виден результат всех.
+test: $(addprefix $(BUILD)/,$(TESTS))
+	@fail=0; for t in $(TESTS); do $(BUILD)/$$t || fail=1; done; exit $$fail
+
+clean:
+	rm -rf $(BUILD)
