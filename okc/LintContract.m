@@ -14,8 +14,8 @@ module LintContract;
 import Annot, Ast, AstShow, Diag, ParseExpr, PState, Scan;
 
 const
-  Buf = Scan.MaxLexeme;    (* размер буфера текста аннотации *)
-  RenderBuf = 2048;        (* размер буфера представления выражения *)
+  Buf* = Scan.MaxLexeme;   (* размер буфера текста аннотации *)
+  RenderBuf = 2 * Buf;     (* размер буфера представления выражения *)
 
 (*@ purpose: Проверить, что узел n -- вызов процедуры assert без квалификатора.
     pre 20: t # nil
@@ -86,7 +86,7 @@ begin
 end ParseClause;
 
 (*@ purpose: Проверить, что выражение a дерева t и выражение b дерева t2 имеют одинаковое
-      представление AstShow.
+      представление AstShow; представление, не уместившееся в буфер, считается различным.
     pre 20: (t # nil) & (t2 # nil)
     pre 21: Ast.IsNode(t, a) & Ast.IsNode(t2, b)
     modifies: -
@@ -97,9 +97,10 @@ procedure SameExpr*(t: Ast.Tree; a: integer; t2: Ast.Tree; b: integer): boolean;
 begin
   assert((t # nil) & (t2 # nil), 20);
   assert(Ast.IsNode(t, a) & Ast.IsNode(t2, b), 21);
+  x[len(x) - 2] := 0X;
   AstShow.Render(t, a, x);
   AstShow.Render(t2, b, y);
-  result := x = y;
+  result := (x = y) & (x[len(x) - 2] = 0X);
   return result
 end SameExpr;
 

@@ -13,7 +13,9 @@ var
   src: array 4096 of char;
   nl: array 2 of char;
   msg: array Diag.MaxText of char;
-  root: integer;
+  root, ea, eb, i: integer;
+  ta, tb: Ast.Tree;
+  long: array 10000 of char;
 
 (*@ purpose: Начать новый текст модуля.
     modifies: state
@@ -234,6 +236,16 @@ begin
   L("(*@ purpose: x *)");
   L("procedure F(x: integer); begin end F;");
   L("end M."); Only("P-1");
+
+  (* SameExpr *)
+  assert(LintContract.ParseClause("a+b*(c)", ta, ea));
+  assert(LintContract.ParseClause("a + b * c", tb, eb));
+  assert(LintContract.SameExpr(ta, ea, tb, eb));
+  assert(LintContract.ParseClause("a - b", tb, eb) & ~LintContract.SameExpr(ta, ea, tb, eb));
+  long := "x";
+  for i := 1 to 2500 do Strings.Append("+x", long) end;
+  assert(LintContract.ParseClause(long, ta, ea) & LintContract.ParseClause(long, tb, eb));
+  assert(~LintContract.SameExpr(ta, ea, tb, eb));
 
   Out.String("LintContractTest: OK"); Out.Ln
 end LintContractTest.

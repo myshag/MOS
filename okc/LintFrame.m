@@ -14,7 +14,7 @@ import Annot, Ast, Diag, LintContract, LintNames;
 
 const
   NameBuf = 64;
-  Buf = 1024;                 (* размер буфера текста клаузы *)
+  Buf = LintContract.Buf;     (* размер буфера текста клаузы *)
   ClsPre = 0; ClsOld = 1; ClsWork = 2; ClsPost = 3; ClsInv = 4; ClsReturn = 5;
 
 (*@ purpose: Добавить ошибку с текстом text на позицию узла n.
