@@ -9,84 +9,84 @@
       (pointer база), (proc параметры... результат); поле -- (field имя типа) с * у
       экспортируемого; параметр -- (param имя тип) или (var имя тип).
 *)
-MODULE AstShow;
+module AstShow;
 
-IMPORT Ast, Scan, Strings;
+import Ast, Scan, Strings;
 
-CONST
+const
   NameBuf = 256;
 
 (*@ purpose: Дописать x в конец s с усечением до размера s.
-    pre 20: Strings.Length(s) < LEN(s)
-    post 60: Strings.Length(s) < LEN(s)
+    pre 20: Strings.Length(s) < len(s)
+    post 60: Strings.Length(s) < len(s)
     modifies: s
 *)
-PROCEDURE Put(VAR s: ARRAY OF CHAR; x: ARRAY OF CHAR);
-  VAR len, i: INTEGER;
-BEGIN
-  ASSERT(Strings.Length(s) < LEN(s), 20);
-  len := Strings.Length(s); i := 0;
-  (*@ invariant -: s содержит прежнее содержимое и x[0..i), len + i < LEN(s)
-      variant: LEN(s) - len - i
+procedure Put(var s: array of char; x: array of char);
+  var slen, i: integer;
+begin
+  assert(Strings.Length(s) < len(s), 20);
+  slen := Strings.Length(s); i := 0;
+  (*@ invariant -: s содержит прежнее содержимое и x[0..i), slen + i < len(s)
+      variant: len(s) - slen - i
   *)
-  WHILE (len + i < LEN(s) - 1) & (i < LEN(x)) & (x[i] # 0X) DO
-    s[len + i] := x[i]; INC(i)
-  END;
-  s[len + i] := 0X;
-  ASSERT(Strings.Length(s) < LEN(s), 60)
-END Put;
+  while (slen + i < len(s) - 1) & (i < len(x)) & (x[i] # 0X) do
+    s[slen + i] := x[i]; inc(i)
+  end;
+  s[slen + i] := 0X;
+  assert(Strings.Length(s) < len(s), 60)
+end Put;
 
 (*@ purpose: Дописать десятичную запись v в конец s.
-    pre 20: Strings.Length(s) < LEN(s)
+    pre 20: Strings.Length(s) < len(s)
     modifies: s
 *)
-PROCEDURE PutInt(VAR s: ARRAY OF CHAR; v: LONGINT);
-  VAR digits: ARRAY 24 OF CHAR; i: INTEGER; one: ARRAY 2 OF CHAR;
-BEGIN
-  ASSERT(Strings.Length(s) < LEN(s), 20);
-  IF v < 0 THEN
+procedure PutInt(var s: array of char; v: longint);
+  var digits: array 24 of char; i: integer; one: array 2 of char;
+begin
+  assert(Strings.Length(s) < len(s), 20);
+  if v < 0 then
     Put(s, "-");
-    IF v = MIN(LONGINT) THEN Put(s, "?"); v := 0 ELSE v := -v END
-  END;
+    if v = min(longint) then Put(s, "?"); v := 0 else v := -v end
+  end;
   i := 0;
   (*@ invariant -: digits[0..i) -- младшие цифры v, разделённого на 10 i раз
       variant: v
   *)
-  REPEAT
-    digits[i] := CHR(ORD("0") + SHORT(v MOD 10)); INC(i); v := v DIV 10
-  UNTIL v = 0;
+  repeat
+    digits[i] := chr(ord("0") + short(v mod 10)); inc(i); v := v div 10
+  until v = 0;
   one[1] := 0X;
   (*@ invariant -: напечатаны старшие цифры digits[i..]
       variant: i
   *)
-  WHILE i > 0 DO DEC(i); one[0] := digits[i]; Put(s, one) END
-END PutInt;
+  while i > 0 do dec(i); one[0] := digits[i]; Put(s, one) end
+end PutInt;
 
 (*@ purpose: Дописать строку номер i пула дерева или ?, если её нет или она слишком длинная.
-    pre 20: t # NIL
-    pre 21: Strings.Length(s) < LEN(s)
+    pre 20: t # nil
+    pre 21: Strings.Length(s) < len(s)
     modifies: s
 *)
-PROCEDURE PutStr(t: Ast.Tree; i: INTEGER; VAR s: ARRAY OF CHAR);
-  VAR buf: ARRAY NameBuf OF CHAR;
-BEGIN
-  ASSERT(t # NIL, 20);
-  ASSERT(Strings.Length(s) < LEN(s), 21);
-  IF (i >= 0) & (i < Ast.StringCount(t)) & (Ast.StringLength(t, i) < NameBuf) THEN
+procedure PutStr(t: Ast.Tree; i: integer; var s: array of char);
+  var buf: array NameBuf of char;
+begin
+  assert(t # nil, 20);
+  assert(Strings.Length(s) < len(s), 21);
+  if (i >= 0) & (i < Ast.StringCount(t)) & (Ast.StringLength(t, i) < NameBuf) then
     Ast.GetString(t, i, buf); Put(s, buf)
-  ELSE
+  else
     Put(s, "?")
-  END
-END PutStr;
+  end
+end PutStr;
 
 (*@ purpose: Дописать запись знака операции op (вид лексемы Scan).
-    pre 20: Strings.Length(s) < LEN(s)
+    pre 20: Strings.Length(s) < len(s)
     modifies: s
 *)
-PROCEDURE PutOp(op: INTEGER; VAR s: ARRAY OF CHAR);
-BEGIN
-  ASSERT(Strings.Length(s) < LEN(s), 20);
-  CASE op OF
+procedure PutOp(op: integer; var s: array of char);
+begin
+  assert(Strings.Length(s) < len(s), 20);
+  case op of
     Scan.Plus: Put(s, "+")
   | Scan.Minus: Put(s, "-")
   | Scan.Times: Put(s, "*")
@@ -104,194 +104,194 @@ BEGIN
   | Scan.KwOr: Put(s, "or")
   | Scan.KwIn: Put(s, "in")
   | Scan.KwIs: Put(s, "is")
-  ELSE Put(s, "?op")
-  END
-END PutOp;
+  else Put(s, "?op")
+  end
+end PutOp;
 
 (*@ purpose: Открывающая часть составного узла: скобка и заголовок h.
-    pre 20: Strings.Length(s) < LEN(s)
+    pre 20: Strings.Length(s) < len(s)
     modifies: s
 *)
-PROCEDURE Open(VAR s: ARRAY OF CHAR; h: ARRAY OF CHAR);
-BEGIN
-  ASSERT(Strings.Length(s) < LEN(s), 20);
+procedure Open(var s: array of char; h: array of char);
+begin
+  assert(Strings.Length(s) < len(s), 20);
   Put(s, "("); Put(s, h)
-END Open;
+end Open;
 
 (*@ purpose: Дописать пробел, имя узла n и знак * у экспортируемого поля.
-    pre 20: t # NIL
+    pre 20: t # nil
     pre 21: Ast.IsNode(t, n)
-    pre 22: Strings.Length(s) < LEN(s)
+    pre 22: Strings.Length(s) < len(s)
     modifies: s
 *)
-PROCEDURE PutName(t: Ast.Tree; n: INTEGER; VAR s: ARRAY OF CHAR);
-BEGIN
-  ASSERT(t # NIL, 20);
-  ASSERT(Ast.IsNode(t, n), 21);
-  ASSERT(Strings.Length(s) < LEN(s), 22);
+procedure PutName(t: Ast.Tree; n: integer; var s: array of char);
+begin
+  assert(t # nil, 20);
+  assert(Ast.IsNode(t, n), 21);
+  assert(Strings.Length(s) < len(s), 22);
   Put(s, " "); PutStr(t, Ast.Str(t, n), s);
-  IF (Ast.Kind(t, n) = Ast.NField) & (Ast.Val(t, n) = 1) THEN Put(s, "*") END
-END PutName;
+  if (Ast.Kind(t, n) = Ast.NField) & (Ast.Val(t, n) = 1) then Put(s, "*") end
+end PutName;
 
 (*@ purpose: Дописать открывающую скобку и заголовок составного узла n вида k.
-    pre 20: t # NIL
+    pre 20: t # nil
     pre 21: Ast.IsNode(t, n)
-    pre 22: Strings.Length(s) < LEN(s)
+    pre 22: Strings.Length(s) < len(s)
     modifies: s
 *)
-PROCEDURE Head(t: Ast.Tree; n, k: INTEGER; VAR s: ARRAY OF CHAR);
-BEGIN
-  ASSERT(t # NIL, 20);
-  ASSERT(Ast.IsNode(t, n), 21);
-  ASSERT(Strings.Length(s) < LEN(s), 22);
-  IF (k = Ast.NUnary) OR (k = Ast.NBinary) THEN
-    Open(s, ""); PutOp(SHORT(Ast.Val(t, n)), s)
-  ELSIF k = Ast.NSet THEN Open(s, "set")
-  ELSIF (k = Ast.NElement) OR (k = Ast.NRange) THEN Open(s, "..")
-  ELSIF k = Ast.NSelect THEN Open(s, ".")
-  ELSIF k = Ast.NIndex THEN Open(s, "[]")
-  ELSIF k = Ast.NDeref THEN Open(s, "^")
-  ELSIF k = Ast.NCall THEN Open(s, "call")
-  ELSIF k = Ast.NArrayType THEN Open(s, "array")
-  ELSIF k = Ast.NRecordType THEN Open(s, "record")
-  ELSIF k = Ast.NPointerType THEN Open(s, "pointer")
-  ELSIF k = Ast.NProcType THEN Open(s, "proc")
-  ELSIF k = Ast.NField THEN Open(s, "field"); PutName(t, n, s)
-  ELSIF (k = Ast.NParam) & (Ast.Val(t, n) = 1) THEN Open(s, "var"); PutName(t, n, s)
-  ELSIF k = Ast.NParam THEN Open(s, "param"); PutName(t, n, s)
-  ELSIF k = Ast.NAssign THEN Open(s, ":=")
-  ELSIF (k = Ast.NCallStmt) & (Ast.Val(t, n) = 1) THEN Open(s, "do()")
-  ELSIF k = Ast.NCallStmt THEN Open(s, "do")
-  ELSIF k = Ast.NIf THEN Open(s, "if")
-  ELSIF k = Ast.NCase THEN Open(s, "case")
-  ELSIF k = Ast.NArm THEN Open(s, "arm")
-  ELSIF k = Ast.NWhile THEN Open(s, "while")
-  ELSIF k = Ast.NRepeat THEN Open(s, "repeat")
-  ELSIF k = Ast.NFor THEN Open(s, "for"); PutName(t, n, s)
-  ELSIF k = Ast.NReturn THEN Open(s, "return")
-  ELSIF k = Ast.NAnnot THEN
+procedure Head(t: Ast.Tree; n, k: integer; var s: array of char);
+begin
+  assert(t # nil, 20);
+  assert(Ast.IsNode(t, n), 21);
+  assert(Strings.Length(s) < len(s), 22);
+  if (k = Ast.NUnary) or (k = Ast.NBinary) then
+    Open(s, ""); PutOp(short(Ast.Val(t, n)), s)
+  elsif k = Ast.NSet then Open(s, "set")
+  elsif (k = Ast.NElement) or (k = Ast.NRange) then Open(s, "..")
+  elsif k = Ast.NSelect then Open(s, ".")
+  elsif k = Ast.NIndex then Open(s, "[]")
+  elsif k = Ast.NDeref then Open(s, "^")
+  elsif k = Ast.NCall then Open(s, "call")
+  elsif k = Ast.NArrayType then Open(s, "array")
+  elsif k = Ast.NRecordType then Open(s, "record")
+  elsif k = Ast.NPointerType then Open(s, "pointer")
+  elsif k = Ast.NProcType then Open(s, "proc")
+  elsif k = Ast.NField then Open(s, "field"); PutName(t, n, s)
+  elsif (k = Ast.NParam) & (Ast.Val(t, n) = 1) then Open(s, "var"); PutName(t, n, s)
+  elsif k = Ast.NParam then Open(s, "param"); PutName(t, n, s)
+  elsif k = Ast.NAssign then Open(s, ":=")
+  elsif (k = Ast.NCallStmt) & (Ast.Val(t, n) = 1) then Open(s, "do()")
+  elsif k = Ast.NCallStmt then Open(s, "do")
+  elsif k = Ast.NIf then Open(s, "if")
+  elsif k = Ast.NCase then Open(s, "case")
+  elsif k = Ast.NArm then Open(s, "arm")
+  elsif k = Ast.NWhile then Open(s, "while")
+  elsif k = Ast.NRepeat then Open(s, "repeat")
+  elsif k = Ast.NFor then Open(s, "for"); PutName(t, n, s)
+  elsif k = Ast.NReturn then Open(s, "return")
+  elsif k = Ast.NAnnot then
     Open(s, "@"); Put(s, ' "'); PutStr(t, Ast.Str(t, n), s); Put(s, '"')
-  ELSE Open(s, "k"); PutInt(s, k)
-  END
-END Head;
+  else Open(s, "k"); PutInt(s, k)
+  end
+end Head;
 
-PROCEDURE ^ Show(t: Ast.Tree; n: INTEGER; VAR s: ARRAY OF CHAR);
+procedure ^ Show(t: Ast.Tree; n: integer; var s: array of char);
 
 (*@ purpose: Дописать пробел и каждый элемент списка, начиная с first, как дочерний узел
       родителя parent; элемент с номером не меньше parent печатается как ?.
-    pre 20: t # NIL
-    pre 21: Strings.Length(s) < LEN(s)
-    pre 22: (first = Ast.NoNode) OR Ast.IsNode(t, first)
+    pre 20: t # nil
+    pre 21: Strings.Length(s) < len(s)
+    pre 22: (first = Ast.NoNode) or Ast.IsNode(t, first)
     variant: parent
     modifies: s
 *)
-PROCEDURE List(t: Ast.Tree; parent, first: INTEGER; VAR s: ARRAY OF CHAR);
-  VAR m: INTEGER;
-BEGIN
-  ASSERT(t # NIL, 20);
-  ASSERT(Strings.Length(s) < LEN(s), 21);
-  ASSERT((first = Ast.NoNode) OR Ast.IsNode(t, first), 22);
+procedure List(t: Ast.Tree; parent, first: integer; var s: array of char);
+  var m: integer;
+begin
+  assert(t # nil, 20);
+  assert(Strings.Length(s) < len(s), 21);
+  assert((first = Ast.NoNode) or Ast.IsNode(t, first), 22);
   m := first;
   (*@ invariant -: напечатаны элементы списка до m
       variant: Ast.Count(t) - m
   *)
-  WHILE m # Ast.NoNode DO
+  while m # Ast.NoNode do
     Put(s, " ");
-    IF m < parent THEN Show(t, m, s) ELSE Put(s, "?") END;
+    if m < parent then Show(t, m, s) else Put(s, "?") end;
     m := Ast.Next(t, m)
-  END
-END List;
+  end
+end List;
 
 (*@ purpose: Вид обёртки списка в ячейке slot узла вида k: 0 -- нет, 1 -- (seq ...),
       2 -- (else ...) всегда, 3 -- (seq ...) только если список не пуст.
     post 60: (result >= 0) & (result <= 3)
     modifies: -
 *)
-PROCEDURE Wrap(k, slot: INTEGER): INTEGER;
-  VAR result: INTEGER;
-BEGIN
+procedure Wrap(k, slot: integer): integer;
+  var result: integer;
+begin
   result := 0;
-  IF ((k = Ast.NIf) & (slot = 1)) OR ((k = Ast.NArm) & (slot = 1))
-      OR ((k = Ast.NWhile) & (slot = 1)) OR ((k = Ast.NRepeat) & (slot = 0))
-      OR ((k = Ast.NFor) & (slot = 3)) THEN result := 1
-  ELSIF (k = Ast.NCase) & (slot = 2) THEN result := 2
-  ELSIF (k = Ast.NIf) & (slot = 2) THEN result := 3
-  END;
-  ASSERT((result >= 0) & (result <= 3), 60);
-  RETURN result
-END Wrap;
+  if ((k = Ast.NIf) & (slot = 1)) or ((k = Ast.NArm) & (slot = 1))
+      or ((k = Ast.NWhile) & (slot = 1)) or ((k = Ast.NRepeat) & (slot = 0))
+      or ((k = Ast.NFor) & (slot = 3)) then result := 1
+  elsif (k = Ast.NCase) & (slot = 2) then result := 2
+  elsif (k = Ast.NIf) & (slot = 2) then result := 3
+  end;
+  assert((result >= 0) & (result <= 3), 60);
+  return result
+end Wrap;
 
 (*@ purpose: Дописать дочерний список ячейки slot узла n вида k с обёрткой по Wrap.
-    pre 20: t # NIL
+    pre 20: t # nil
     pre 21: Ast.IsNode(t, n)
-    pre 22: Strings.Length(s) < LEN(s)
+    pre 22: Strings.Length(s) < len(s)
     variant: n
     modifies: s
 *)
-PROCEDURE Slot(t: Ast.Tree; n, k, slot: INTEGER; VAR s: ARRAY OF CHAR);
-  VAR w, c: INTEGER;
-BEGIN
-  ASSERT(t # NIL, 20);
-  ASSERT(Ast.IsNode(t, n), 21);
-  ASSERT(Strings.Length(s) < LEN(s), 22);
+procedure Slot(t: Ast.Tree; n, k, slot: integer; var s: array of char);
+  var w, c: integer;
+begin
+  assert(t # nil, 20);
+  assert(Ast.IsNode(t, n), 21);
+  assert(Strings.Length(s) < len(s), 22);
   c := Ast.Child(t, n, slot);
   w := Wrap(k, slot);
-  IF (w = 0) OR (w = 3) & (c = Ast.NoNode) THEN List(t, n, c, s)
-  ELSE
+  if (w = 0) or (w = 3) & (c = Ast.NoNode) then List(t, n, c, s)
+  else
     Put(s, " ");
-    IF w = 2 THEN Open(s, "else") ELSE Open(s, "seq") END;
+    if w = 2 then Open(s, "else") else Open(s, "seq") end;
     List(t, n, c, s);
     Put(s, ")")
-  END
-END Slot;
+  end
+end Slot;
 
 (*@ purpose: Дописать представление узла n.
-    pre 20: t # NIL
-    pre 21: Strings.Length(s) < LEN(s)
+    pre 20: t # nil
+    pre 21: Strings.Length(s) < len(s)
     variant: n
     modifies: s
 *)
-PROCEDURE Show(t: Ast.Tree; n: INTEGER; VAR s: ARRAY OF CHAR);
-  VAR k, c, i: INTEGER;
-BEGIN
-  ASSERT(t # NIL, 20);
-  ASSERT(Strings.Length(s) < LEN(s), 21);
-  IF ~Ast.IsNode(t, n) THEN
+procedure Show(t: Ast.Tree; n: integer; var s: array of char);
+  var k, c, i: integer;
+begin
+  assert(t # nil, 20);
+  assert(Strings.Length(s) < len(s), 21);
+  if ~Ast.IsNode(t, n) then
     Put(s, "?")
-  ELSE
+  else
     k := Ast.Kind(t, n);
-    IF k = Ast.NIdent THEN
+    if k = Ast.NIdent then
       c := Ast.Child(t, n, 0);
-      IF c # Ast.NoNode THEN Show(t, c, s); Put(s, ".") END;
+      if c # Ast.NoNode then Show(t, c, s); Put(s, ".") end;
       PutStr(t, Ast.Str(t, n), s)
-    ELSIF k = Ast.NIntLit THEN PutInt(s, Ast.Val(t, n))
-    ELSIF k = Ast.NRealLit THEN PutStr(t, Ast.Str(t, n), s)
-    ELSIF k = Ast.NCharLit THEN Put(s, "#"); PutInt(s, Ast.Val(t, n))
-    ELSIF k = Ast.NStringLit THEN Put(s, '"'); PutStr(t, Ast.Str(t, n), s); Put(s, '"')
-    ELSIF k = Ast.NNil THEN Put(s, "nil")
-    ELSE
+    elsif k = Ast.NIntLit then PutInt(s, Ast.Val(t, n))
+    elsif k = Ast.NRealLit then PutStr(t, Ast.Str(t, n), s)
+    elsif k = Ast.NCharLit then Put(s, "#"); PutInt(s, Ast.Val(t, n))
+    elsif k = Ast.NStringLit then Put(s, '"'); PutStr(t, Ast.Str(t, n), s); Put(s, '"')
+    elsif k = Ast.NNil then Put(s, "nil")
+    else
       Head(t, n, k, s);
-      FOR i := 0 TO Ast.Children - 1 DO Slot(t, n, k, i, s) END;
-      IF k = Ast.NSelect THEN Put(s, " "); PutStr(t, Ast.Str(t, n), s) END;
+      for i := 0 to Ast.Children - 1 do Slot(t, n, k, i, s) end;
+      if k = Ast.NSelect then Put(s, " "); PutStr(t, Ast.Str(t, n), s) end;
       Put(s, ")")
-    END
-  END
-END Show;
+    end
+  end
+end Show;
 
 (*@ purpose: Записать в s представление узла n.
-    pre 20: t # NIL
-    pre 21: LEN(s) >= 2
-    post 60: Strings.Length(s) < LEN(s)
+    pre 20: t # nil
+    pre 21: len(s) >= 2
+    post 60: Strings.Length(s) < len(s)
     modifies: s
     example: для узла NNil Render даёт s = "nil"
 *)
-PROCEDURE Render*(t: Ast.Tree; n: INTEGER; VAR s: ARRAY OF CHAR);
-BEGIN
-  ASSERT(t # NIL, 20);
-  ASSERT(LEN(s) >= 2, 21);
+procedure Render*(t: Ast.Tree; n: integer; var s: array of char);
+begin
+  assert(t # nil, 20);
+  assert(len(s) >= 2, 21);
   s[0] := 0X;
   Show(t, n, s);
-  ASSERT(Strings.Length(s) < LEN(s), 60)
-END Render;
+  assert(Strings.Length(s) < len(s), 60)
+end Render;
 
-END AstShow.
+end AstShow.

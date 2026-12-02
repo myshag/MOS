@@ -2,50 +2,50 @@
     kind: lib
     purpose: Целочисленная арифметика с явным контролем диапазона.
 *)
-MODULE IntMath;
+module IntMath;
 
-(*@ purpose: Проверить, что x представимо типом INTEGER.
-    post 60: result = ((x >= MIN(INTEGER)) & (x <= MAX(INTEGER)))
+(*@ purpose: Проверить, что x представимо типом integer.
+    post 60: result = ((x >= min(integer)) & (x <= max(integer)))
     modifies: -
-    example: FitsInt(0) = TRUE
-    example: FitsInt(MAX(INTEGER) + 1) = FALSE
+    example: FitsInt(0) = true
+    example: FitsInt(max(integer) + 1) = false
 *)
-PROCEDURE FitsInt*(x: LONGINT): BOOLEAN;
-  VAR result: BOOLEAN;
-BEGIN
-  result := (x >= MIN(INTEGER)) & (x <= MAX(INTEGER));
-  ASSERT(result = ((x >= MIN(INTEGER)) & (x <= MAX(INTEGER))), 60);
-  RETURN result
-END FitsInt;
+procedure FitsInt*(x: longint): boolean;
+  var result: boolean;
+begin
+  result := (x >= min(integer)) & (x <= max(integer));
+  assert(result = ((x >= min(integer)) & (x <= max(integer))), 60);
+  return result
+end FitsInt;
 
 (*@ purpose: Наибольший общий делитель двух неотрицательных чисел.
     pre 20: a >= 0
     pre 21: b >= 0
-    pre 22: (a # 0) OR (b # 0)
+    pre 22: (a # 0) or (b # 0)
     post 60: result > 0
-    post 61: (a MOD result = 0) & (b MOD result = 0)
+    post 61: (a mod result = 0) & (b mod result = 0)
     post -: никакое d > result не делит a и b одновременно
     modifies: -
     example: Gcd(12, 18) = 6
     example: Gcd(0, 5) = 5
 *)
-PROCEDURE Gcd*(a, b: INTEGER): INTEGER;
-  VAR x, y, t, result: INTEGER;
-BEGIN
-  ASSERT(a >= 0, 20);
-  ASSERT(b >= 0, 21);
-  ASSERT((a # 0) OR (b # 0), 22);
+procedure Gcd*(a, b: integer): integer;
+  var x, y, t, result: integer;
+begin
+  assert(a >= 0, 20);
+  assert(b >= 0, 21);
+  assert((a # 0) or (b # 0), 22);
   x := a; y := b;
   (*@ invariant -: НОД(x, y) = НОД(a, b); x >= 0; y >= 0
       variant: y
   *)
-  WHILE y # 0 DO
-    t := x MOD y; x := y; y := t
-  END;
+  while y # 0 do
+    t := x mod y; x := y; y := t
+  end;
   result := x;
-  ASSERT(result > 0, 60);
-  ASSERT((a MOD result = 0) & (b MOD result = 0), 61);
-  RETURN result
-END Gcd;
+  assert(result > 0, 60);
+  assert((a mod result = 0) & (b mod result = 0), 61);
+  return result
+end Gcd;
 
-END IntMath.
+end IntMath.

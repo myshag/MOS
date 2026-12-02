@@ -2,101 +2,101 @@
     kind: test
     purpose: Тесты контракта Scan.
 *)
-MODULE ScanTest;
+module ScanTest;
 
-IMPORT Diag, Out, Scan, Strings;
+import Diag, Out, Scan, Strings;
 
-VAR
+var
   d: Diag.List;
   sc: Scan.Scanner;
-  k, i, prev: INTEGER;
-  big: ARRAY 5000 OF CHAR;
+  k, i, prev: integer;
+  big: array 5000 of char;
 
 (*@ purpose: Начать разбор text с новым списком диагностик; знак ` в text заменяется на 0AX.
     modifies: state
 *)
-PROCEDURE Start(text: ARRAY OF CHAR);
-  VAR j: INTEGER;
-BEGIN
-  FOR j := 0 TO LEN(text) - 1 DO
-    IF text[j] = "`" THEN text[j] := 0AX END
-  END;
+procedure Start(text: array of char);
+  var j: integer;
+begin
+  for j := 0 to len(text) - 1 do
+    if text[j] = "`" then text[j] := 0AX end
+  end;
   d := Diag.New();
   sc := Scan.New(text, d)
-END Start;
+end Start;
 
 (*@ purpose: Проверить вид текущей лексемы и перейти к следующей, если это не конец.
     modifies: state
 *)
-PROCEDURE Expect(kind: INTEGER);
-BEGIN
-  ASSERT(Scan.Kind(sc) = kind);
-  IF kind # Scan.Eof THEN Scan.Next(sc, d) END
-END Expect;
+procedure Expect(kind: integer);
+begin
+  assert(Scan.Kind(sc) = kind);
+  if kind # Scan.Eof then Scan.Next(sc, d) end
+end Expect;
 
 (*@ purpose: Проверить вид и текст текущей лексемы и перейти к следующей.
     modifies: state
 *)
-PROCEDURE ExpectLex(kind: INTEGER; lex: ARRAY OF CHAR);
-  VAR t: ARRAY 64 OF CHAR;
-BEGIN
-  ASSERT(Scan.Kind(sc) = kind);
+procedure ExpectLex(kind: integer; lex: array of char);
+  var t: array 64 of char;
+begin
+  assert(Scan.Kind(sc) = kind);
   Scan.GetLexeme(sc, t);
-  ASSERT(t = lex);
-  ASSERT(Scan.LexemeLength(sc) = Strings.Length(lex));
+  assert(t = lex);
+  assert(Scan.LexemeLength(sc) = Strings.Length(lex));
   Scan.Next(sc, d)
-END ExpectLex;
+end ExpectLex;
 
 (*@ purpose: Проверить лексему Int или Char с данным значением и перейти к следующей.
     modifies: state
 *)
-PROCEDURE ExpectVal(kind: INTEGER; val: LONGINT);
-BEGIN
-  ASSERT(Scan.Kind(sc) = kind);
-  ASSERT(Scan.IntValue(sc) = val);
+procedure ExpectVal(kind: integer; val: longint);
+begin
+  assert(Scan.Kind(sc) = kind);
+  assert(Scan.IntValue(sc) = val);
   Scan.Next(sc, d)
-END ExpectVal;
+end ExpectVal;
 
 (*@ purpose: Проверить, что text даёт ошибочную лексему, ошибку в списке и затем конец.
     modifies: state
 *)
-PROCEDURE ExpectIllegal(text: ARRAY OF CHAR);
-BEGIN
+procedure ExpectIllegal(text: array of char);
+begin
   Start(text);
-  ASSERT(Scan.Kind(sc) = Scan.Illegal);
-  ASSERT(Diag.Errors(d) = 1);
+  assert(Scan.Kind(sc) = Scan.Illegal);
+  assert(Diag.Errors(d) = 1);
   Scan.Next(sc, d);
-  ASSERT(Scan.Kind(sc) = Scan.Eof)
-END ExpectIllegal;
+  assert(Scan.Kind(sc) = Scan.Eof)
+end ExpectIllegal;
 
-BEGIN
+begin
   (* пустой текст *)
   Start("");
-  ASSERT(Scan.Kind(sc) = Scan.Eof);
-  ASSERT(Scan.Size(sc) = 0);
-  ASSERT(Scan.Offset(sc) = 0);
-  ASSERT(Scan.LexemeLength(sc) = 0);
-  ASSERT(Diag.Errors(d) = 0);
+  assert(Scan.Kind(sc) = Scan.Eof);
+  assert(Scan.Size(sc) = 0);
+  assert(Scan.Offset(sc) = 0);
+  assert(Scan.LexemeLength(sc) = 0);
+  assert(Diag.Errors(d) = 0);
 
   (* только пробельные знаки *)
   Start("  `	`  ");
   Expect(Scan.Eof);
-  ASSERT(Scan.Offset(sc) = Scan.Size(sc));
+  assert(Scan.Offset(sc) = Scan.Size(sc));
 
   (* простой модуль *)
-  Start("MODULE M; END M.");
-  ExpectLex(Scan.KwModule, "MODULE");
+  Start("module M; end M.");
+  ExpectLex(Scan.KwModule, "module");
   ExpectLex(Scan.Ident, "M");
   Expect(Scan.Semicolon);
   Expect(Scan.KwEnd);
   ExpectLex(Scan.Ident, "M");
   Expect(Scan.Dot);
   Expect(Scan.Eof);
-  ASSERT(Diag.Errors(d) = 0);
+  assert(Diag.Errors(d) = 0);
 
   (* операции и разделители *)
   Start("+ - * / ~ & . , ; | ( ) [ ] { } := ^ = # < <= > >= .. :");
-  FOR k := Scan.Plus TO Scan.Colon DO Expect(k) END;
+  for k := Scan.Plus to Scan.Colon do Expect(k) end;
   Expect(Scan.Eof);
 
   (* слитное написание *)
@@ -108,23 +108,24 @@ BEGIN
   Expect(Scan.Eof);
 
   (* все ключевые слова по порядку кодов *)
-  Start("ARRAY BEGIN BY CASE CONST DIV DO ELSE ELSIF END EXIT FOR IF IMPORT IN IS LOOP MOD");
-  FOR k := Scan.KwArray TO Scan.KwMod DO Expect(k) END;
+  Start("array begin by case const div do else elsif end exit for if import in is loop mod");
+  for k := Scan.KwArray to Scan.KwMod do Expect(k) end;
   Expect(Scan.Eof);
-  Start("MODULE NIL OF OR POINTER PROCEDURE RECORD REPEAT RETURN THEN TO TYPE UNTIL VAR");
-  FOR k := Scan.KwModule TO Scan.KwVar DO Expect(k) END;
+  Start("module nil of or pointer procedure record repeat return then to type until var");
+  for k := Scan.KwModule to Scan.KwVar do Expect(k) end;
   Expect(Scan.Eof);
-  Start("WHILE WITH");
+  Start("while with");
   Expect(Scan.KwWhile); Expect(Scan.KwWith); Expect(Scan.Eof);
 
   (* похожие на ключевые слова идентификаторы *)
-  Start("array Module BEGINx TRUE x1 _");
-  ExpectLex(Scan.Ident, "array");
+  Start("ARRAY Module beginx END true x1 _");
+  ExpectLex(Scan.Ident, "ARRAY");
   ExpectLex(Scan.Ident, "Module");
-  ExpectLex(Scan.Ident, "BEGINx");
-  ExpectLex(Scan.Ident, "TRUE");
+  ExpectLex(Scan.Ident, "beginx");
+  ExpectLex(Scan.Ident, "END");
+  ExpectLex(Scan.Ident, "true");
   ExpectLex(Scan.Ident, "x1");
-  ASSERT(Scan.Kind(sc) = Scan.Illegal);
+  assert(Scan.Kind(sc) = Scan.Illegal);
 
   (* числа *)
   Start("0 123 0FFH 41X 0AX 2147483648 9223372036854775807");
@@ -134,9 +135,9 @@ BEGIN
   ExpectVal(Scan.Char, 65);
   ExpectVal(Scan.Char, 10);
   ExpectVal(Scan.Int, 2147483648);
-  ExpectVal(Scan.Int, MAX(LONGINT));
+  ExpectVal(Scan.Int, max(longint));
   Expect(Scan.Eof);
-  ASSERT(Diag.Errors(d) = 0);
+  assert(Diag.Errors(d) = 0);
   Start("1.5 1.5E3 2.0D-2 1.E+1 1.");
   ExpectLex(Scan.Real, "1.5");
   ExpectLex(Scan.Real, "1.5E3");
@@ -178,26 +179,26 @@ BEGIN
   Expect(Scan.Eof);
   Start("(**)");
   Expect(Scan.Eof);
-  ASSERT(Diag.Errors(d) = 0);
+  assert(Diag.Errors(d) = 0);
 
   (* позиции *)
   Start("a`  b");
-  ASSERT((Scan.Line(sc) = 1) & (Scan.Col(sc) = 1) & (Scan.Offset(sc) = 0));
+  assert((Scan.Line(sc) = 1) & (Scan.Col(sc) = 1) & (Scan.Offset(sc) = 0));
   Scan.Next(sc, d);
-  ASSERT((Scan.Line(sc) = 2) & (Scan.Col(sc) = 3) & (Scan.Offset(sc) = 4));
+  assert((Scan.Line(sc) = 2) & (Scan.Col(sc) = 3) & (Scan.Offset(sc) = 4));
   Start("(* `` *) x");
-  ASSERT((Scan.Line(sc) = 3) & (Scan.Col(sc) = 5));
+  assert((Scan.Line(sc) = 3) & (Scan.Col(sc) = 5));
 
   (* смещения строго растут, у Eof смещение равно длине текста *)
-  Start("PROCEDURE P*(VAR a: ARRAY OF CHAR); BEGIN a[0] := 0X END P;");
+  Start("procedure P*(var a: array of char); begin a[0] := 0X end P;");
   prev := -1;
-  WHILE Scan.Kind(sc) # Scan.Eof DO
-    ASSERT(Scan.Offset(sc) > prev);
+  while Scan.Kind(sc) # Scan.Eof do
+    assert(Scan.Offset(sc) > prev);
     prev := Scan.Offset(sc);
     Scan.Next(sc, d)
-  END;
-  ASSERT(Scan.Offset(sc) = Scan.Size(sc));
-  ASSERT(Diag.Errors(d) = 0);
+  end;
+  assert(Scan.Offset(sc) = Scan.Size(sc));
+  assert(Diag.Errors(d) = 0);
 
   (* ошибки *)
   ExpectIllegal("$");
@@ -207,14 +208,14 @@ BEGIN
   ExpectIllegal("0FFFFFFFFFFFFFFFFH");
   ExpectIllegal("0FF");
   ExpectIllegal("100X");
-  big[0] := CHR(200); big[1] := 0X;
+  big[0] := chr(200); big[1] := 0X;
   ExpectIllegal(big);
 
   (* незакрытый комментарий: ошибка и конец текста *)
   Start("x (* abc");
   Expect(Scan.Ident);
-  ASSERT(Scan.Kind(sc) = Scan.Eof);
-  ASSERT(Diag.Errors(d) = 1);
+  assert(Scan.Kind(sc) = Scan.Eof);
+  assert(Diag.Errors(d) = 1);
 
   (* после ошибочной лексемы разбор продолжается *)
   Start("a $ b");
@@ -222,12 +223,12 @@ BEGIN
   Expect(Scan.Illegal);
   Expect(Scan.Ident);
   Expect(Scan.Eof);
-  ASSERT(Diag.Errors(d) = 1);
+  assert(Diag.Errors(d) = 1);
 
   (* слишком длинный идентификатор *)
-  FOR i := 0 TO LEN(big) - 2 DO big[i] := "a" END;
-  big[LEN(big) - 1] := 0X;
+  for i := 0 to len(big) - 2 do big[i] := "a" end;
+  big[len(big) - 1] := 0X;
   ExpectIllegal(big);
 
   Out.String("ScanTest: OK"); Out.Ln
-END ScanTest.
+end ScanTest.

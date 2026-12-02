@@ -3,15 +3,15 @@
     purpose: Разбиение исходного текста Оберона-2 на лексемы.
     invariant 100: Valid
     note: Лексика -- полный Оберон-2, чтобы линтер мог сообщать о запрещённых словах
-      (LOOP, WITH и т. п.). Комментарии вкладываются и пропускаются; комментарий, у которого
+      (loop, with и т. п.). Комментарии вкладываются и пропускаются; комментарий, у которого
       сразу за открывающей скобкой стоит @, выдаётся лексемой Annotation.
       Позиции считаются в байтах.
 *)
-MODULE Scan;
+module Scan;
 
-IMPORT Diag, Strings;
+import Diag, Strings;
 
-CONST
+const
   MaxLexeme* = 4096;  (* размер буфера текста лексемы, включая 0X *)
 
   (* виды лексем *)
@@ -41,305 +41,305 @@ CONST
 
   MaxKind* = 73;      (* наибольший код вида лексемы *)
 
-TYPE
-  Scanner* = POINTER TO ScannerDesc;
-  Text = POINTER TO ARRAY OF CHAR;
-  ScannerDesc = RECORD
+type
+  Scanner* = pointer to ScannerDesc;
+  Text = pointer to array of char;
+  ScannerDesc = record
     src: Text;                        (* исходный текст; src[size] = 0X *)
-    size: INTEGER;                    (* длина текста без 0X *)
-    pos: INTEGER;                     (* индекс первого непрочитанного знака *)
-    line, col: INTEGER;               (* позиция src[pos] *)
-    kind: INTEGER;                    (* вид текущей лексемы *)
-    offset: INTEGER;                  (* индекс начала текущей лексемы *)
-    tokLine, tokCol: INTEGER;         (* позиция начала текущей лексемы *)
-    lexLen: INTEGER;                  (* длина текста лексемы *)
-    lex: ARRAY MaxLexeme OF CHAR;     (* текст лексемы с 0X *)
-    intVal: LONGINT                   (* значение лексемы Int или Char *)
-  END;
+    size: integer;                    (* длина текста без 0X *)
+    pos: integer;                     (* индекс первого непрочитанного знака *)
+    line, col: integer;               (* позиция src[pos] *)
+    kind: integer;                    (* вид текущей лексемы *)
+    offset: integer;                  (* индекс начала текущей лексемы *)
+    tokLine, tokCol: integer;         (* позиция начала текущей лексемы *)
+    lexLen: integer;                  (* длина текста лексемы *)
+    lex: array MaxLexeme of char;     (* текст лексемы с 0X *)
+    intVal: longint                   (* значение лексемы Int или Char *)
+  end;
 
 (*@ purpose: Инвариант типа: позиции в пределах текста, лексема согласована.
     modifies: -
 *)
-PROCEDURE Valid(s: Scanner): BOOLEAN;
-BEGIN
-  RETURN (s # NIL) & (s.src # NIL) & (s.size >= 0) & (LEN(s.src^) = s.size + 1)
+procedure Valid(s: Scanner): boolean;
+begin
+  return (s # nil) & (s.src # nil) & (s.size >= 0) & (len(s.src^) = s.size + 1)
     & (s.src[s.size] = 0X)
     & (s.offset >= 0) & (s.offset <= s.pos) & (s.pos <= s.size)
     & (s.line >= 1) & (s.col >= 1) & (s.tokLine >= 1) & (s.tokCol >= 1)
     & (s.kind >= Eof) & (s.kind <= MaxKind)
     & (s.lexLen >= 0) & (s.lexLen < MaxLexeme) & (s.lex[s.lexLen] = 0X)
     & (s.intVal >= 0)
-END Valid;
+end Valid;
 
 (*@ purpose: Латинская буква.
     modifies: -
 *)
-PROCEDURE IsLetter(c: CHAR): BOOLEAN;
-BEGIN
-  RETURN (c >= "A") & (c <= "Z") OR (c >= "a") & (c <= "z")
-END IsLetter;
+procedure IsLetter(c: char): boolean;
+begin
+  return (c >= "A") & (c <= "Z") or (c >= "a") & (c <= "z")
+end IsLetter;
 
 (*@ purpose: Десятичная цифра.
     modifies: -
 *)
-PROCEDURE IsDigit(c: CHAR): BOOLEAN;
-BEGIN
-  RETURN (c >= "0") & (c <= "9")
-END IsDigit;
+procedure IsDigit(c: char): boolean;
+begin
+  return (c >= "0") & (c <= "9")
+end IsDigit;
 
 (*@ purpose: Знак в позиции pos + k или 0X за концом текста.
     pre 20: k >= 0
     modifies: -
 *)
-PROCEDURE Peek(s: Scanner; k: INTEGER): CHAR;
-  VAR result: CHAR;
-BEGIN
-  ASSERT(k >= 0, 20);
-  IF s.pos + k < s.size THEN result := s.src[s.pos + k] ELSE result := 0X END;
-  RETURN result
-END Peek;
+procedure Peek(s: Scanner; k: integer): char;
+  var result: char;
+begin
+  assert(k >= 0, 20);
+  if s.pos + k < s.size then result := s.src[s.pos + k] else result := 0X end;
+  return result
+end Peek;
 
 (*@ purpose: Сдвинуться на один знак, учитывая строку и столбец.
     pre 20: s.pos < s.size
     modifies: s^
 *)
-PROCEDURE Advance(s: Scanner);
-BEGIN
-  ASSERT(s.pos < s.size, 20);
-  IF s.src[s.pos] = 0AX THEN INC(s.line); s.col := 1 ELSE INC(s.col) END;
-  INC(s.pos)
-END Advance;
+procedure Advance(s: Scanner);
+begin
+  assert(s.pos < s.size, 20);
+  if s.src[s.pos] = 0AX then inc(s.line); s.col := 1 else inc(s.col) end;
+  inc(s.pos)
+end Advance;
 
-(*@ purpose: Дописать c к тексту лексемы; если места нет, поднять long.
-    modifies: s^, long
+(*@ purpose: Дописать c к тексту лексемы; если места нет, поднять tooLong.
+    modifies: s^, tooLong
 *)
-PROCEDURE Append(s: Scanner; c: CHAR; VAR long: BOOLEAN);
-  VAR full: BOOLEAN;
-BEGIN
+procedure Append(s: Scanner; c: char; var tooLong: boolean);
+  var full: boolean;
+begin
   full := s.lexLen >= MaxLexeme - 1;
-  IF ~full THEN
-    s.lex[s.lexLen] := c; INC(s.lexLen); s.lex[s.lexLen] := 0X
-  END;
-  long := long OR full
-END Append;
+  if ~full then
+    s.lex[s.lexLen] := c; inc(s.lexLen); s.lex[s.lexLen] := 0X
+  end;
+  tooLong := tooLong or full
+end Append;
 
 (*@ purpose: Дописать текущий знак к лексеме и сдвинуться.
     pre 20: s.pos < s.size
-    modifies: s^, long
+    modifies: s^, tooLong
 *)
-PROCEDURE Take(s: Scanner; VAR long: BOOLEAN);
-BEGIN
-  ASSERT(s.pos < s.size, 20);
-  Append(s, s.src[s.pos], long);
+procedure Take(s: Scanner; var tooLong: boolean);
+begin
+  assert(s.pos < s.size, 20);
+  Append(s, s.src[s.pos], tooLong);
   Advance(s)
-END Take;
+end Take;
 
 (*@ purpose: Объявить текущую лексему ошибочной; диагностика добавляется один раз.
     modifies: s^, d^
 *)
-PROCEDURE Fail(s: Scanner; d: Diag.List; msg: ARRAY OF CHAR);
-BEGIN
-  IF s.kind # Illegal THEN
+procedure Fail(s: Scanner; d: Diag.List; msg: array of char);
+begin
+  if s.kind # Illegal then
     s.kind := Illegal;
     Diag.Add(d, Diag.Error, s.tokLine, s.tokCol, msg)
-  END
-END Fail;
+  end
+end Fail;
 
 (*@ purpose: Вид лексемы для слова w: ключевое слово или Ident.
     modifies: -
 *)
-PROCEDURE KeywordKind(w: ARRAY OF CHAR): INTEGER;
-  VAR result: INTEGER;
-BEGIN
+procedure KeywordKind(w: array of char): integer;
+  var result: integer;
+begin
   result := Ident;
-  IF w = "ARRAY" THEN result := KwArray ELSIF w = "BEGIN" THEN result := KwBegin
-  ELSIF w = "BY" THEN result := KwBy ELSIF w = "CASE" THEN result := KwCase
-  ELSIF w = "CONST" THEN result := KwConst ELSIF w = "DIV" THEN result := KwDiv
-  ELSIF w = "DO" THEN result := KwDo ELSIF w = "ELSE" THEN result := KwElse
-  ELSIF w = "ELSIF" THEN result := KwElsif ELSIF w = "END" THEN result := KwEnd
-  ELSIF w = "EXIT" THEN result := KwExit ELSIF w = "FOR" THEN result := KwFor
-  ELSIF w = "IF" THEN result := KwIf ELSIF w = "IMPORT" THEN result := KwImport
-  ELSIF w = "IN" THEN result := KwIn ELSIF w = "IS" THEN result := KwIs
-  ELSIF w = "LOOP" THEN result := KwLoop ELSIF w = "MOD" THEN result := KwMod
-  ELSIF w = "MODULE" THEN result := KwModule ELSIF w = "NIL" THEN result := KwNil
-  ELSIF w = "OF" THEN result := KwOf ELSIF w = "OR" THEN result := KwOr
-  ELSIF w = "POINTER" THEN result := KwPointer ELSIF w = "PROCEDURE" THEN result := KwProcedure
-  ELSIF w = "RECORD" THEN result := KwRecord ELSIF w = "REPEAT" THEN result := KwRepeat
-  ELSIF w = "RETURN" THEN result := KwReturn ELSIF w = "THEN" THEN result := KwThen
-  ELSIF w = "TO" THEN result := KwTo ELSIF w = "TYPE" THEN result := KwType
-  ELSIF w = "UNTIL" THEN result := KwUntil ELSIF w = "VAR" THEN result := KwVar
-  ELSIF w = "WHILE" THEN result := KwWhile ELSIF w = "WITH" THEN result := KwWith
-  END;
-  RETURN result
-END KeywordKind;
+  if w = "array" then result := KwArray elsif w = "begin" then result := KwBegin
+  elsif w = "by" then result := KwBy elsif w = "case" then result := KwCase
+  elsif w = "const" then result := KwConst elsif w = "div" then result := KwDiv
+  elsif w = "do" then result := KwDo elsif w = "else" then result := KwElse
+  elsif w = "elsif" then result := KwElsif elsif w = "end" then result := KwEnd
+  elsif w = "exit" then result := KwExit elsif w = "for" then result := KwFor
+  elsif w = "if" then result := KwIf elsif w = "import" then result := KwImport
+  elsif w = "in" then result := KwIn elsif w = "is" then result := KwIs
+  elsif w = "loop" then result := KwLoop elsif w = "mod" then result := KwMod
+  elsif w = "module" then result := KwModule elsif w = "nil" then result := KwNil
+  elsif w = "of" then result := KwOf elsif w = "or" then result := KwOr
+  elsif w = "pointer" then result := KwPointer elsif w = "procedure" then result := KwProcedure
+  elsif w = "record" then result := KwRecord elsif w = "repeat" then result := KwRepeat
+  elsif w = "return" then result := KwReturn elsif w = "then" then result := KwThen
+  elsif w = "to" then result := KwTo elsif w = "type" then result := KwType
+  elsif w = "until" then result := KwUntil elsif w = "var" then result := KwVar
+  elsif w = "while" then result := KwWhile elsif w = "with" then result := KwWith
+  end;
+  return result
+end KeywordKind;
 
 (*@ purpose: Прочитать идентификатор или ключевое слово.
     pre 20: IsLetter(s.src[s.pos])
     modifies: s^, d^
 *)
-PROCEDURE ReadIdent(s: Scanner; d: Diag.List);
-  VAR long: BOOLEAN;
-BEGIN
-  ASSERT(IsLetter(s.src[s.pos]), 20);
-  long := FALSE;
+procedure ReadIdent(s: Scanner; d: Diag.List);
+  var tooLong: boolean;
+begin
+  assert(IsLetter(s.src[s.pos]), 20);
+  tooLong := false;
   (*@ invariant -: лексема -- прочитанная часть идентификатора
       variant: s.size - s.pos
   *)
-  WHILE IsLetter(s.src[s.pos]) OR IsDigit(s.src[s.pos]) DO Take(s, long) END;
-  IF long THEN Fail(s, d, "identifier too long") ELSE s.kind := KeywordKind(s.lex) END
-END ReadIdent;
+  while IsLetter(s.src[s.pos]) or IsDigit(s.src[s.pos]) do Take(s, tooLong) end;
+  if tooLong then Fail(s, d, "identifier too tooLong") else s.kind := KeywordKind(s.lex) end
+end ReadIdent;
 
 (*@ purpose: Вычислить значение первых n знаков лексемы в системе base.
-    pre 20: (base = 10) OR (base = 16)
+    pre 20: (base = 10) or (base = 16)
     pre 21: (n >= 0) & (n <= s.lexLen)
-    post -: при переполнении LONGINT лексема объявлена ошибочной
+    post -: при переполнении longint лексема объявлена ошибочной
     modifies: s^, d^
 *)
-PROCEDURE SetValue(s: Scanner; d: Diag.List; base, n: INTEGER);
-  VAR i, digit: INTEGER; v: LONGINT; over: BOOLEAN; c: CHAR;
-BEGIN
-  ASSERT((base = 10) OR (base = 16), 20);
-  ASSERT((n >= 0) & (n <= s.lexLen), 21);
-  v := 0; over := FALSE; i := 0;
+procedure SetValue(s: Scanner; d: Diag.List; base, n: integer);
+  var i, digit: integer; v: longint; over: boolean; c: char;
+begin
+  assert((base = 10) or (base = 16), 20);
+  assert((n >= 0) & (n <= s.lexLen), 21);
+  v := 0; over := false; i := 0;
   (*@ invariant -: ~over => v = значение s.lex[0..i); v >= 0
       variant: n - i
   *)
-  WHILE i < n DO
+  while i < n do
     c := s.lex[i];
-    IF IsDigit(c) THEN digit := ORD(c) - ORD("0") ELSE digit := ORD(c) - ORD("A") + 10 END;
-    IF v > (MAX(LONGINT) - digit) DIV base THEN over := TRUE ELSE v := v * base + digit END;
-    INC(i)
-  END;
-  IF over THEN Fail(s, d, "number too large") ELSE s.intVal := v END
-END SetValue;
+    if IsDigit(c) then digit := ord(c) - ord("0") else digit := ord(c) - ord("A") + 10 end;
+    if v > (max(longint) - digit) div base then over := true else v := v * base + digit end;
+    inc(i)
+  end;
+  if over then Fail(s, d, "number too large") else s.intVal := v end
+end SetValue;
 
-(*@ purpose: Дописать к лексеме подряд идущие десятичные цифры; long только поднимается.
-    modifies: s^, long
+(*@ purpose: Дописать к лексеме подряд идущие десятичные цифры; tooLong только поднимается.
+    modifies: s^, tooLong
 *)
-PROCEDURE TakeDigits(s: Scanner; VAR long: BOOLEAN);
-BEGIN
+procedure TakeDigits(s: Scanner; var tooLong: boolean);
+begin
   (*@ invariant -: прочитанные цифры дописаны к лексеме
       variant: s.size - s.pos
   *)
-  WHILE IsDigit(s.src[s.pos]) DO Take(s, long) END
-END TakeDigits;
+  while IsDigit(s.src[s.pos]) do Take(s, tooLong) end
+end TakeDigits;
 
 (*@ purpose: Прочитать вещественное число; целая часть уже в лексеме, текущий знак -- точка.
     pre 20: s.src[s.pos] = "."
-    modifies: s^, long
+    modifies: s^, tooLong
 *)
-PROCEDURE TakeReal(s: Scanner; VAR long: BOOLEAN);
-  VAR c: CHAR;
-BEGIN
-  ASSERT(s.src[s.pos] = ".", 20);
-  Take(s, long);
-  TakeDigits(s, long);
+procedure TakeReal(s: Scanner; var tooLong: boolean);
+  var c: char;
+begin
+  assert(s.src[s.pos] = ".", 20);
+  Take(s, tooLong);
+  TakeDigits(s, tooLong);
   c := s.src[s.pos];
-  IF (c = "E") OR (c = "D") THEN
-    Take(s, long);
+  if (c = "E") or (c = "D") then
+    Take(s, tooLong);
     c := s.src[s.pos];
-    IF (c = "+") OR (c = "-") THEN Take(s, long) END
-  END
-END TakeReal;
+    if (c = "+") or (c = "-") then Take(s, tooLong) end
+  end
+end TakeReal;
 
 (*@ purpose: Прочитать число: целое, вещественное или код знака.
     pre 20: IsDigit(s.src[s.pos])
     modifies: s^, d^
 *)
-PROCEDURE ReadNumber(s: Scanner; d: Diag.List);
-  VAR long, hex, expOk: BOOLEAN; c: CHAR;
-BEGIN
-  ASSERT(IsDigit(s.src[s.pos]), 20);
-  long := FALSE; hex := FALSE; c := s.src[s.pos];
+procedure ReadNumber(s: Scanner; d: Diag.List);
+  var tooLong, hex, expOk: boolean; c: char;
+begin
+  assert(IsDigit(s.src[s.pos]), 20);
+  tooLong := false; hex := false; c := s.src[s.pos];
   (*@ invariant -: лексема -- прочитанные шестнадцатеричные цифры; hex -- среди них есть буква
       variant: s.size - s.pos
   *)
-  WHILE IsDigit(c) OR (c >= "A") & (c <= "F") DO
-    hex := hex OR ~IsDigit(c); Take(s, long); c := s.src[s.pos]
-  END;
-  IF (c = ".") & (Peek(s, 1) # ".") THEN
+  while IsDigit(c) or (c >= "A") & (c <= "F") do
+    hex := hex or ~IsDigit(c); Take(s, tooLong); c := s.src[s.pos]
+  end;
+  if (c = ".") & (Peek(s, 1) # ".") then
     s.kind := Real;
-    TakeReal(s, long);
+    TakeReal(s, tooLong);
     c := s.lex[s.lexLen - 1];
-    expOk := IsDigit(s.src[s.pos]) OR (c # "E") & (c # "D") & (c # "+") & (c # "-");
-    TakeDigits(s, long);
-    IF hex THEN Fail(s, d, "hexadecimal digit in real number")
-    ELSIF ~expOk THEN Fail(s, d, "digit expected in exponent")
-    END
-  ELSIF (c = "H") OR (c = "X") THEN
-    Take(s, long);
-    IF c = "H" THEN s.kind := Int ELSE s.kind := Char END;
-    IF ~long THEN SetValue(s, d, 16, s.lexLen - 1) END;
-    IF (s.kind = Char) & (s.intVal > 255) THEN Fail(s, d, "character code too large") END
-  ELSIF hex THEN
+    expOk := IsDigit(s.src[s.pos]) or (c # "E") & (c # "D") & (c # "+") & (c # "-");
+    TakeDigits(s, tooLong);
+    if hex then Fail(s, d, "hexadecimal digit in real number")
+    elsif ~expOk then Fail(s, d, "digit expected in exponent")
+    end
+  elsif (c = "H") or (c = "X") then
+    Take(s, tooLong);
+    if c = "H" then s.kind := Int else s.kind := Char end;
+    if ~tooLong then SetValue(s, d, 16, s.lexLen - 1) end;
+    if (s.kind = Char) & (s.intVal > 255) then Fail(s, d, "character code too large") end
+  elsif hex then
     Fail(s, d, "H or X expected after hexadecimal digits")
-  ELSE
+  else
     s.kind := Int;
-    IF ~long THEN SetValue(s, d, 10, s.lexLen) END
-  END;
-  IF long THEN Fail(s, d, "number too long") END
-END ReadNumber;
+    if ~tooLong then SetValue(s, d, 10, s.lexLen) end
+  end;
+  if tooLong then Fail(s, d, "number too tooLong") end
+end ReadNumber;
 
 (*@ purpose: Прочитать строку в кавычках; текст лексемы -- без кавычек.
-    pre 20: (s.src[s.pos] = 22X) OR (s.src[s.pos] = "'")
+    pre 20: (s.src[s.pos] = 22X) or (s.src[s.pos] = "'")
     post -: строка с переводом строки читается до закрывающей кавычки и объявляется ошибочной
     modifies: s^, d^
 *)
-PROCEDURE ReadString(s: Scanner; d: Diag.List);
-  VAR q, c: CHAR; long, nl: BOOLEAN;
-BEGIN
-  ASSERT((s.src[s.pos] = 22X) OR (s.src[s.pos] = "'"), 20);
+procedure ReadString(s: Scanner; d: Diag.List);
+  var q, c: char; tooLong, nl: boolean;
+begin
+  assert((s.src[s.pos] = 22X) or (s.src[s.pos] = "'"), 20);
   q := s.src[s.pos]; Advance(s);
-  s.kind := String; long := FALSE; nl := FALSE; c := s.src[s.pos];
+  s.kind := String; tooLong := false; nl := false; c := s.src[s.pos];
   (*@ invariant -: лексема -- прочитанная часть строки
       variant: s.size - s.pos
   *)
-  WHILE (c # q) & (c # 0X) DO
-    nl := nl OR (c = 0AX); Take(s, long); c := s.src[s.pos]
-  END;
-  IF c = 0X THEN Fail(s, d, "string not terminated") ELSE Advance(s) END;
-  IF nl THEN Fail(s, d, "line break in string")
-  ELSIF long THEN Fail(s, d, "string too long")
-  END
-END ReadString;
+  while (c # q) & (c # 0X) do
+    nl := nl or (c = 0AX); Take(s, tooLong); c := s.src[s.pos]
+  end;
+  if c = 0X then Fail(s, d, "string not terminated") else Advance(s) end;
+  if nl then Fail(s, d, "line break in string")
+  elsif tooLong then Fail(s, d, "string too tooLong")
+  end
+end ReadString;
 
 (*@ purpose: Прочитать комментарий после открывающей скобки (у аннотации -- и после @),
       учитывая вложенность; при collect его текст собирается в лексему.
     post -: closed -- комментарий закрыт, pos -- за ним; иначе pos = size
-    modifies: s^, closed, long
+    modifies: s^, closed, tooLong
 *)
-PROCEDURE ReadComment(s: Scanner; collect: BOOLEAN; VAR closed, long: BOOLEAN);
-  VAR depth: INTEGER; c, n: CHAR;
-BEGIN
-  depth := 1; long := FALSE;
+procedure ReadComment(s: Scanner; collect: boolean; var closed, tooLong: boolean);
+  var depth: integer; c, n: char;
+begin
+  depth := 1; tooLong := false;
   (*@ invariant -: depth -- число незакрытых комментариев
       variant: s.size - s.pos
   *)
-  WHILE (depth > 0) & (s.pos < s.size) DO
+  while (depth > 0) & (s.pos < s.size) do
     c := s.src[s.pos]; n := Peek(s, 1);
-    IF (c = "(") & (n = "*") OR (c = "*") & (n = ")") THEN
-      IF c = "(" THEN INC(depth) ELSE DEC(depth) END;
-      IF collect & (depth > 0) THEN Append(s, c, long); Append(s, n, long) END;
+    if (c = "(") & (n = "*") or (c = "*") & (n = ")") then
+      if c = "(" then inc(depth) else dec(depth) end;
+      if collect & (depth > 0) then Append(s, c, tooLong); Append(s, n, tooLong) end;
       Advance(s); Advance(s)
-    ELSE
-      IF collect THEN Append(s, c, long) END;
+    else
+      if collect then Append(s, c, tooLong) end;
       Advance(s)
-    END
-  END;
+    end
+  end;
   closed := depth = 0
-END ReadComment;
+end ReadComment;
 
 (*@ purpose: Прочитать операцию или разделитель; иной знак -- ошибка.
     pre 20: s.pos < s.size
     modifies: s^, d^
 *)
-PROCEDURE ReadSymbol(s: Scanner; d: Diag.List);
-  VAR c, n: CHAR; long: BOOLEAN;
-BEGIN
-  ASSERT(s.pos < s.size, 20);
-  long := FALSE; c := s.src[s.pos]; n := Peek(s, 1);
-  Take(s, long);
-  CASE c OF
+procedure ReadSymbol(s: Scanner; d: Diag.List);
+  var c, n: char; tooLong: boolean;
+begin
+  assert(s.pos < s.size, 20);
+  tooLong := false; c := s.src[s.pos]; n := Peek(s, 1);
+  Take(s, tooLong);
+  case c of
     "+": s.kind := Plus
   | "-": s.kind := Minus
   | "*": s.kind := Times
@@ -358,269 +358,269 @@ BEGIN
   | "^": s.kind := Caret
   | "=": s.kind := Eql
   | "#": s.kind := Neq
-  | ".": IF n = "." THEN Take(s, long); s.kind := Upto ELSE s.kind := Dot END
-  | ":": IF n = "=" THEN Take(s, long); s.kind := Becomes ELSE s.kind := Colon END
-  | "<": IF n = "=" THEN Take(s, long); s.kind := Leq ELSE s.kind := Lss END
-  | ">": IF n = "=" THEN Take(s, long); s.kind := Geq ELSE s.kind := Gtr END
-  ELSE
+  | ".": if n = "." then Take(s, tooLong); s.kind := Upto else s.kind := Dot end
+  | ":": if n = "=" then Take(s, tooLong); s.kind := Becomes else s.kind := Colon end
+  | "<": if n = "=" then Take(s, tooLong); s.kind := Leq else s.kind := Lss end
+  | ">": if n = "=" then Take(s, tooLong); s.kind := Geq else s.kind := Gtr end
+  else
     Fail(s, d, "illegal character")
-  END
-END ReadSymbol;
+  end
+end ReadSymbol;
 
 (*@ purpose: Текущий знак начинает пробельный промежуток или комментарий (не аннотацию).
     modifies: -
 *)
-PROCEDURE AtBlank(s: Scanner): BOOLEAN;
-  VAR c: CHAR;
-BEGIN
+procedure AtBlank(s: Scanner): boolean;
+  var c: char;
+begin
   c := s.src[s.pos];
-  RETURN (c # 0X) & (c <= " ") OR (c = "(") & (Peek(s, 1) = "*") & (Peek(s, 2) # "@")
-END AtBlank;
+  return (c # 0X) & (c <= " ") or (c = "(") & (Peek(s, 1) = "*") & (Peek(s, 2) # "@")
+end AtBlank;
 
 (*@ purpose: Пропустить пробельные знаки и комментарии; о незакрытом комментарии
       сообщить в d.
     modifies: s^, d^
 *)
-PROCEDURE SkipBlanks(s: Scanner; d: Diag.List);
-  VAR closed, long: BOOLEAN; line, col: INTEGER;
-BEGIN
+procedure SkipBlanks(s: Scanner; d: Diag.List);
+  var closed, tooLong: boolean; line, col: integer;
+begin
   (*@ invariant -: пропущенные знаки -- пробельные или комментарии
       variant: s.size - s.pos
   *)
-  WHILE AtBlank(s) DO
-    IF s.src[s.pos] <= " " THEN
+  while AtBlank(s) do
+    if s.src[s.pos] <= " " then
       Advance(s)
-    ELSE
+    else
       line := s.line; col := s.col;
       Advance(s); Advance(s);
-      ReadComment(s, FALSE, closed, long);
-      IF ~closed THEN Diag.Add(d, Diag.Error, line, col, "comment not terminated") END
-    END
-  END
-END SkipBlanks;
+      ReadComment(s, false, closed, tooLong);
+      if ~closed then Diag.Add(d, Diag.Error, line, col, "comment not terminated") end
+    end
+  end
+end SkipBlanks;
 
 (*@ purpose: Прочитать очередную лексему, начиная с pos.
     modifies: s^, d^
 *)
-PROCEDURE Read(s: Scanner; d: Diag.List);
-  VAR c: CHAR; closed, long: BOOLEAN;
-BEGIN
+procedure Read(s: Scanner; d: Diag.List);
+  var c: char; closed, tooLong: boolean;
+begin
   SkipBlanks(s, d);
   s.offset := s.pos; s.tokLine := s.line; s.tokCol := s.col;
   s.kind := Eof; s.lexLen := 0; s.lex[0] := 0X; s.intVal := 0;
   c := s.src[s.pos];
-  IF c = 0X THEN
+  if c = 0X then
     s.kind := Eof
-  ELSIF IsLetter(c) THEN
+  elsif IsLetter(c) then
     ReadIdent(s, d)
-  ELSIF IsDigit(c) THEN
+  elsif IsDigit(c) then
     ReadNumber(s, d)
-  ELSIF (c = 22X) OR (c = "'") THEN
+  elsif (c = 22X) or (c = "'") then
     ReadString(s, d)
-  ELSIF (c = "(") & (Peek(s, 1) = "*") THEN
+  elsif (c = "(") & (Peek(s, 1) = "*") then
     Advance(s); Advance(s); Advance(s);
     s.kind := Annotation;
-    ReadComment(s, TRUE, closed, long);
-    IF ~closed THEN Fail(s, d, "annotation not terminated")
-    ELSIF long THEN Fail(s, d, "annotation too long")
-    END
-  ELSE
+    ReadComment(s, true, closed, tooLong);
+    if ~closed then Fail(s, d, "annotation not terminated")
+    elsif tooLong then Fail(s, d, "annotation too tooLong")
+    end
+  else
     ReadSymbol(s, d)
-  END
-END Read;
+  end
+end Read;
 
 (*@ purpose: Вид текущей лексемы.
-    pre 20: s # NIL
+    pre 20: s # nil
     post 60: (result >= Eof) & (result <= MaxKind)
     modifies: -
     example: для текста "x" сразу после New: Kind(s) = Ident
 *)
-PROCEDURE Kind*(s: Scanner): INTEGER;
-  VAR result: INTEGER;
-BEGIN
-  ASSERT(s # NIL, 20);
+procedure Kind*(s: Scanner): integer;
+  var result: integer;
+begin
+  assert(s # nil, 20);
   result := s.kind;
-  ASSERT((result >= Eof) & (result <= MaxKind), 60);
-  RETURN result
-END Kind;
+  assert((result >= Eof) & (result <= MaxKind), 60);
+  return result
+end Kind;
 
 (*@ purpose: Строка начала текущей лексемы (с 1).
-    pre 20: s # NIL
+    pre 20: s # nil
     post 60: result >= 1
     modifies: -
     example: для текста "a" 0AX "  b" после одного Next: Line(s) = 2
 *)
-PROCEDURE Line*(s: Scanner): INTEGER;
-  VAR result: INTEGER;
-BEGIN
-  ASSERT(s # NIL, 20);
+procedure Line*(s: Scanner): integer;
+  var result: integer;
+begin
+  assert(s # nil, 20);
   result := s.tokLine;
-  ASSERT(result >= 1, 60);
-  RETURN result
-END Line;
+  assert(result >= 1, 60);
+  return result
+end Line;
 
 (*@ purpose: Столбец начала текущей лексемы (с 1, в байтах).
-    pre 20: s # NIL
+    pre 20: s # nil
     post 60: result >= 1
     modifies: -
     example: для текста "a" 0AX "  b" после одного Next: Col(s) = 3
 *)
-PROCEDURE Col*(s: Scanner): INTEGER;
-  VAR result: INTEGER;
-BEGIN
-  ASSERT(s # NIL, 20);
+procedure Col*(s: Scanner): integer;
+  var result: integer;
+begin
+  assert(s # nil, 20);
   result := s.tokCol;
-  ASSERT(result >= 1, 60);
-  RETURN result
-END Col;
+  assert(result >= 1, 60);
+  return result
+end Col;
 
 (*@ purpose: Длина исходного текста в байтах.
-    pre 20: s # NIL
+    pre 20: s # nil
     post 60: result >= 0
     modifies: -
     example: Size(New("ab", d)) = 2
 *)
-PROCEDURE Size*(s: Scanner): INTEGER;
-  VAR result: INTEGER;
-BEGIN
-  ASSERT(s # NIL, 20);
+procedure Size*(s: Scanner): integer;
+  var result: integer;
+begin
+  assert(s # nil, 20);
   result := s.size;
-  ASSERT(result >= 0, 60);
-  RETURN result
-END Size;
+  assert(result >= 0, 60);
+  return result
+end Size;
 
 (*@ purpose: Индекс начала текущей лексемы в тексте; у Eof он равен Size(s).
-    pre 20: s # NIL
+    pre 20: s # nil
     post 60: (result >= 0) & (result <= Size(s))
-    post 61: (Kind(s) # Eof) OR (result = Size(s))
+    post 61: (Kind(s) # Eof) or (result = Size(s))
     modifies: -
     example: для текста "  x" сразу после New: Offset(s) = 2
 *)
-PROCEDURE Offset*(s: Scanner): INTEGER;
-  VAR result: INTEGER;
-BEGIN
-  ASSERT(s # NIL, 20);
+procedure Offset*(s: Scanner): integer;
+  var result: integer;
+begin
+  assert(s # nil, 20);
   result := s.offset;
-  ASSERT((result >= 0) & (result <= Size(s)), 60);
-  ASSERT((Kind(s) # Eof) OR (result = Size(s)), 61);
-  RETURN result
-END Offset;
+  assert((result >= 0) & (result <= Size(s)), 60);
+  assert((Kind(s) # Eof) or (result = Size(s)), 61);
+  return result
+end Offset;
 
 (*@ purpose: Длина текста текущей лексемы.
-    pre 20: s # NIL
+    pre 20: s # nil
     post 60: (result >= 0) & (result < MaxLexeme)
-    post 61: (Kind(s) # Eof) OR (result = 0)
+    post 61: (Kind(s) # Eof) or (result = 0)
     modifies: -
     example: для текста "'abc'" сразу после New: LexemeLength(s) = 3
 *)
-PROCEDURE LexemeLength*(s: Scanner): INTEGER;
-  VAR result: INTEGER;
-BEGIN
-  ASSERT(s # NIL, 20);
+procedure LexemeLength*(s: Scanner): integer;
+  var result: integer;
+begin
+  assert(s # nil, 20);
   result := s.lexLen;
-  ASSERT((result >= 0) & (result < MaxLexeme), 60);
-  ASSERT((Kind(s) # Eof) OR (result = 0), 61);
-  RETURN result
-END LexemeLength;
+  assert((result >= 0) & (result < MaxLexeme), 60);
+  assert((Kind(s) # Eof) or (result = 0), 61);
+  return result
+end LexemeLength;
 
 (*@ purpose: Скопировать текст текущей лексемы в t.
-    pre 20: s # NIL
-    pre 21: LEN(t) > LexemeLength(s)
+    pre 20: s # nil
+    pre 21: len(t) > LexemeLength(s)
     post 60: Strings.Length(t) = LexemeLength(s)
     post -: t -- лексема как в тексте; у String без кавычек, у Annotation без скобок
       комментария и знака @; у Illegal -- прочитанная часть, возможно усечённая
     modifies: t
-    example: для текста "MODULE" сразу после New: t = "MODULE"
+    example: для текста "module" сразу после New: t = "module"
 *)
-PROCEDURE GetLexeme*(s: Scanner; VAR t: ARRAY OF CHAR);
-BEGIN
-  ASSERT(s # NIL, 20);
-  ASSERT(LEN(t) > LexemeLength(s), 21);
-  COPY(s.lex, t);
-  ASSERT(Strings.Length(t) = LexemeLength(s), 60)
-END GetLexeme;
+procedure GetLexeme*(s: Scanner; var t: array of char);
+begin
+  assert(s # nil, 20);
+  assert(len(t) > LexemeLength(s), 21);
+  copy(s.lex, t);
+  assert(Strings.Length(t) = LexemeLength(s), 60)
+end GetLexeme;
 
 (*@ purpose: Значение текущей лексемы Int или Char.
-    pre 20: s # NIL
-    pre 21: (Kind(s) = Int) OR (Kind(s) = Char)
+    pre 20: s # nil
+    pre 21: (Kind(s) = Int) or (Kind(s) = Char)
     post 60: result >= 0
-    post 61: (Kind(s) # Char) OR (result <= 255)
+    post 61: (Kind(s) # Char) or (result <= 255)
     modifies: -
     example: для текста "0FFH": IntValue(s) = 255; для "41X": IntValue(s) = 65
 *)
-PROCEDURE IntValue*(s: Scanner): LONGINT;
-  VAR result: LONGINT;
-BEGIN
-  ASSERT(s # NIL, 20);
-  ASSERT((Kind(s) = Int) OR (Kind(s) = Char), 21);
+procedure IntValue*(s: Scanner): longint;
+  var result: longint;
+begin
+  assert(s # nil, 20);
+  assert((Kind(s) = Int) or (Kind(s) = Char), 21);
   result := s.intVal;
-  ASSERT(result >= 0, 60);
-  ASSERT((Kind(s) # Char) OR (result <= 255), 61);
-  RETURN result
-END IntValue;
+  assert(result >= 0, 60);
+  assert((Kind(s) # Char) or (result <= 255), 61);
+  return result
+end IntValue;
 
 (*@ purpose: Создать сканер текста src и прочитать первую лексему.
       Ошибки (недопустимый знак, незакрытая строка или комментарий, слишком большое число,
       слишком длинная лексема) добавляются в d как Diag.Error.
-    pre 20: d # NIL
-    pre 21: Strings.Length(src) < LEN(src)
-    pre 22: Diag.Total(d) < MAX(INTEGER) - Strings.Length(src)
+    pre 20: d # nil
+    pre 21: Strings.Length(src) < len(src)
+    pre 22: Diag.Total(d) < max(integer) - Strings.Length(src)
     old oldErrors: Diag.Errors(d)
-    post 60: result # NIL
+    post 60: result # nil
     post 61: Size(result) = Strings.Length(src)
-    post 62: (Kind(result) # Illegal) OR (Diag.Errors(d) > oldErrors)
+    post 62: (Kind(result) # Illegal) or (Diag.Errors(d) > oldErrors)
     post -: текущая лексема -- первая лексема src
     modifies: d^
     example: New("", d): Kind(s) = Eof, Diag.Errors(d) = 0
     example: New("$", d): Kind(s) = Illegal, Diag.Errors(d) = 1
 *)
-PROCEDURE New*(src: ARRAY OF CHAR; d: Diag.List): Scanner;
-  VAR result: Scanner; oldErrors: INTEGER;
-BEGIN
-  ASSERT(d # NIL, 20);
-  ASSERT(Strings.Length(src) < LEN(src), 21);
-  ASSERT(Diag.Total(d) < MAX(INTEGER) - Strings.Length(src), 22);
+procedure New*(src: array of char; d: Diag.List): Scanner;
+  var result: Scanner; oldErrors: integer;
+begin
+  assert(d # nil, 20);
+  assert(Strings.Length(src) < len(src), 21);
+  assert(Diag.Total(d) < max(integer) - Strings.Length(src), 22);
   oldErrors := Diag.Errors(d);
-  NEW(result);
+  new(result);
   result.size := Strings.Length(src);
-  NEW(result.src, result.size + 1);
-  COPY(src, result.src^);
+  new(result.src, result.size + 1);
+  copy(src, result.src^);
   result.pos := 0; result.line := 1; result.col := 1;
   Read(result, d);
-  ASSERT(result # NIL, 60);
-  ASSERT(Size(result) = Strings.Length(src), 61);
-  ASSERT((Kind(result) # Illegal) OR (Diag.Errors(d) > oldErrors), 62);
-  ASSERT(Valid(result), 100);
-  RETURN result
-END New;
+  assert(result # nil, 60);
+  assert(Size(result) = Strings.Length(src), 61);
+  assert((Kind(result) # Illegal) or (Diag.Errors(d) > oldErrors), 62);
+  assert(Valid(result), 100);
+  return result
+end New;
 
 (*@ purpose: Перейти к следующей лексеме.
-    pre 20: s # NIL
-    pre 21: d # NIL
+    pre 20: s # nil
+    pre 21: d # nil
     pre 22: Kind(s) # Eof
-    pre 23: Diag.Total(d) < MAX(INTEGER) - Size(s)
+    pre 23: Diag.Total(d) < max(integer) - Size(s)
     old oldOffset: Offset(s)
     old oldErrors: Diag.Errors(d)
     post 60: Offset(s) > oldOffset
-    post 61: (Kind(s) # Illegal) OR (Diag.Errors(d) > oldErrors)
+    post 61: (Kind(s) # Illegal) or (Diag.Errors(d) > oldErrors)
     post -: текущая лексема -- следующая за прежней; незакрытый комментарий даёт ошибку в d
       и лексему Eof
     modifies: s^, d^
     example: для текста "1..5": Int, Next, Upto, Next, Int, Next, Eof
 *)
-PROCEDURE Next*(s: Scanner; d: Diag.List);
-  VAR oldOffset, oldErrors: INTEGER;
-BEGIN
-  ASSERT(s # NIL, 20);
-  ASSERT(d # NIL, 21);
-  ASSERT(Kind(s) # Eof, 22);
-  ASSERT(Diag.Total(d) < MAX(INTEGER) - Size(s), 23);
+procedure Next*(s: Scanner; d: Diag.List);
+  var oldOffset, oldErrors: integer;
+begin
+  assert(s # nil, 20);
+  assert(d # nil, 21);
+  assert(Kind(s) # Eof, 22);
+  assert(Diag.Total(d) < max(integer) - Size(s), 23);
   oldOffset := Offset(s);
   oldErrors := Diag.Errors(d);
   Read(s, d);
-  ASSERT(Offset(s) > oldOffset, 60);
-  ASSERT((Kind(s) # Illegal) OR (Diag.Errors(d) > oldErrors), 61);
-  ASSERT(Valid(s), 100)
-END Next;
+  assert(Offset(s) > oldOffset, 60);
+  assert((Kind(s) # Illegal) or (Diag.Errors(d) > oldErrors), 61);
+  assert(Valid(s), 100)
+end Next;
 
-END Scan.
+end Scan.

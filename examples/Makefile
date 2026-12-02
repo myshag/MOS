@@ -1,5 +1,5 @@
 # Сборка и проверка эталонных модулей. Модули перечисляются в порядке зависимостей.
-OBC = obc
+OBC = obc -rsb
 BUILD = build
 
 .PHONY: all test clean

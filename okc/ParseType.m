@@ -8,268 +8,268 @@
       RecordType, PointerType и ProcType объединены вариантом PState.Remaining(p): перед
       каждым повторным входом в одну и ту же процедуру потребляется хотя бы одна лексема.
 *)
-MODULE ParseType;
+module ParseType;
 
-IMPORT Ast, ParseExpr, PState, Scan;
+import Ast, ParseExpr, PState, Scan;
 
-CONST
+const
   MaxNames* = 32;   (* наибольшее число имён в одной группе *)
 
 (*@ purpose: Разобрать тип: имя, массив, запись, указатель или процедурный тип.
-    pre 20: p # NIL
+    pre 20: p # nil
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
-    example: для текста "ARRAY 10 OF INTEGER": NArrayType с длиной 10 и элементом INTEGER
+    example: для текста "array 10 of integer": NArrayType с длиной 10 и элементом integer
 *)
-PROCEDURE ^ Type*(p: PState.Parser): INTEGER;
+procedure ^ Type*(p: PState.Parser): integer;
 
 (*@ purpose: Разобрать группу "имя {, имя}: тип" и дописать по узлу вида kind на имя в конец
       списка (first, last); у NParam val = varFlag, у остальных val = 1 для имени со знаком *.
-    pre 20: p # NIL
-    pre 21: (kind = Ast.NField) OR (kind = Ast.NVarDecl) OR (kind = Ast.NParam)
-    pre 22: (varFlag = 0) OR (varFlag = 1)
+    pre 20: p # nil
+    pre 21: (kind = Ast.NField) or (kind = Ast.NVarDecl) or (kind = Ast.NParam)
+    pre 22: (varFlag = 0) or (varFlag = 1)
     pre 23: (first = Ast.NoNode) = (last = Ast.NoNode)
-    pre 24: (last = Ast.NoNode) OR Ast.IsNode(PState.Tree(p), last)
+    pre 24: (last = Ast.NoNode) or Ast.IsNode(PState.Tree(p), last)
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), last)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), last)
     post 62: (first = Ast.NoNode) = (last = Ast.NoNode)
     variant: PState.Remaining(p)
     modifies: p^, first, last, PState.Tree(p)^
     example: для текста "a*, b: T" и NVarDecl: узлы a (экспорт) и b с общим типом T
 *)
-PROCEDURE Group*(p: PState.Parser; kind, varFlag: INTEGER; VAR first, last: INTEGER);
-  VAR oldPos, n, i, k, ty, node, val: INTEGER;
-    strs, lines, cols, exps: ARRAY MaxNames OF INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
-  ASSERT((kind = Ast.NField) OR (kind = Ast.NVarDecl) OR (kind = Ast.NParam), 21);
-  ASSERT((varFlag = 0) OR (varFlag = 1), 22);
-  ASSERT((first = Ast.NoNode) = (last = Ast.NoNode), 23);
-  ASSERT((last = Ast.NoNode) OR Ast.IsNode(PState.Tree(p), last), 24);
+procedure Group*(p: PState.Parser; kind, varFlag: integer; var first, last: integer);
+  var oldPos, n, i, k, ty, node, val: integer;
+    strs, lines, cols, exps: array MaxNames of integer;
+begin
+  assert(p # nil, 20);
+  assert((kind = Ast.NField) or (kind = Ast.NVarDecl) or (kind = Ast.NParam), 21);
+  assert((varFlag = 0) or (varFlag = 1), 22);
+  assert((first = Ast.NoNode) = (last = Ast.NoNode), 23);
+  assert((last = Ast.NoNode) or Ast.IsNode(PState.Tree(p), last), 24);
   oldPos := PState.Position(p);
   n := 0;
   (*@ invariant -: в массивах strs, lines, cols, exps разобраны n имён группы
       variant: PState.Remaining(p)
   *)
-  REPEAT
+  repeat
     k := PState.Kind(p);
-    IF k # Scan.Ident THEN PState.Fail(p, "identifier expected")
-    ELSIF n = MaxNames THEN PState.Fail(p, "too many names in one declaration")
-    ELSE
+    if k # Scan.Ident then PState.Fail(p, "identifier expected")
+    elsif n = MaxNames then PState.Fail(p, "too many names in one declaration")
+    else
       strs[n] := PState.LexemeStr(p); lines[n] := PState.Line(p); cols[n] := PState.Col(p);
       exps[n] := 0;
       PState.Next(p);
       k := PState.Kind(p);
-      IF (k = Scan.Times) & (kind = Ast.NParam) THEN
+      if (k = Scan.Times) & (kind = Ast.NParam) then
         PState.Fail(p, "parameters cannot be exported")
-      ELSIF k = Scan.Times THEN exps[n] := 1; PState.Next(p)
-      ELSIF k = Scan.Minus THEN PState.Fail(p, "read-only export mark is not supported")
-      END;
-      INC(n)
-    END
-  UNTIL ~PState.Accept(p, Scan.Comma);
+      elsif k = Scan.Times then exps[n] := 1; PState.Next(p)
+      elsif k = Scan.Minus then PState.Fail(p, "read-only export mark is not supported")
+      end;
+      inc(n)
+    end
+  until ~PState.Accept(p, Scan.Comma);
   PState.Expect(p, Scan.Colon, "colon expected");
   ty := Type(p);
   i := 0;
   (*@ invariant -: узлы для имён 0..i-1 дописаны в список
       variant: n - i
   *)
-  WHILE i < n DO
+  while i < n do
     node := PState.Mk(p, kind, lines[i], cols[i]);
-    IF node # Ast.NoNode THEN
-      IF kind = Ast.NParam THEN val := varFlag ELSE val := exps[i] END;
+    if node # Ast.NoNode then
+      if kind = Ast.NParam then val := varFlag else val := exps[i] end;
       Ast.SetStr(PState.Tree(p), node, strs[i]);
       Ast.SetVal(PState.Tree(p), node, val);
       Ast.SetChild(PState.Tree(p), node, 0, ty)
-    END;
+    end;
     PState.Link(p, first, last, node);
-    INC(i)
-  END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), last), 61);
-  ASSERT((first = Ast.NoNode) = (last = Ast.NoNode), 62)
-END Group;
+    inc(i)
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), last), 61);
+  assert((first = Ast.NoNode) = (last = Ast.NoNode), 62)
+end Group;
 
 (*@ purpose: Разобрать необязательные формальные параметры со скобками и тип результата;
       params -- список NParam, result -- имя типа результата; без скобок оба пусты.
-    pre 20: p # NIL
-    post 60: (params = Ast.NoNode) OR Ast.IsNode(PState.Tree(p), params)
-    post 61: (result = Ast.NoNode) OR Ast.IsNode(PState.Tree(p), result)
-    post 62: (result = Ast.NoNode) OR (params # Ast.NoNode) OR PState.Failed(p)
-      OR (Ast.Kind(PState.Tree(p), result) = Ast.NIdent)
+    pre 20: p # nil
+    post 60: (params = Ast.NoNode) or Ast.IsNode(PState.Tree(p), params)
+    post 61: (result = Ast.NoNode) or Ast.IsNode(PState.Tree(p), result)
+    post 62: (result = Ast.NoNode) or (params # Ast.NoNode) or PState.Failed(p)
+      or (Ast.Kind(PState.Tree(p), result) = Ast.NIdent)
     variant: PState.Remaining(p)
     modifies: p^, params, result, PState.Tree(p)^
     example: для текста "(x: T): R": один NParam и результат R
 *)
-PROCEDURE FormalPars*(p: PState.Parser; VAR params, result: INTEGER);
-  VAR v: INTEGER; tail: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
+procedure FormalPars*(p: PState.Parser; var params, result: integer);
+  var v: integer; tail: integer;
+begin
+  assert(p # nil, 20);
   params := Ast.NoNode; result := Ast.NoNode; tail := Ast.NoNode;
-  IF PState.Accept(p, Scan.LParen) THEN
-    IF PState.Kind(p) # Scan.RParen THEN
+  if PState.Accept(p, Scan.LParen) then
+    if PState.Kind(p) # Scan.RParen then
       (*@ invariant -: params -- список уже разобранных параметров, tail -- его конец
           variant: PState.Remaining(p)
       *)
-      REPEAT
+      repeat
         v := 0;
-        IF PState.Accept(p, Scan.KwVar) THEN v := 1 END;
+        if PState.Accept(p, Scan.KwVar) then v := 1 end;
         Group(p, Ast.NParam, v, params, tail)
-      UNTIL ~PState.Accept(p, Scan.Semicolon)
-    END;
+      until ~PState.Accept(p, Scan.Semicolon)
+    end;
     PState.Expect(p, Scan.RParen, "right parenthesis expected");
-    IF PState.Accept(p, Scan.Colon) THEN result := ParseExpr.Qualident(p) END
-  END;
-  ASSERT((params = Ast.NoNode) OR Ast.IsNode(PState.Tree(p), params), 60);
-  ASSERT((result = Ast.NoNode) OR Ast.IsNode(PState.Tree(p), result), 61);
-  ASSERT((result = Ast.NoNode) OR (params # Ast.NoNode) OR PState.Failed(p)
-    OR (Ast.Kind(PState.Tree(p), result) = Ast.NIdent), 62)
-END FormalPars;
+    if PState.Accept(p, Scan.Colon) then result := ParseExpr.Qualident(p) end
+  end;
+  assert((params = Ast.NoNode) or Ast.IsNode(PState.Tree(p), params), 60);
+  assert((result = Ast.NoNode) or Ast.IsNode(PState.Tree(p), result), 61);
+  assert((result = Ast.NoNode) or (params # Ast.NoNode) or PState.Failed(p)
+    or (Ast.Kind(PState.Tree(p), result) = Ast.NIdent), 62)
+end FormalPars;
 
-(*@ purpose: Разобрать тип массива: ARRAY [длины] OF тип.
-    pre 20: p # NIL
-    pre 21: PState.Failed(p) OR (PState.Kind(p) = Scan.KwArray)
+(*@ purpose: Разобрать тип массива: array [длины] of тип.
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.KwArray)
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NArrayType)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NArrayType)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
-    example: для текста "ARRAY OF CHAR": открытый массив без длин
+    example: для текста "array of char": открытый массив без длин
 *)
-PROCEDURE ArrayType(p: PState.Parser): INTEGER;
-  VAR result, oldPos, line, col, lens, elem: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
-  ASSERT(PState.Failed(p) OR (PState.Kind(p) = Scan.KwArray), 21);
+procedure ArrayType(p: PState.Parser): integer;
+  var result, oldPos, line, col, lens, elem: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwArray), 21);
   oldPos := PState.Position(p);
   line := PState.Line(p); col := PState.Col(p);
   PState.Next(p);
   lens := Ast.NoNode;
-  IF PState.Kind(p) # Scan.KwOf THEN lens := ParseExpr.ExprList(p) END;
-  PState.Expect(p, Scan.KwOf, "OF expected");
+  if PState.Kind(p) # Scan.KwOf then lens := ParseExpr.ExprList(p) end;
+  PState.Expect(p, Scan.KwOf, "of expected");
   elem := Type(p);
   result := PState.Mk(p, Ast.NArrayType, line, col);
-  IF result # Ast.NoNode THEN
+  if result # Ast.NoNode then
     Ast.SetChild(PState.Tree(p), result, 0, lens);
     Ast.SetChild(PState.Tree(p), result, 1, elem)
-  END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NArrayType), 61);
-  RETURN result
-END ArrayType;
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NArrayType), 61);
+  return result
+end ArrayType;
 
-(*@ purpose: Разобрать тип записи: RECORD [поля] END; расширение записи отвергается.
-    pre 20: p # NIL
-    pre 21: PState.Failed(p) OR (PState.Kind(p) = Scan.KwRecord)
+(*@ purpose: Разобрать тип записи: record [поля] end; расширение записи отвергается.
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.KwRecord)
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NRecordType)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NRecordType)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
-    example: для текста "RECORD x, y: INTEGER END": два NField с общим типом
+    example: для текста "record x, y: integer end": два NField с общим типом
 *)
-PROCEDURE RecordType(p: PState.Parser): INTEGER;
-  VAR result, oldPos, line, col, first, last: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
-  ASSERT(PState.Failed(p) OR (PState.Kind(p) = Scan.KwRecord), 21);
+procedure RecordType(p: PState.Parser): integer;
+  var result, oldPos, line, col, first, last: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwRecord), 21);
   oldPos := PState.Position(p);
   line := PState.Line(p); col := PState.Col(p);
   PState.Next(p);
   first := Ast.NoNode; last := Ast.NoNode;
-  IF PState.Kind(p) = Scan.LParen THEN
+  if PState.Kind(p) = Scan.LParen then
     PState.Fail(p, "record extension is not supported")
-  END;
+  end;
   (*@ invariant -: first и last -- начало и конец списка уже разобранных полей
       variant: PState.Remaining(p)
   *)
-  REPEAT
-    IF PState.Kind(p) = Scan.Ident THEN Group(p, Ast.NField, 0, first, last) END
-  UNTIL ~PState.Accept(p, Scan.Semicolon);
-  PState.Expect(p, Scan.KwEnd, "END expected");
+  repeat
+    if PState.Kind(p) = Scan.Ident then Group(p, Ast.NField, 0, first, last) end
+  until ~PState.Accept(p, Scan.Semicolon);
+  PState.Expect(p, Scan.KwEnd, "end expected");
   result := PState.Mk(p, Ast.NRecordType, line, col);
-  IF result # Ast.NoNode THEN Ast.SetChild(PState.Tree(p), result, 0, first) END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NRecordType), 61);
-  RETURN result
-END RecordType;
+  if result # Ast.NoNode then Ast.SetChild(PState.Tree(p), result, 0, first) end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NRecordType), 61);
+  return result
+end RecordType;
 
-(*@ purpose: Разобрать тип указателя: POINTER TO тип.
-    pre 20: p # NIL
-    pre 21: PState.Failed(p) OR (PState.Kind(p) = Scan.KwPointer)
+(*@ purpose: Разобрать тип указателя: pointer to тип.
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.KwPointer)
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NPointerType)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NPointerType)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
-    example: для текста "POINTER TO T": NPointerType с базой T
+    example: для текста "pointer to T": NPointerType с базой T
 *)
-PROCEDURE PointerType(p: PState.Parser): INTEGER;
-  VAR result, oldPos, line, col, base: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
-  ASSERT(PState.Failed(p) OR (PState.Kind(p) = Scan.KwPointer), 21);
+procedure PointerType(p: PState.Parser): integer;
+  var result, oldPos, line, col, base: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwPointer), 21);
   oldPos := PState.Position(p);
   line := PState.Line(p); col := PState.Col(p);
   PState.Next(p);
-  PState.Expect(p, Scan.KwTo, "TO expected");
+  PState.Expect(p, Scan.KwTo, "to expected");
   base := Type(p);
   result := PState.Mk(p, Ast.NPointerType, line, col);
-  IF result # Ast.NoNode THEN Ast.SetChild(PState.Tree(p), result, 0, base) END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NPointerType), 61);
-  RETURN result
-END PointerType;
+  if result # Ast.NoNode then Ast.SetChild(PState.Tree(p), result, 0, base) end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NPointerType), 61);
+  return result
+end PointerType;
 
-(*@ purpose: Разобрать процедурный тип: PROCEDURE [формальные параметры].
-    pre 20: p # NIL
-    pre 21: PState.Failed(p) OR (PState.Kind(p) = Scan.KwProcedure)
+(*@ purpose: Разобрать процедурный тип: procedure [формальные параметры].
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.KwProcedure)
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NProcType)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NProcType)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
-    example: для текста "PROCEDURE (x: T): R": NProcType с параметром и результатом
+    example: для текста "procedure (x: T): R": NProcType с параметром и результатом
 *)
-PROCEDURE ProcType(p: PState.Parser): INTEGER;
-  VAR result, oldPos, line, col, params, res: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
-  ASSERT(PState.Failed(p) OR (PState.Kind(p) = Scan.KwProcedure), 21);
+procedure ProcType(p: PState.Parser): integer;
+  var result, oldPos, line, col, params, res: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwProcedure), 21);
   oldPos := PState.Position(p);
   line := PState.Line(p); col := PState.Col(p);
   PState.Next(p);
   FormalPars(p, params, res);
   result := PState.Mk(p, Ast.NProcType, line, col);
-  IF result # Ast.NoNode THEN
+  if result # Ast.NoNode then
     Ast.SetChild(PState.Tree(p), result, 0, params);
     Ast.SetChild(PState.Tree(p), result, 1, res)
-  END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NProcType), 61);
-  RETURN result
-END ProcType;
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NProcType), 61);
+  return result
+end ProcType;
 
-PROCEDURE Type*(p: PState.Parser): INTEGER;
-  VAR result, oldPos, k: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
+procedure Type*(p: PState.Parser): integer;
+  var result, oldPos, k: integer;
+begin
+  assert(p # nil, 20);
   oldPos := PState.Position(p);
   k := PState.Kind(p); result := Ast.NoNode;
-  IF k = Scan.Ident THEN result := ParseExpr.Qualident(p)
-  ELSIF k = Scan.KwArray THEN result := ArrayType(p)
-  ELSIF k = Scan.KwRecord THEN result := RecordType(p)
-  ELSIF k = Scan.KwPointer THEN result := PointerType(p)
-  ELSIF k = Scan.KwProcedure THEN result := ProcType(p)
-  ELSE PState.Fail(p, "type expected")
-  END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result), 61);
-  RETURN result
-END Type;
+  if k = Scan.Ident then result := ParseExpr.Qualident(p)
+  elsif k = Scan.KwArray then result := ArrayType(p)
+  elsif k = Scan.KwRecord then result := RecordType(p)
+  elsif k = Scan.KwPointer then result := PointerType(p)
+  elsif k = Scan.KwProcedure then result := ProcType(p)
+  else PState.Fail(p, "type expected")
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
+  return result
+end Type;
 
-END ParseType.
+end ParseType.

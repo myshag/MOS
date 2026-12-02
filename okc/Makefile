@@ -1,7 +1,7 @@
 # Компилятор okc. Модули перечисляются в порядке зависимостей.
 # -j0: без JIT. С JIT тест ParseExprTest падает с segfault (ошибка JIT в obc, зависит от
 # размера кода); интерпретатор работает.
-OBC = obc -j0
+OBC = obc -rsb -j0
 BUILD = build
 
 TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest

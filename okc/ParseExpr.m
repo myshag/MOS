@@ -10,444 +10,444 @@
       PState.Remaining(p): перед каждым повторным входом в одну и ту же процедуру
       потребляется хотя бы одна лексема.
 *)
-MODULE ParseExpr;
+module ParseExpr;
 
-IMPORT Ast, PState, Scan;
+import Ast, PState, Scan;
 
 (*@ purpose: Создать узел NIdent из текущей лексемы-идентификатора и принять её.
-    pre 20: p # NIL
-    pre 21: PState.Failed(p) OR (PState.Kind(p) = Scan.Ident)
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.Ident)
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
     modifies: p^, PState.Tree(p)^
     example: для текста " x": результат -- NIdent со строкой x
 *)
-PROCEDURE Ident1(p: PState.Parser): INTEGER;
-  VAR result, oldPos, line, col, str: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
-  ASSERT(PState.Failed(p) OR (PState.Kind(p) = Scan.Ident), 21);
+procedure Ident1(p: PState.Parser): integer;
+  var result, oldPos, line, col, str: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.Ident), 21);
   oldPos := PState.Position(p);
   line := PState.Line(p); col := PState.Col(p);
   str := PState.LexemeStr(p);
   result := PState.Mk(p, Ast.NIdent, line, col);
-  IF result # Ast.NoNode THEN Ast.SetStr(PState.Tree(p), result, str) END;
+  if result # Ast.NoNode then Ast.SetStr(PState.Tree(p), result, str) end;
   PState.Next(p);
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result), 61);
-  RETURN result
-END Ident1;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
+  return result
+end Ident1;
 
 (*@ purpose: Разобрать имя, возможно с квалификатором M.name; результат -- NIdent (у
       квалифицированного c0 -- NIdent модуля).
-    pre 20: p # NIL
+    pre 20: p # nil
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
     modifies: p^, PState.Tree(p)^
     example: для текста "M.T": результат -- NIdent T с c0 = NIdent M
 *)
-PROCEDURE Qualident*(p: PState.Parser): INTEGER;
-  VAR result, oldPos, second: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
+procedure Qualident*(p: PState.Parser): integer;
+  var result, oldPos, second: integer;
+begin
+  assert(p # nil, 20);
   oldPos := PState.Position(p);
   result := Ast.NoNode;
-  IF PState.Kind(p) # Scan.Ident THEN PState.Fail(p, "identifier expected")
-  ELSE
+  if PState.Kind(p) # Scan.Ident then PState.Fail(p, "identifier expected")
+  else
     result := Ident1(p);
-    IF ~PState.Failed(p) & (PState.Kind(p) = Scan.Dot) THEN
+    if ~PState.Failed(p) & (PState.Kind(p) = Scan.Dot) then
       PState.Next(p);
-      IF PState.Kind(p) # Scan.Ident THEN PState.Fail(p, "identifier expected")
-      ELSE
+      if PState.Kind(p) # Scan.Ident then PState.Fail(p, "identifier expected")
+      else
         second := Ident1(p);
-        IF second # Ast.NoNode THEN
+        if second # Ast.NoNode then
           Ast.SetChild(PState.Tree(p), second, 0, result);
           result := second
-        END
-      END
-    END
-  END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result), 61);
-  RETURN result
-END Qualident;
+        end
+      end
+    end
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
+  return result
+end Qualident;
 
 (*@ purpose: Создать узел NBinary с операцией op и операндами left и right.
-    pre 20: p # NIL
+    pre 20: p # nil
     pre 21: (line >= 1) & (col >= 1)
-    pre 22: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), left)
+    pre 22: PState.Failed(p) or Ast.IsNode(PState.Tree(p), left)
       & Ast.IsNode(PState.Tree(p), right)
     post 60: (result = Ast.NoNode) = PState.Failed(p)
-    post 61: PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NBinary)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NBinary)
       & (Ast.Val(PState.Tree(p), result) = op)
       & (Ast.Child(PState.Tree(p), result, 0) = left)
       & (Ast.Child(PState.Tree(p), result, 1) = right)
     modifies: p^, PState.Tree(p)^
 *)
-PROCEDURE Bin(p: PState.Parser; op, line, col, left, right: INTEGER): INTEGER;
-  VAR result: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
-  ASSERT((line >= 1) & (col >= 1), 21);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), left)
+procedure Bin(p: PState.Parser; op, line, col, left, right: integer): integer;
+  var result: integer;
+begin
+  assert(p # nil, 20);
+  assert((line >= 1) & (col >= 1), 21);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), left)
     & Ast.IsNode(PState.Tree(p), right), 22);
   result := PState.Mk(p, Ast.NBinary, line, col);
-  IF result # Ast.NoNode THEN
+  if result # Ast.NoNode then
     Ast.SetVal(PState.Tree(p), result, op);
     Ast.SetChild(PState.Tree(p), result, 0, left);
     Ast.SetChild(PState.Tree(p), result, 1, right)
-  END;
-  ASSERT((result = Ast.NoNode) = PState.Failed(p), 60);
-  ASSERT(PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NBinary)
+  end;
+  assert((result = Ast.NoNode) = PState.Failed(p), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NBinary)
     & (Ast.Val(PState.Tree(p), result) = op)
     & (Ast.Child(PState.Tree(p), result, 0) = left)
     & (Ast.Child(PState.Tree(p), result, 1) = right), 61);
-  RETURN result
-END Bin;
+  return result
+end Bin;
 
 (*@ purpose: Создать узел NUnary с операцией op и операндом operand.
-    pre 20: p # NIL
+    pre 20: p # nil
     pre 21: (line >= 1) & (col >= 1)
-    pre 22: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), operand)
+    pre 22: PState.Failed(p) or Ast.IsNode(PState.Tree(p), operand)
     post 60: (result = Ast.NoNode) = PState.Failed(p)
-    post 61: PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NUnary)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NUnary)
       & (Ast.Val(PState.Tree(p), result) = op)
       & (Ast.Child(PState.Tree(p), result, 0) = operand)
     modifies: p^, PState.Tree(p)^
 *)
-PROCEDURE Un(p: PState.Parser; op, line, col, operand: INTEGER): INTEGER;
-  VAR result: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
-  ASSERT((line >= 1) & (col >= 1), 21);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), operand), 22);
+procedure Un(p: PState.Parser; op, line, col, operand: integer): integer;
+  var result: integer;
+begin
+  assert(p # nil, 20);
+  assert((line >= 1) & (col >= 1), 21);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), operand), 22);
   result := PState.Mk(p, Ast.NUnary, line, col);
-  IF result # Ast.NoNode THEN
+  if result # Ast.NoNode then
     Ast.SetVal(PState.Tree(p), result, op);
     Ast.SetChild(PState.Tree(p), result, 0, operand)
-  END;
-  ASSERT((result = Ast.NoNode) = PState.Failed(p), 60);
-  ASSERT(PState.Failed(p) OR (Ast.Kind(PState.Tree(p), result) = Ast.NUnary)
+  end;
+  assert((result = Ast.NoNode) = PState.Failed(p), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NUnary)
     & (Ast.Val(PState.Tree(p), result) = op)
     & (Ast.Child(PState.Tree(p), result, 0) = operand), 61);
-  RETURN result
-END Un;
+  return result
+end Un;
 
-(*@ purpose: Разобрать литерал: число, знак, строку или NIL.
-    pre 20: p # NIL
-    pre 21: (PState.Kind(p) = Scan.Int) OR (PState.Kind(p) = Scan.Char) OR (PState.Kind(p) =
+(*@ purpose: Разобрать литерал: число, знак, строку или nil.
+    pre 20: p # nil
+    pre 21: (PState.Kind(p) = Scan.Int) or (PState.Kind(p) = Scan.Char) or (PState.Kind(p) =
       Scan.Real)
-    OR (PState.Kind(p) = Scan.String) OR (PState.Kind(p) = Scan.KwNil)
+    or (PState.Kind(p) = Scan.String) or (PState.Kind(p) = Scan.KwNil)
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
     modifies: p^, PState.Tree(p)^
     example: для текста " 42": результат -- NIntLit со значением 42
 *)
-PROCEDURE Literal(p: PState.Parser): INTEGER;
-  VAR result, oldPos, k, nk, line, col, str: INTEGER; val: LONGINT;
-BEGIN
-  ASSERT(p # NIL, 20);
-  ASSERT((PState.Kind(p) = Scan.Int) OR (PState.Kind(p) = Scan.Char) OR (PState.Kind(p) = Scan.Real)
-    OR (PState.Kind(p) = Scan.String) OR (PState.Kind(p) = Scan.KwNil), 21);
+procedure Literal(p: PState.Parser): integer;
+  var result, oldPos, k, nk, line, col, str: integer; val: longint;
+begin
+  assert(p # nil, 20);
+  assert((PState.Kind(p) = Scan.Int) or (PState.Kind(p) = Scan.Char) or (PState.Kind(p) = Scan.Real)
+    or (PState.Kind(p) = Scan.String) or (PState.Kind(p) = Scan.KwNil), 21);
   oldPos := PState.Position(p);
   k := PState.Kind(p); line := PState.Line(p); col := PState.Col(p);
   val := 0; str := Ast.NoStr; nk := Ast.NNil;
-  IF k = Scan.Int THEN nk := Ast.NIntLit; val := PState.IntValue(p)
-  ELSIF k = Scan.Char THEN nk := Ast.NCharLit; val := PState.IntValue(p)
-  ELSIF k = Scan.Real THEN nk := Ast.NRealLit; str := PState.LexemeStr(p)
-  ELSIF k = Scan.String THEN nk := Ast.NStringLit; str := PState.LexemeStr(p)
-  END;
+  if k = Scan.Int then nk := Ast.NIntLit; val := PState.IntValue(p)
+  elsif k = Scan.Char then nk := Ast.NCharLit; val := PState.IntValue(p)
+  elsif k = Scan.Real then nk := Ast.NRealLit; str := PState.LexemeStr(p)
+  elsif k = Scan.String then nk := Ast.NStringLit; str := PState.LexemeStr(p)
+  end;
   result := PState.Mk(p, nk, line, col);
-  IF result # Ast.NoNode THEN
+  if result # Ast.NoNode then
     Ast.SetVal(PState.Tree(p), result, val);
     Ast.SetStr(PState.Tree(p), result, str)
-  END;
+  end;
   PState.Next(p);
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result), 61);
-  RETURN result
-END Literal;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
+  return result
+end Literal;
 
 (*@ purpose: Разобрать выражение: простое выражение с необязательным отношением.
-    pre 20: p # NIL
+    pre 20: p # nil
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
     example: для текста "a + b * c" умножение вложено в сложение
 *)
-PROCEDURE ^ Expr*(p: PState.Parser): INTEGER;
+procedure ^ Expr*(p: PState.Parser): integer;
 
 (*@ purpose: Разобрать список выражений через запятую; результат -- первый узел списка (связаны
       через next).
-    pre 20: p # NIL
+    pre 20: p # nil
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
     example: для текста "a, b": два узла, связанные через next
 *)
-PROCEDURE ExprList*(p: PState.Parser): INTEGER;
-  VAR result, oldPos, first, last: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
+procedure ExprList*(p: PState.Parser): integer;
+  var result, oldPos, first, last: integer;
+begin
+  assert(p # nil, 20);
   oldPos := PState.Position(p);
   first := Ast.NoNode; last := Ast.NoNode;
   (*@ invariant -: first и last -- начало и конец списка уже разобранных выражений
       variant: PState.Remaining(p)
   *)
-  REPEAT
+  repeat
     PState.Link(p, first, last, Expr(p))
-  UNTIL ~PState.Accept(p, Scan.Comma);
+  until ~PState.Accept(p, Scan.Comma);
   result := first;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result), 61);
-  RETURN result
-END ExprList;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
+  return result
+end ExprList;
 
 (*@ purpose: Разобрать обозначение: имя с выбором поля, индексами и разыменованием; скобка вызова не
       принимается.
-    pre 20: p # NIL
+    pre 20: p # nil
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
     example: для текста "a.b[i]^": результат -- разыменование индекса выбора
 *)
-PROCEDURE Designator*(p: PState.Parser): INTEGER;
-  VAR result, oldPos, k, line, col, n, list, str: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
+procedure Designator*(p: PState.Parser): integer;
+  var result, oldPos, k, line, col, n, list, str: integer;
+begin
+  assert(p # nil, 20);
   oldPos := PState.Position(p);
   result := Ast.NoNode;
-  IF PState.Kind(p) # Scan.Ident THEN PState.Fail(p, "identifier expected")
-  ELSE result := Ident1(p)
-  END;
+  if PState.Kind(p) # Scan.Ident then PState.Fail(p, "identifier expected")
+  else result := Ident1(p)
+  end;
   k := PState.Kind(p);
   (*@ invariant -: result -- обозначение, разобранное к этому моменту
       variant: PState.Remaining(p)
   *)
-  WHILE (k = Scan.Dot) OR (k = Scan.LBrack) OR (k = Scan.Caret) DO
+  while (k = Scan.Dot) or (k = Scan.LBrack) or (k = Scan.Caret) do
     line := PState.Line(p); col := PState.Col(p);
     PState.Next(p);
     n := Ast.NoNode;
-    IF k = Scan.Dot THEN
-      IF PState.Kind(p) # Scan.Ident THEN PState.Fail(p, "field name expected")
-      ELSE
+    if k = Scan.Dot then
+      if PState.Kind(p) # Scan.Ident then PState.Fail(p, "field name expected")
+      else
         str := PState.LexemeStr(p);
         n := PState.Mk(p, Ast.NSelect, line, col);
-        IF n # Ast.NoNode THEN Ast.SetStr(PState.Tree(p), n, str) END;
+        if n # Ast.NoNode then Ast.SetStr(PState.Tree(p), n, str) end;
         PState.Next(p)
-      END
-    ELSIF k = Scan.LBrack THEN
+      end
+    elsif k = Scan.LBrack then
       list := ExprList(p);
       PState.Expect(p, Scan.RBrack, "] expected");
       n := PState.Mk(p, Ast.NIndex, line, col);
-      IF n # Ast.NoNode THEN Ast.SetChild(PState.Tree(p), n, 1, list) END
-    ELSE
+      if n # Ast.NoNode then Ast.SetChild(PState.Tree(p), n, 1, list) end
+    else
       n := PState.Mk(p, Ast.NDeref, line, col)
-    END;
-    IF n # Ast.NoNode THEN Ast.SetChild(PState.Tree(p), n, 0, result) END;
+    end;
+    if n # Ast.NoNode then Ast.SetChild(PState.Tree(p), n, 0, result) end;
     result := n;
     k := PState.Kind(p)
-  END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result), 61);
-  RETURN result
-END Designator;
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
+  return result
+end Designator;
 
 (*@ purpose: Разобрать множество в фигурных скобках с элементами и диапазонами.
-    pre 20: p # NIL
-    pre 21: PState.Failed(p) OR (PState.Kind(p) = Scan.LBrace)
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.LBrace)
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
     example: для текста "{1, 3..5}": NSet из двух NElement
 *)
-PROCEDURE SetExpr(p: PState.Parser): INTEGER;
-  VAR result, oldPos, line, col, eline, ecol, lo, hi, el, first, last: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
-  ASSERT(PState.Failed(p) OR (PState.Kind(p) = Scan.LBrace), 21);
+procedure SetExpr(p: PState.Parser): integer;
+  var result, oldPos, line, col, eline, ecol, lo, hi, el, first, last: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.LBrace), 21);
   oldPos := PState.Position(p);
   line := PState.Line(p); col := PState.Col(p);
   PState.Next(p);
   first := Ast.NoNode; last := Ast.NoNode;
-  IF PState.Kind(p) # Scan.RBrace THEN
+  if PState.Kind(p) # Scan.RBrace then
     (*@ invariant -: first и last -- начало и конец списка разобранных элементов
         variant: PState.Remaining(p)
     *)
-    REPEAT
+    repeat
       eline := PState.Line(p); ecol := PState.Col(p);
       lo := Expr(p);
       hi := Ast.NoNode;
-      IF PState.Accept(p, Scan.Upto) THEN hi := Expr(p) END;
+      if PState.Accept(p, Scan.Upto) then hi := Expr(p) end;
       el := PState.Mk(p, Ast.NElement, eline, ecol);
-      IF el # Ast.NoNode THEN
+      if el # Ast.NoNode then
         Ast.SetChild(PState.Tree(p), el, 0, lo);
         Ast.SetChild(PState.Tree(p), el, 1, hi)
-      END;
+      end;
       PState.Link(p, first, last, el)
-    UNTIL ~PState.Accept(p, Scan.Comma)
-  END;
+    until ~PState.Accept(p, Scan.Comma)
+  end;
   PState.Expect(p, Scan.RBrace, "} expected");
   result := PState.Mk(p, Ast.NSet, line, col);
-  IF result # Ast.NoNode THEN Ast.SetChild(PState.Tree(p), result, 0, first) END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result), 61);
-  RETURN result
-END SetExpr;
+  if result # Ast.NoNode then Ast.SetChild(PState.Tree(p), result, 0, first) end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
+  return result
+end SetExpr;
 
 (*@ purpose: Разобрать множитель: литерал, множество, выражение в скобках, отрицание или обозначение
       с вызовом.
-    pre 20: p # NIL
+    pre 20: p # nil
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
     example: для текста "f(x)": результат -- NCall
 *)
-PROCEDURE Factor(p: PState.Parser): INTEGER;
-  VAR result, oldPos, k, line, col, n, args: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
+procedure Factor(p: PState.Parser): integer;
+  var result, oldPos, k, line, col, n, args: integer;
+begin
+  assert(p # nil, 20);
   oldPos := PState.Position(p);
   k := PState.Kind(p); line := PState.Line(p); col := PState.Col(p);
   result := Ast.NoNode;
-  IF (k = Scan.Int) OR (k = Scan.Char) OR (k = Scan.Real) OR (k = Scan.String)
-      OR (k = Scan.KwNil) THEN
+  if (k = Scan.Int) or (k = Scan.Char) or (k = Scan.Real) or (k = Scan.String)
+      or (k = Scan.KwNil) then
     result := Literal(p)
-  ELSIF k = Scan.LBrace THEN result := SetExpr(p)
-  ELSIF k = Scan.LParen THEN
+  elsif k = Scan.LBrace then result := SetExpr(p)
+  elsif k = Scan.LParen then
     PState.Next(p);
     result := Expr(p);
     PState.Expect(p, Scan.RParen, ") expected")
-  ELSIF k = Scan.Tilde THEN
+  elsif k = Scan.Tilde then
     PState.Next(p);
     n := Factor(p);
     result := Un(p, Scan.Tilde, line, col, n)
-  ELSIF k = Scan.Ident THEN
+  elsif k = Scan.Ident then
     result := Designator(p);
     (*@ invariant -: result -- выражение, разобранное к этому моменту
         variant: PState.Remaining(p)
     *)
-    WHILE ~PState.Failed(p) & (PState.Kind(p) = Scan.LParen) DO
+    while ~PState.Failed(p) & (PState.Kind(p) = Scan.LParen) do
       line := PState.Line(p); col := PState.Col(p);
       PState.Next(p);
       args := Ast.NoNode;
-      IF PState.Kind(p) # Scan.RParen THEN args := ExprList(p) END;
+      if PState.Kind(p) # Scan.RParen then args := ExprList(p) end;
       PState.Expect(p, Scan.RParen, ") expected");
       n := PState.Mk(p, Ast.NCall, line, col);
-      IF n # Ast.NoNode THEN
+      if n # Ast.NoNode then
         Ast.SetChild(PState.Tree(p), n, 0, result);
         Ast.SetChild(PState.Tree(p), n, 1, args);
         result := n
-      END
-    END
-  ELSE PState.Fail(p, "expression expected")
-  END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result), 61);
-  RETURN result
-END Factor;
+      end
+    end
+  else PState.Fail(p, "expression expected")
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
+  return result
+end Factor;
 
-(*@ purpose: Разобрать слагаемое: множители с операциями умножения, деления, DIV, MOD и &,
+(*@ purpose: Разобрать слагаемое: множители с операциями умножения, деления, div, mod и &,
       левоассоциативно.
-    pre 20: p # NIL
+    pre 20: p # nil
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
     example: для текста "a * b / c": деление над умножением, левоассоциативно
 *)
-PROCEDURE Term(p: PState.Parser): INTEGER;
-  VAR result, oldPos, k, op, line, col, right: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
+procedure Term(p: PState.Parser): integer;
+  var result, oldPos, k, op, line, col, right: integer;
+begin
+  assert(p # nil, 20);
   oldPos := PState.Position(p);
   result := Factor(p);
   k := PState.Kind(p);
   (*@ invariant -: result -- разобранная часть слагаемого
       variant: PState.Remaining(p)
   *)
-  WHILE (k = Scan.Times) OR (k = Scan.Slash) OR (k = Scan.KwDiv) OR (k = Scan.KwMod)
-      OR (k = Scan.And) DO
+  while (k = Scan.Times) or (k = Scan.Slash) or (k = Scan.KwDiv) or (k = Scan.KwMod)
+      or (k = Scan.And) do
     op := k; line := PState.Line(p); col := PState.Col(p);
     PState.Next(p);
     right := Factor(p);
     result := Bin(p, op, line, col, result, right);
     k := PState.Kind(p)
-  END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result), 61);
-  RETURN result
-END Term;
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
+  return result
+end Term;
 
-(*@ purpose: Разобрать простое выражение: необязательный знак, слагаемые с операциями (+, -, OR),
+(*@ purpose: Разобрать простое выражение: необязательный знак, слагаемые с операциями (+, -, or),
       левоассоциативно.
-    pre 20: p # NIL
+    pre 20: p # nil
     old oldPos: PState.Position(p)
-    post 60: PState.Failed(p) OR (PState.Position(p) > oldPos)
-    post 61: PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
     example: для текста "-a + b": знак относится к a, затем сложение
 *)
-PROCEDURE SimpleExpr(p: PState.Parser): INTEGER;
-  VAR result, oldPos, k, op, line, col, right: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
+procedure SimpleExpr(p: PState.Parser): integer;
+  var result, oldPos, k, op, line, col, right: integer;
+begin
+  assert(p # nil, 20);
   oldPos := PState.Position(p);
   k := PState.Kind(p); line := PState.Line(p); col := PState.Col(p);
-  IF (k = Scan.Plus) OR (k = Scan.Minus) THEN
+  if (k = Scan.Plus) or (k = Scan.Minus) then
     PState.Next(p);
     right := Term(p);
     result := Un(p, k, line, col, right)
-  ELSE result := Term(p)
-  END;
+  else result := Term(p)
+  end;
   k := PState.Kind(p);
   (*@ invariant -: result -- разобранная часть простого выражения
       variant: PState.Remaining(p)
   *)
-  WHILE (k = Scan.Plus) OR (k = Scan.Minus) OR (k = Scan.KwOr) DO
+  while (k = Scan.Plus) or (k = Scan.Minus) or (k = Scan.KwOr) do
     op := k; line := PState.Line(p); col := PState.Col(p);
     PState.Next(p);
     right := Term(p);
     result := Bin(p, op, line, col, result, right);
     k := PState.Kind(p)
-  END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result), 61);
-  RETURN result
-END SimpleExpr;
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
+  return result
+end SimpleExpr;
 
-PROCEDURE Expr*(p: PState.Parser): INTEGER;
-  VAR result, oldPos, k, line, col, right: INTEGER;
-BEGIN
-  ASSERT(p # NIL, 20);
+procedure Expr*(p: PState.Parser): integer;
+  var result, oldPos, k, line, col, right: integer;
+begin
+  assert(p # nil, 20);
   oldPos := PState.Position(p);
   result := SimpleExpr(p);
   k := PState.Kind(p); line := PState.Line(p); col := PState.Col(p);
-  IF (k = Scan.Eql) OR (k = Scan.Neq) OR (k = Scan.Lss) OR (k = Scan.Leq)
-      OR (k = Scan.Gtr) OR (k = Scan.Geq) OR (k = Scan.KwIn) THEN
+  if (k = Scan.Eql) or (k = Scan.Neq) or (k = Scan.Lss) or (k = Scan.Leq)
+      or (k = Scan.Gtr) or (k = Scan.Geq) or (k = Scan.KwIn) then
     PState.Next(p);
     right := SimpleExpr(p);
     result := Bin(p, k, line, col, result, right)
-  ELSIF k = Scan.KwIs THEN PState.Fail(p, "IS is not supported")
-  END;
-  ASSERT(PState.Failed(p) OR (PState.Position(p) > oldPos), 60);
-  ASSERT(PState.Failed(p) OR Ast.IsNode(PState.Tree(p), result), 61);
-  RETURN result
-END Expr;
+  elsif k = Scan.KwIs then PState.Fail(p, "is is not supported")
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
+  return result
+end Expr;
 
-END ParseExpr.
+end ParseExpr.

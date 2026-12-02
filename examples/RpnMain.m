@@ -3,25 +3,25 @@
     purpose: Командная строка: rpn "3 4 +" печатает значение выражения.
       Код возврата: 0 -- успех, 1 -- ошибка в выражении, 2 -- неверный вызов.
 *)
-MODULE RpnMain;
+module RpnMain;
 
-IMPORT Args, Err, Out, Rpn;
+import Args, Err, Out, Rpn;
 
-VAR
-  expr: ARRAY 256 OF CHAR;
-  value, err: INTEGER;
+var
+  expr: array 256 of char;
+  value, err: integer;
 
-BEGIN
-  IF Args.argc # 2 THEN
+begin
+  if Args.argc # 2 then
     Err.String('usage: rpn "EXPR"'); Err.Ln;
-    HALT(2)
-  END;
+    halt(2)
+  end;
   Args.GetArg(1, expr);
   Rpn.Eval(expr, value, err);
-  IF err = Rpn.ok THEN
+  if err = Rpn.ok then
     Out.Int(value, 0); Out.Ln
-  ELSE
+  else
     Err.String("error "); Err.Int(err, 0); Err.Ln;
-    HALT(1)
-  END
-END RpnMain.
+    halt(1)
+  end
+end RpnMain.

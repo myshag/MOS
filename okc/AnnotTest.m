@@ -2,127 +2,127 @@
     kind: test
     purpose: Тесты контракта Annot.
 *)
-MODULE AnnotTest;
+module AnnotTest;
 
-IMPORT Annot, Diag, Out, Strings;
+import Annot, Diag, Out, Strings;
 
-VAR
+var
   d: Diag.List;
   a: Annot.Annotation;
-  s: ARRAY 4096 OF CHAR;
-  i: INTEGER;
+  s: array 4096 of char;
+  i: integer;
 
 (*@ purpose: Разобрать text с новым списком диагностик;
       знак ` заменяется на 0AX, знак ~ на 9X.
     modifies: state
 *)
-PROCEDURE Parse(text: ARRAY OF CHAR);
-  VAR j: INTEGER;
-BEGIN
-  FOR j := 0 TO LEN(text) - 1 DO
-    IF text[j] = "`" THEN text[j] := 0AX ELSIF text[j] = "~" THEN text[j] := 9X END
-  END;
+procedure Parse(text: array of char);
+  var j: integer;
+begin
+  for j := 0 to len(text) - 1 do
+    if text[j] = "`" then text[j] := 0AX elsif text[j] = "~" then text[j] := 9X end
+  end;
   d := Diag.New();
   a := Annot.Parse(text, 10, 7, d)
-END Parse;
+end Parse;
 
 (*@ purpose: Разобрать склейку t1 и t2 (для длинных текстов).
     modifies: state
 *)
-PROCEDURE Parse2(t1, t2: ARRAY OF CHAR);
-  VAR buf: ARRAY 512 OF CHAR;
-BEGIN
-  COPY(t1, buf);
+procedure Parse2(t1, t2: array of char);
+  var buf: array 512 of char;
+begin
+  copy(t1, buf);
   Strings.Append(t2, buf);
   Parse(buf)
-END Parse2;
+end Parse2;
 
 (*@ purpose: Проверить вид, код и текст клаузы номер i.
     modifies: -
 *)
-PROCEDURE Clause(i, kind, code: INTEGER; text: ARRAY OF CHAR);
-  VAR t: ARRAY 4096 OF CHAR;
-BEGIN
-  ASSERT(i < Annot.Count(a));
-  ASSERT(Annot.Kind(a, i) = kind);
-  ASSERT(Annot.Code(a, i) = code);
+procedure Clause(i, kind, code: integer; text: array of char);
+  var t: array 4096 of char;
+begin
+  assert(i < Annot.Count(a));
+  assert(Annot.Kind(a, i) = kind);
+  assert(Annot.Code(a, i) = code);
   Annot.GetText(a, i, t);
-  ASSERT(t = text);
-  ASSERT(Annot.TextLength(a, i) = Strings.Length(text))
-END Clause;
+  assert(t = text);
+  assert(Annot.TextLength(a, i) = Strings.Length(text))
+end Clause;
 
 (*@ purpose: Проверить, что разбор text дал ровно n ошибок и k клауз.
     modifies: state
 *)
-PROCEDURE Check(text: ARRAY OF CHAR; k, n: INTEGER);
-BEGIN
+procedure Check(text: array of char; k, n: integer);
+begin
   Parse(text);
-  ASSERT(Annot.Count(a) = k);
-  ASSERT(Diag.Errors(d) = n)
-END Check;
+  assert(Annot.Count(a) = k);
+  assert(Diag.Errors(d) = n)
+end Check;
 
-BEGIN
+begin
   (* заголовок модуля: позиции и сжатые пробелы *)
   Parse(" module: IntStack`    kind: adt`    purpose: Stack  of~~ints.`    invariant 100: Valid`");
-  ASSERT(Diag.Errors(d) = 0);
-  ASSERT(Annot.Count(a) = 4);
+  assert(Diag.Errors(d) = 0);
+  assert(Annot.Count(a) = 4);
   Clause(0, Annot.KModule, Annot.NoCode, "IntStack");
   Clause(1, Annot.KKind, Annot.NoCode, "adt");
   Clause(2, Annot.KPurpose, Annot.NoCode, "Stack of ints.");
   Clause(3, Annot.KInvariant, 100, "Valid");
-  ASSERT((Annot.Line(a, 0) = 10) & (Annot.Col(a, 0) = 8));
-  ASSERT((Annot.Line(a, 1) = 11) & (Annot.Col(a, 1) = 5));
-  ASSERT((Annot.Line(a, 3) = 13) & (Annot.Col(a, 3) = 5));
-  ASSERT(Annot.TextLength(a, 2) = 14);
+  assert((Annot.Line(a, 0) = 10) & (Annot.Col(a, 0) = 8));
+  assert((Annot.Line(a, 1) = 11) & (Annot.Col(a, 1) = 5));
+  assert((Annot.Line(a, 3) = 13) & (Annot.Col(a, 3) = 5));
+  assert(Annot.TextLength(a, 2) = 14);
 
   (* контракт процедуры: коды, черта, продолжение строк *)
-  Parse2(" purpose: Put x.`    pre 20: a >= 0`      & b >= 0`    pre 21: s # NIL`",
+  Parse2(" purpose: Put x.`    pre 20: a >= 0`      & b >= 0`    pre 21: s # nil`",
     "    post -: text`    modifies: s^");
-  ASSERT(Diag.Errors(d) = 0);
-  ASSERT(Annot.Count(a) = 5);
+  assert(Diag.Errors(d) = 0);
+  assert(Annot.Count(a) = 5);
   Clause(1, Annot.KPre, 20, "a >= 0 & b >= 0");
-  Clause(2, Annot.KPre, 21, "s # NIL");
+  Clause(2, Annot.KPre, 21, "s # nil");
   Clause(3, Annot.KPost, Annot.Dash, "text");
   Clause(4, Annot.KModifies, Annot.NoCode, "s^");
 
   (* имя у old; пробелы перед двоеточием; табуляция как пробел *)
   Parse(" old oldSize: Size(s)`~old x : 1`pre 20 : y");
-  ASSERT(Diag.Errors(d) = 0);
+  assert(Diag.Errors(d) = 0);
   Clause(0, Annot.KOld, Annot.NoCode, "Size(s)");
   Annot.GetName(a, 0, s);
-  ASSERT(s = "oldSize");
+  assert(s = "oldSize");
   Annot.GetName(a, 1, s);
-  ASSERT(s = "x");
+  assert(s = "x");
   Clause(2, Annot.KPre, 20, "y");
   Annot.GetName(a, 2, s);
-  ASSERT(s = "");
+  assert(s = "");
 
   (* двоеточия и слова-ключи внутри текста *)
   Parse(" example: Push(s, 7) on empty s: Size(s) = 1`  and note that pre is fine");
-  ASSERT(Diag.Errors(d) = 0);
-  ASSERT(Annot.Count(a) = 1);
+  assert(Diag.Errors(d) = 0);
+  assert(Annot.Count(a) = 1);
   Clause(0, Annot.KExample, Annot.NoCode,
     "Push(s, 7) on empty s: Size(s) = 1 and note that pre is fine");
 
   (* форма цикла *)
   Parse(" invariant -: x >= 0; y >= 0`variant: y`");
-  ASSERT(Diag.Errors(d) = 0);
+  assert(Diag.Errors(d) = 0);
   Clause(0, Annot.KInvariant, Annot.Dash, "x >= 0; y >= 0");
   Clause(1, Annot.KVariant, Annot.NoCode, "y");
 
   (* все ключи *)
   Parse2("module: a`kind: a`purpose: a`invariant 1: a`pre 1: a`post 1: a`",
     "old n: a`modifies: a`example: a`variant: a`note: a");
-  ASSERT(Diag.Errors(d) = 0);
-  FOR i := 0 TO Annot.MaxKind - 1 DO ASSERT(Annot.Kind(a, i) = i + 1) END;
+  assert(Diag.Errors(d) = 0);
+  for i := 0 to Annot.MaxKind - 1 do assert(Annot.Kind(a, i) = i + 1) end;
 
   (* Find *)
   Parse(" kind: a`pre 20: x`pre 21: y`post 60: z");
-  ASSERT(Annot.Find(a, Annot.KPre, 0) = 1);
-  ASSERT(Annot.Find(a, Annot.KPre, 2) = 2);
-  ASSERT(Annot.Find(a, Annot.KPre, 3) = -1);
-  ASSERT(Annot.Find(a, Annot.KOld, 0) = -1);
-  ASSERT(Annot.Find(a, Annot.KPost, 0) = 3);
+  assert(Annot.Find(a, Annot.KPre, 0) = 1);
+  assert(Annot.Find(a, Annot.KPre, 2) = 2);
+  assert(Annot.Find(a, Annot.KPre, 3) = -1);
+  assert(Annot.Find(a, Annot.KOld, 0) = -1);
+  assert(Annot.Find(a, Annot.KPost, 0) = 3);
 
   (* кириллица как байты текста *)
   Parse(" purpose: Разбор  текста.");
@@ -136,15 +136,15 @@ BEGIN
   Check(" hello world", 0, 1);
   Check(" prefix: x", 0, 1);
   Parse(" hello`kind: a");
-  ASSERT(Annot.Count(a) = 1);
-  ASSERT(Diag.Errors(d) = 1);
-  ASSERT((Diag.Line(d, 0) = 10) & (Diag.Col(d, 0) = 8));
+  assert(Annot.Count(a) = 1);
+  assert(Diag.Errors(d) = 1);
+  assert((Diag.Line(d, 0) = 10) & (Diag.Col(d, 0) = 8));
 
   (* ошибки в заголовке клаузы: клауза сохраняется, ошибка одна *)
   Parse("`  pre: x");
-  ASSERT(Annot.Count(a) = 1);
-  ASSERT(Diag.Errors(d) = 1);
-  ASSERT((Diag.Line(d, 0) = 11) & (Diag.Col(d, 0) = 3));
+  assert(Annot.Count(a) = 1);
+  assert(Diag.Errors(d) = 1);
+  assert((Diag.Line(d, 0) = 11) & (Diag.Col(d, 0) = 3));
   Check(" post: x", 1, 1);
   Check(" invariant: x", 1, 1);
   Check(" old: x", 1, 1);
@@ -161,27 +161,27 @@ BEGIN
 
   (* границы кода и имени *)
   Parse(" pre 999999: x");
-  ASSERT(Diag.Errors(d) = 0);
+  assert(Diag.Errors(d) = 0);
   Clause(0, Annot.KPre, Annot.MaxCode, "x");
   Parse(" pre 0: x");
   Clause(0, Annot.KPre, 0, "x");
   Check(" pre 1000000: x", 1, 1);
   Check(" pre 99999999999999999999: x", 1, 1);
   Parse(" old abcdefghijklmnopqrstuvwxyzabcde: x");
-  ASSERT(Diag.Errors(d) = 0);
+  assert(Diag.Errors(d) = 0);
   Check(" old abcdefghijklmnopqrstuvwxyzabcdef: x", 1, 1);
 
   (* переполнение числа клауз *)
   d := Diag.New();
-  FOR i := 0 TO Annot.MaxClauses DO
+  for i := 0 to Annot.MaxClauses do
     s[8 * i] := "n"; s[8 * i + 1] := "o"; s[8 * i + 2] := "t"; s[8 * i + 3] := "e";
     s[8 * i + 4] := ":"; s[8 * i + 5] := "x"; s[8 * i + 6] := 0AX; s[8 * i + 7] := " "
-  END;
+  end;
   s[8 * (Annot.MaxClauses + 1)] := 0X;
   a := Annot.Parse(s, 1, 1, d);
-  ASSERT(Annot.Count(a) = Annot.MaxClauses);
-  ASSERT(Diag.Errors(d) = 1);
-  FOR i := 0 TO Annot.MaxClauses - 1 DO ASSERT(Annot.Kind(a, i) = Annot.KNote) END;
+  assert(Annot.Count(a) = Annot.MaxClauses);
+  assert(Diag.Errors(d) = 1);
+  for i := 0 to Annot.MaxClauses - 1 do assert(Annot.Kind(a, i) = Annot.KNote) end;
 
   (* последняя клауза без перевода строки и с переводом *)
   Check(" kind: a", 1, 0);
@@ -189,4 +189,4 @@ BEGIN
   Check("kind: a`kind: b`", 2, 0);
 
   Out.String("AnnotTest: OK"); Out.Ln
-END AnnotTest.
+end AnnotTest.

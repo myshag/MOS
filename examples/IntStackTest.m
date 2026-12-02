@@ -2,32 +2,32 @@
     kind: test
     purpose: Тесты контракта IntStack.
 *)
-MODULE IntStackTest;
+module IntStackTest;
 
-IMPORT IntStack, Out;
+import IntStack, Out;
 
-VAR
+var
   s: IntStack.Stack;
-  i, x: INTEGER;
+  i, x: integer;
 
-BEGIN
+begin
   s := IntStack.New();
-  ASSERT(IntStack.Size(s) = 0);
-  ASSERT(~IntStack.IsFull(s));
+  assert(IntStack.Size(s) = 0);
+  assert(~IntStack.IsFull(s));
   IntStack.Push(s, 7);
-  ASSERT(IntStack.Size(s) = 1);
-  ASSERT(IntStack.Top(s) = 7);
+  assert(IntStack.Size(s) = 1);
+  assert(IntStack.Top(s) = 7);
   IntStack.Pop(s, x);
-  ASSERT(x = 7);
-  ASSERT(IntStack.Size(s) = 0);
+  assert(x = 7);
+  assert(IntStack.Size(s) = 0);
   (* граница: заполнение до Capacity и обратный порядок извлечения *)
-  FOR i := 1 TO IntStack.Capacity DO IntStack.Push(s, i) END;
-  ASSERT(IntStack.IsFull(s));
-  ASSERT(IntStack.Size(s) = IntStack.Capacity);
-  FOR i := IntStack.Capacity TO 1 BY -1 DO
+  for i := 1 to IntStack.Capacity do IntStack.Push(s, i) end;
+  assert(IntStack.IsFull(s));
+  assert(IntStack.Size(s) = IntStack.Capacity);
+  for i := IntStack.Capacity to 1 by -1 do
     IntStack.Pop(s, x);
-    ASSERT(x = i)
-  END;
-  ASSERT(IntStack.Size(s) = 0);
+    assert(x = i)
+  end;
+  assert(IntStack.Size(s) = 0);
   Out.String("IntStackTest: OK"); Out.Ln
-END IntStackTest.
+end IntStackTest.

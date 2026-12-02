@@ -2,19 +2,19 @@
     kind: test
     purpose: Тесты контракта IdGen.
 *)
-MODULE IdGenTest;
+module IdGenTest;
 
-IMPORT IdGen, Out;
+import IdGen, Out;
 
-VAR
-  a, b: INTEGER;
+var
+  a, b: integer;
 
-BEGIN
-  ASSERT(IdGen.Issued() = 0);
+begin
+  assert(IdGen.Issued() = 0);
   IdGen.Next(a);
-  ASSERT(a = 1);
+  assert(a = 1);
   IdGen.Next(b);
-  ASSERT(b = 2);
-  ASSERT(IdGen.Issued() = 2);
+  assert(b = 2);
+  assert(IdGen.Issued() = 2);
   Out.String("IdGenTest: OK"); Out.Ln
-END IdGenTest.
+end IdGenTest.

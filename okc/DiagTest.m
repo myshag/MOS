@@ -2,72 +2,72 @@
     kind: test
     purpose: Тесты контракта Diag.
 *)
-MODULE DiagTest;
+module DiagTest;
 
-IMPORT Diag, Out, Strings;
+import Diag, Out, Strings;
 
-VAR
+var
   d: Diag.List;
-  i: INTEGER;
-  s: ARRAY Diag.MaxText OF CHAR;
-  long: ARRAY 2 * Diag.MaxText OF CHAR;
+  i: integer;
+  s: array Diag.MaxText of char;
+  tooLong: array 2 * Diag.MaxText of char;
 
-BEGIN
+begin
   (* пустой список *)
   d := Diag.New();
-  ASSERT(Diag.Count(d) = 0);
-  ASSERT(Diag.Total(d) = 0);
-  ASSERT(Diag.Errors(d) = 0);
+  assert(Diag.Count(d) = 0);
+  assert(Diag.Total(d) = 0);
+  assert(Diag.Errors(d) = 0);
 
   (* ошибка: все поля записи *)
   Diag.Add(d, Diag.Error, 3, 5, "x");
-  ASSERT(Diag.Count(d) = 1);
-  ASSERT(Diag.Total(d) = 1);
-  ASSERT(Diag.Errors(d) = 1);
-  ASSERT(Diag.Severity(d, 0) = Diag.Error);
-  ASSERT(Diag.Line(d, 0) = 3);
-  ASSERT(Diag.Col(d, 0) = 5);
+  assert(Diag.Count(d) = 1);
+  assert(Diag.Total(d) = 1);
+  assert(Diag.Errors(d) = 1);
+  assert(Diag.Severity(d, 0) = Diag.Error);
+  assert(Diag.Line(d, 0) = 3);
+  assert(Diag.Col(d, 0) = 5);
   Diag.GetText(d, 0, s);
-  ASSERT(s = "x");
+  assert(s = "x");
 
   (* предупреждение не увеличивает Errors *)
   Diag.Add(d, Diag.Warning, 1, 1, "w");
-  ASSERT(Diag.Count(d) = 2);
-  ASSERT(Diag.Errors(d) = 1);
-  ASSERT(Diag.Severity(d, 1) = Diag.Warning);
+  assert(Diag.Count(d) = 2);
+  assert(Diag.Errors(d) = 1);
+  assert(Diag.Severity(d, 1) = Diag.Warning);
 
   (* пустой текст *)
   Diag.Add(d, Diag.Error, 1, 1, "");
   Diag.GetText(d, 2, s);
-  ASSERT(s = "");
+  assert(s = "");
 
   (* длинный текст усекается до MaxText - 1 знаков *)
-  FOR i := 0 TO LEN(long) - 2 DO long[i] := "a" END;
-  long[LEN(long) - 1] := 0X;
-  Diag.Add(d, Diag.Error, 1, 1, long);
+  for i := 0 to len(tooLong) - 2 do tooLong[i] := "a" end;
+  tooLong[len(tooLong) - 1] := 0X;
+  Diag.Add(d, Diag.Error, 1, 1, tooLong);
   Diag.GetText(d, 3, s);
-  ASSERT(Strings.Length(s) = Diag.MaxText - 1);
-  ASSERT(s[0] = "a");
-  ASSERT(s[Diag.MaxText - 2] = "a");
+  assert(Strings.Length(s) = Diag.MaxText - 1);
+  assert(s[0] = "a");
+  assert(s[Diag.MaxText - 2] = "a");
 
   (* текст обрывается на первом 0X *)
-  COPY("abc", long);
-  long[1] := 0X;
-  Diag.Add(d, Diag.Error, 1, 1, long);
+  copy("abc", tooLong);
+  tooLong[1] := 0X;
+  Diag.Add(d, Diag.Error, 1, 1, tooLong);
   Diag.GetText(d, 4, s);
-  ASSERT(s = "a");
+  assert(s = "a");
 
   (* переполнение: записи сверх MaxCount только учитываются *)
   d := Diag.New();
-  FOR i := 1 TO Diag.MaxCount + 5 DO Diag.Add(d, Diag.Error, i, 1, "e") END;
-  ASSERT(Diag.Count(d) = Diag.MaxCount);
-  ASSERT(Diag.Total(d) = Diag.MaxCount + 5);
-  ASSERT(Diag.Errors(d) = Diag.MaxCount + 5);
-  ASSERT(Diag.Line(d, 0) = 1);
-  ASSERT(Diag.Line(d, Diag.MaxCount - 1) = Diag.MaxCount);
+  for i := 1 to Diag.MaxCount + 5 do Diag.Add(d, Diag.Error, i, 1, "e") end;
+  assert(Diag.Count(d) = Diag.MaxCount);
+  assert(Diag.Total(d) = Diag.MaxCount + 5);
+  assert(Diag.Errors(d) = Diag.MaxCount + 5);
+  assert(Diag.Line(d, 0) = 1);
+  assert(Diag.Line(d, Diag.MaxCount - 1) = Diag.MaxCount);
   Diag.Add(d, Diag.Warning, 1, 1, "w");
-  ASSERT(Diag.Total(d) = Diag.MaxCount + 6);
-  ASSERT(Diag.Errors(d) = Diag.MaxCount + 5);
+  assert(Diag.Total(d) = Diag.MaxCount + 6);
+  assert(Diag.Errors(d) = Diag.MaxCount + 5);
 
   Out.String("DiagTest: OK"); Out.Ln
-END DiagTest.
+end DiagTest.

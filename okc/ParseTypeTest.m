@@ -2,231 +2,231 @@
     kind: test
     purpose: Тесты контракта ParseType.
 *)
-MODULE ParseTypeTest;
+module ParseTypeTest;
 
-IMPORT Ast, AstShow, Diag, Out, ParseType, PState, Scan, Strings;
+import Ast, AstShow, Diag, Out, ParseType, PState, Scan, Strings;
 
-VAR
+var
   t: Ast.Tree;
   d: Diag.List;
   p: PState.Parser;
-  s: ARRAY 4096 OF CHAR;
-  text: ARRAY 4096 OF CHAR;
-  root, a, b, first, last, i: INTEGER;
+  s: array 4096 of char;
+  text: array 4096 of char;
+  root, a, b, first, last, i: integer;
 
 (*@ purpose: Начать разбор src с новыми деревом и диагностиками.
     modifies: state
 *)
-PROCEDURE Start(src: ARRAY OF CHAR);
-BEGIN
+procedure Start(src: array of char);
+begin
   t := Ast.New();
   d := Diag.New();
   p := PState.New(src, t, d)
-END Start;
+end Start;
 
 (*@ purpose: Проверить, что тип src разобран до конца текста и даёт представление expected.
     modifies: state
 *)
-PROCEDURE Check(src, expected: ARRAY OF CHAR);
-BEGIN
+procedure Check(src, expected: array of char);
+begin
   Start(src);
   root := ParseType.Type(p);
-  ASSERT(~PState.Failed(p));
-  ASSERT(PState.Kind(p) = Scan.Eof);
-  ASSERT(Diag.Errors(d) = 0);
+  assert(~PState.Failed(p));
+  assert(PState.Kind(p) = Scan.Eof);
+  assert(Diag.Errors(d) = 0);
   AstShow.Render(t, root, s);
-  ASSERT(s = expected)
-END Check;
+  assert(s = expected)
+end Check;
 
 (*@ purpose: Проверить, что разбор типа src остановлен ровно одной ошибкой.
     modifies: state
 *)
-PROCEDURE Fails(src: ARRAY OF CHAR);
-BEGIN
+procedure Fails(src: array of char);
+begin
   Start(src);
   root := ParseType.Type(p);
-  ASSERT(PState.Failed(p));
-  ASSERT(Diag.Errors(d) = 1)
-END Fails;
+  assert(PState.Failed(p));
+  assert(Diag.Errors(d) = 1)
+end Fails;
 
 (*@ purpose: Проверить Fails и позицию ошибки (line, col).
     modifies: state
 *)
-PROCEDURE FailsAt(src: ARRAY OF CHAR; line, col: INTEGER);
-BEGIN
+procedure FailsAt(src: array of char; line, col: integer);
+begin
   Fails(src);
-  ASSERT((Diag.Line(d, 0) = line) & (Diag.Col(d, 0) = col))
-END FailsAt;
+  assert((Diag.Line(d, 0) = line) & (Diag.Col(d, 0) = col))
+end FailsAt;
 
 (*@ purpose: Проверить, что формальные параметры src дают представления params и result.
     modifies: state
 *)
-PROCEDURE CheckPars(src, params, result: ARRAY OF CHAR);
-  VAR pa, re: INTEGER; buf: ARRAY 512 OF CHAR;
-BEGIN
+procedure CheckPars(src, params, result: array of char);
+  var pa, re: integer; buf: array 512 of char;
+begin
   Start(src);
   ParseType.FormalPars(p, pa, re);
-  ASSERT(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
+  assert(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
   buf[0] := 0X;
-  WHILE pa # Ast.NoNode DO
+  while pa # Ast.NoNode do
     AstShow.Render(t, pa, s);
-    IF buf[0] # 0X THEN Strings.Append(" ", buf) END;
+    if buf[0] # 0X then Strings.Append(" ", buf) end;
     Strings.Append(s, buf);
     pa := Ast.Next(t, pa)
-  END;
-  ASSERT(buf = params);
+  end;
+  assert(buf = params);
   AstShow.Render(t, re, s);
-  IF re = Ast.NoNode THEN s[0] := 0X END;
-  ASSERT(s = result)
-END CheckPars;
+  if re = Ast.NoNode then s[0] := 0X end;
+  assert(s = result)
+end CheckPars;
 
-BEGIN
+begin
   (* имена *)
-  Check("INTEGER", "INTEGER");
+  Check("integer", "integer");
   Check("M.T", "M.T");
 
   (* массивы *)
-  Check("ARRAY 10 OF INTEGER", "(array 10 INTEGER)");
-  Check("ARRAY OF CHAR", "(array CHAR)");
-  Check("ARRAY 3, 4 OF REAL", "(array 3 4 REAL)");
-  Check("ARRAY N + 1 OF ARRAY 2 OF T", "(array (+ N 1) (array 2 T))");
-  Check("ARRAY OF ARRAY OF CHAR", "(array (array CHAR))");
+  Check("array 10 of integer", "(array 10 integer)");
+  Check("array of char", "(array char)");
+  Check("array 3, 4 of real", "(array 3 4 real)");
+  Check("array N + 1 of array 2 of T", "(array (+ N 1) (array 2 T))");
+  Check("array of array of char", "(array (array char))");
 
   (* указатели *)
-  Check("POINTER TO T", "(pointer T)");
-  Check("POINTER TO RECORD a: T END", "(pointer (record (field a T)))");
-  Check("POINTER TO POINTER TO M.T", "(pointer (pointer M.T))");
+  Check("pointer to T", "(pointer T)");
+  Check("pointer to record a: T end", "(pointer (record (field a T)))");
+  Check("pointer to pointer to M.T", "(pointer (pointer M.T))");
 
   (* записи *)
-  Check("RECORD END", "(record)");
-  Check("RECORD x*, y: INTEGER; z: T END",
-    "(record (field x* INTEGER) (field y INTEGER) (field z T))");
-  Check("RECORD a: T; END", "(record (field a T))");
-  Check("RECORD ; a: T; ; b: U END", "(record (field a T) (field b U))");
-  Check("RECORD p: POINTER TO RECORD q: T END END",
+  Check("record end", "(record)");
+  Check("record x*, y: integer; z: T end",
+    "(record (field x* integer) (field y integer) (field z T))");
+  Check("record a: T; end", "(record (field a T))");
+  Check("record ; a: T; ; b: U end", "(record (field a T) (field b U))");
+  Check("record p: pointer to record q: T end end",
     "(record (field p (pointer (record (field q T)))))");
-  Check("RECORD f: PROCEDURE (x: T) END", "(record (field f (proc (param x T))))");
+  Check("record f: procedure (x: T) end", "(record (field f (proc (param x T))))");
 
   (* процедурные типы *)
-  Check("PROCEDURE", "(proc)");
-  Check("PROCEDURE ()", "(proc)");
-  Check("PROCEDURE (x: INTEGER)", "(proc (param x INTEGER))");
-  Check("PROCEDURE (a, b: T; VAR c: ARRAY OF CHAR): BOOLEAN",
-    "(proc (param a T) (param b T) (var c (array CHAR)) BOOLEAN)");
-  Check("PROCEDURE (): M.T", "(proc M.T)");
+  Check("procedure", "(proc)");
+  Check("procedure ()", "(proc)");
+  Check("procedure (x: integer)", "(proc (param x integer))");
+  Check("procedure (a, b: T; var c: array of char): boolean",
+    "(proc (param a T) (param b T) (var c (array char)) boolean)");
+  Check("procedure (): M.T", "(proc M.T)");
 
   (* общий узел типа у группы имён *)
-  Start("RECORD x, y: INTEGER END");
+  Start("record x, y: integer end");
   root := ParseType.Type(p);
   a := Ast.Child(t, root, 0);
   b := Ast.Next(t, a);
-  ASSERT((Ast.Kind(t, a) = Ast.NField) & (Ast.Kind(t, b) = Ast.NField));
-  ASSERT(Ast.Child(t, a, 0) = Ast.Child(t, b, 0));
-  ASSERT(Ast.Child(t, a, 0) < a);
-  ASSERT((Ast.Line(t, a) = 1) & (Ast.Col(t, a) = 8) & (Ast.Col(t, b) = 11));
-  ASSERT(Ast.Val(t, a) = 0);
-  Ast.GetString(t, Ast.Str(t, a), s); ASSERT(s = "x");
+  assert((Ast.Kind(t, a) = Ast.NField) & (Ast.Kind(t, b) = Ast.NField));
+  assert(Ast.Child(t, a, 0) = Ast.Child(t, b, 0));
+  assert(Ast.Child(t, a, 0) < a);
+  assert((Ast.Line(t, a) = 1) & (Ast.Col(t, a) = 8) & (Ast.Col(t, b) = 11));
+  assert(Ast.Val(t, a) = 0);
+  Ast.GetString(t, Ast.Str(t, a), s); assert(s = "x");
 
   (* позиции: узел типа -- в ключевом слове *)
-  Start("  POINTER TO T");
+  Start("  pointer to T");
   root := ParseType.Type(p);
-  ASSERT((Ast.Kind(t, root) = Ast.NPointerType) & (Ast.Col(t, root) = 3));
+  assert((Ast.Kind(t, root) = Ast.NPointerType) & (Ast.Col(t, root) = 3));
 
   (* глубокая вложенность *)
   text[0] := 0X;
-  FOR i := 1 TO 200 DO Strings.Append("POINTER TO ", text) END;
+  for i := 1 to 200 do Strings.Append("pointer to ", text) end;
   Strings.Append("T", text);
   Start(text);
   root := ParseType.Type(p);
-  ASSERT(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
-  ASSERT(Ast.Count(t) = 202);
+  assert(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
+  assert(Ast.Count(t) = 202);
 
   (* Group *)
   Start("a*, b: T; c: U");
   first := Ast.NoNode; last := Ast.NoNode;
   ParseType.Group(p, Ast.NVarDecl, 0, first, last);
-  ASSERT(~PState.Failed(p) & (PState.Kind(p) = Scan.Semicolon));
-  ASSERT((Ast.Kind(t, first) = Ast.NVarDecl) & (Ast.Val(t, first) = 1));
-  ASSERT(Ast.Next(t, first) = last);
-  ASSERT(Ast.Val(t, last) = 0);
-  ASSERT(PState.Accept(p, Scan.Semicolon));
+  assert(~PState.Failed(p) & (PState.Kind(p) = Scan.Semicolon));
+  assert((Ast.Kind(t, first) = Ast.NVarDecl) & (Ast.Val(t, first) = 1));
+  assert(Ast.Next(t, first) = last);
+  assert(Ast.Val(t, last) = 0);
+  assert(PState.Accept(p, Scan.Semicolon));
   ParseType.Group(p, Ast.NVarDecl, 0, first, last);
-  ASSERT(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
-  ASSERT(Ast.Next(t, Ast.Next(t, first)) = last);
-  Ast.GetString(t, Ast.Str(t, last), s); ASSERT(s = "c");
+  assert(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
+  assert(Ast.Next(t, Ast.Next(t, first)) = last);
+  Ast.GetString(t, Ast.Str(t, last), s); assert(s = "c");
   Start("v: T");
   first := Ast.NoNode; last := Ast.NoNode;
   ParseType.Group(p, Ast.NParam, 1, first, last);
-  ASSERT((first = last) & (Ast.Val(t, first) = 1) & (Ast.Kind(t, first) = Ast.NParam));
+  assert((first = last) & (Ast.Val(t, first) = 1) & (Ast.Kind(t, first) = Ast.NParam));
 
   (* FormalPars *)
   CheckPars("", "", "");
   CheckPars("()", "", "");
   CheckPars("(x: T)", "(param x T)", "");
-  CheckPars("(x: T; VAR y: U): R", "(param x T) (var y U)", "R");
+  CheckPars("(x: T; var y: U): R", "(param x T) (var y U)", "R");
   Start("x");
   ParseType.FormalPars(p, a, b);
-  ASSERT((a = Ast.NoNode) & (b = Ast.NoNode) & (PState.Kind(p) = Scan.Ident));
-  ASSERT(~PState.Failed(p));
+  assert((a = Ast.NoNode) & (b = Ast.NoNode) & (PState.Kind(p) = Scan.Ident));
+  assert(~PState.Failed(p));
 
   (* предел числа имён в группе *)
   text[0] := 0X;
-  FOR i := 1 TO ParseType.MaxNames - 1 DO Strings.Append("a, ", text) END;
+  for i := 1 to ParseType.MaxNames - 1 do Strings.Append("a, ", text) end;
   Strings.Append("a: T", text);
   Start(text);
   first := Ast.NoNode; last := Ast.NoNode;
   ParseType.Group(p, Ast.NVarDecl, 0, first, last);
-  ASSERT(~PState.Failed(p));
+  assert(~PState.Failed(p));
   text[0] := 0X;
-  FOR i := 1 TO ParseType.MaxNames DO Strings.Append("a, ", text) END;
+  for i := 1 to ParseType.MaxNames do Strings.Append("a, ", text) end;
   Strings.Append("a: T", text);
   Start(text);
   first := Ast.NoNode; last := Ast.NoNode;
   ParseType.Group(p, Ast.NVarDecl, 0, first, last);
-  ASSERT(PState.Failed(p) & (Diag.Errors(d) = 1));
+  assert(PState.Failed(p) & (Diag.Errors(d) = 1));
 
   (* ошибки *)
   Fails("");
   Fails("1");
-  Fails("ARRAY OF");
-  Fails("ARRAY 3 INTEGER");
-  Fails("ARRAY 3, OF T");
-  Fails("ARRAY");
-  Fails("POINTER T");
-  Fails("POINTER TO");
-  Fails("RECORD a: T");
-  Fails("RECORD x T END");
-  Fails("RECORD : T END");
-  Fails("RECORD a, : T END");
-  Fails("RECORD a: END");
-  Fails("RECORD (B) END");
-  Fails("RECORD x-: T END");
-  Fails("PROCEDURE (x)");
-  Fails("PROCEDURE (x: )");
-  Fails("PROCEDURE (x: T");
-  Fails("PROCEDURE (x: T;)");
-  Fails("PROCEDURE (): ");
-  Fails("PROCEDURE (): 1");
-  Fails("PROCEDURE (x*: T)");
-  Fails("PROCEDURE (VAR VAR x: T)");
+  Fails("array of");
+  Fails("array 3 integer");
+  Fails("array 3, of T");
+  Fails("array");
+  Fails("pointer T");
+  Fails("pointer to");
+  Fails("record a: T");
+  Fails("record x T end");
+  Fails("record : T end");
+  Fails("record a, : T end");
+  Fails("record a: end");
+  Fails("record (B) end");
+  Fails("record x-: T end");
+  Fails("procedure (x)");
+  Fails("procedure (x: )");
+  Fails("procedure (x: T");
+  Fails("procedure (x: T;)");
+  Fails("procedure (): ");
+  Fails("procedure (): 1");
+  Fails("procedure (x*: T)");
+  Fails("procedure (var var x: T)");
   Fails("$");
-  Fails("ARRAY 3 OF $");
+  Fails("array 3 of $");
   FailsAt("", 1, 1);
-  FailsAt("POINTER T", 1, 9);
-  FailsAt("RECORD (B) END", 1, 8);
-  FailsAt("RECORD x-: T END", 1, 9);
-  FailsAt("PROCEDURE (x*: T)", 1, 13);
+  FailsAt("pointer T", 1, 9);
+  FailsAt("record (B) end", 1, 8);
+  FailsAt("record x-: T end", 1, 9);
+  FailsAt("procedure (x*: T)", 1, 13);
 
   (* после остановки всё тихо *)
-  Start("POINTER T");
+  Start("pointer T");
   root := ParseType.Type(p);
-  ASSERT(PState.Failed(p) & (Diag.Errors(d) = 1));
+  assert(PState.Failed(p) & (Diag.Errors(d) = 1));
   root := ParseType.Type(p);
   first := Ast.NoNode; last := Ast.NoNode;
   ParseType.Group(p, Ast.NField, 0, first, last);
   ParseType.FormalPars(p, a, b);
-  ASSERT(Diag.Errors(d) = 1);
-  ASSERT((first = Ast.NoNode) & (last = Ast.NoNode));
+  assert(Diag.Errors(d) = 1);
+  assert((first = Ast.NoNode) & (last = Ast.NoNode));
 
   Out.String("ParseTypeTest: OK"); Out.Ln
-END ParseTypeTest.
+end ParseTypeTest.

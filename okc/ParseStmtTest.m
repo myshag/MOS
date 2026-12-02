@@ -2,106 +2,106 @@
     kind: test
     purpose: Тесты контракта ParseStmt.
 *)
-MODULE ParseStmtTest;
+module ParseStmtTest;
 
-IMPORT Ast, AstShow, Diag, Out, ParseStmt, PState, Scan, Strings;
+import Ast, AstShow, Diag, Out, ParseStmt, PState, Scan, Strings;
 
-VAR
+var
   t: Ast.Tree;
   d: Diag.List;
   p: PState.Parser;
-  s: ARRAY 4096 OF CHAR;
-  text: ARRAY 8192 OF CHAR;
-  root, first, last, i: INTEGER;
+  s: array 4096 of char;
+  text: array 8192 of char;
+  root, first, last, i: integer;
 
 (*@ purpose: Начать разбор src с новыми деревом и диагностиками; знак ` -- перевод строки.
     modifies: state
 *)
-PROCEDURE Start(src: ARRAY OF CHAR);
-  VAR j: INTEGER;
-BEGIN
-  FOR j := 0 TO LEN(src) - 1 DO
-    IF src[j] = "`" THEN src[j] := 0AX END
-  END;
+procedure Start(src: array of char);
+  var j: integer;
+begin
+  for j := 0 to len(src) - 1 do
+    if src[j] = "`" then src[j] := 0AX end
+  end;
   t := Ast.New();
   d := Diag.New();
   p := PState.New(src, t, d)
-END Start;
+end Start;
 
 (*@ purpose: Записать в out представления узлов списка с n через " | ".
     modifies: out
 *)
-PROCEDURE Items(n: INTEGER; VAR out: ARRAY OF CHAR);
-  VAR item: ARRAY 1024 OF CHAR;
-BEGIN
+procedure Items(n: integer; var out: array of char);
+  var item: array 1024 of char;
+begin
   out[0] := 0X;
   (*@ invariant -: out -- представления узлов списка до n
       variant: Ast.Count(t) - n
   *)
-  WHILE n # Ast.NoNode DO
+  while n # Ast.NoNode do
     AstShow.Render(t, n, item);
-    IF out[0] # 0X THEN Strings.Append(" | ", out) END;
+    if out[0] # 0X then Strings.Append(" | ", out) end;
     Strings.Append(item, out);
     n := Ast.Next(t, n)
-  END
-END Items;
+  end
+end Items;
 
 (*@ purpose: Проверить, что последовательность src разобрана до конца текста и даёт список
       узлов с представлением expected.
     modifies: state
 *)
-PROCEDURE Check(src, expected: ARRAY OF CHAR);
-BEGIN
+procedure Check(src, expected: array of char);
+begin
   Start(src);
   root := ParseStmt.Seq(p);
-  ASSERT(~PState.Failed(p));
-  ASSERT(PState.Kind(p) = Scan.Eof);
-  ASSERT(Diag.Errors(d) = 0);
+  assert(~PState.Failed(p));
+  assert(PState.Kind(p) = Scan.Eof);
+  assert(Diag.Errors(d) = 0);
   Items(root, s);
-  ASSERT(s = expected)
-END Check;
+  assert(s = expected)
+end Check;
 
 (*@ purpose: Проверить, что разбор src дошёл до лексемы вида kind без ошибок.
     modifies: state
 *)
-PROCEDURE Stops(src: ARRAY OF CHAR; kind: INTEGER; expected: ARRAY OF CHAR);
-BEGIN
+procedure Stops(src: array of char; kind: integer; expected: array of char);
+begin
   Start(src);
   root := ParseStmt.Seq(p);
-  ASSERT(~PState.Failed(p));
-  ASSERT(PState.Kind(p) = kind);
+  assert(~PState.Failed(p));
+  assert(PState.Kind(p) = kind);
   Items(root, s);
-  ASSERT(s = expected)
-END Stops;
+  assert(s = expected)
+end Stops;
 
 (*@ purpose: Проверить, что разбор src остановлен ровно одной ошибкой в позиции (line, col).
     modifies: state
 *)
-PROCEDURE FailsAt(src: ARRAY OF CHAR; line, col: INTEGER);
-BEGIN
+procedure FailsAt(src: array of char; line, col: integer);
+begin
   Start(src);
   root := ParseStmt.Seq(p);
-  ASSERT(PState.Failed(p));
-  ASSERT(Diag.Errors(d) = 1);
-  ASSERT((Diag.Line(d, 0) = line) & (Diag.Col(d, 0) = col))
-END FailsAt;
+  assert(PState.Failed(p));
+  assert(Diag.Errors(d) = 1);
+  assert((Diag.Line(d, 0) = line) & (Diag.Col(d, 0) = col))
+end FailsAt;
 
 (*@ purpose: Проверить, что разбор src остановлен ровно одной ошибкой.
     modifies: state
 *)
-PROCEDURE Fails(src: ARRAY OF CHAR);
-BEGIN
+procedure Fails(src: array of char);
+begin
   Start(src);
   root := ParseStmt.Seq(p);
-  ASSERT(PState.Failed(p));
-  ASSERT(Diag.Errors(d) = 1)
-END Fails;
+  assert(PState.Failed(p));
+  assert(Diag.Errors(d) = 1)
+end Fails;
 
-BEGIN
+begin
   (* пусто *)
   Start("");
-  ASSERT(ParseStmt.Seq(p) = Ast.NoNode);
-  ASSERT(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
+  assert(ParseStmt.Seq(p) = Ast.NoNode);
+  assert(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
   Check(";", "");
   Check(";;;", "");
 
@@ -115,108 +115,108 @@ BEGIN
   Check("x := 1; y := 2", "(:= x 1) | (:= y 2)");
   Check("x := 1;; y := 2;", "(:= x 1) | (:= y 2)");
 
-  (* IF *)
-  Check("IF a THEN x := 1 END", "(if a (seq (:= x 1)))");
-  Check("IF a THEN x := 1 ELSE y := 2 END", "(if a (seq (:= x 1)) (seq (:= y 2)))");
-  Check("IF a THEN x := 1 ELSIF b THEN y := 2 ELSE z := 3 END",
+  (* if *)
+  Check("if a then x := 1 end", "(if a (seq (:= x 1)))");
+  Check("if a then x := 1 else y := 2 end", "(if a (seq (:= x 1)) (seq (:= y 2)))");
+  Check("if a then x := 1 elsif b then y := 2 else z := 3 end",
     "(if a (seq (:= x 1)) (seq (if b (seq (:= y 2)) (seq (:= z 3)))))");
-  Check("IF a THEN END", "(if a (seq))");
-  Check("IF a THEN ELSIF b THEN END", "(if a (seq) (seq (if b (seq))))");
-  Check("IF a THEN x := 1; y := 2 END", "(if a (seq (:= x 1) (:= y 2)))");
+  Check("if a then end", "(if a (seq))");
+  Check("if a then elsif b then end", "(if a (seq) (seq (if b (seq))))");
+  Check("if a then x := 1; y := 2 end", "(if a (seq (:= x 1) (:= y 2)))");
 
-  (* CASE *)
-  Check("CASE x OF 1: a := 1 | 2, 3..5: b := 2 ELSE c := 3 END",
+  (* case *)
+  Check("case x of 1: a := 1 | 2, 3..5: b := 2 else c := 3 end",
     "(case x (arm (.. 1) (seq (:= a 1))) (arm (.. 2) (.. 3 5) (seq (:= b 2))) (else (:= c 3)))");
-  Check("CASE x OF ELSE END", "(case x (else))");
-  Check("CASE x OF | 1: a := 1 | ELSE END", "(case x (arm (.. 1) (seq (:= a 1))) (else))");
-  Check("CASE k OF Scan.Plus: a := 1 ELSE END",
+  Check("case x of else end", "(case x (else))");
+  Check("case x of | 1: a := 1 | else end", "(case x (arm (.. 1) (seq (:= a 1))) (else))");
+  Check("case k of Scan.Plus: a := 1 else end",
     "(case k (arm (.. (. Scan Plus)) (seq (:= a 1))) (else))");
-  Check("CASE x OF 1: ELSE END", "(case x (arm (.. 1) (seq)) (else))");
+  Check("case x of 1: else end", "(case x (arm (.. 1) (seq)) (else))");
 
   (* циклы *)
-  Check("WHILE i < n DO i := i + 1 END", "(while (< i n) (seq (:= i (+ i 1))))");
-  Check("REPEAT x := 1 UNTIL a", "(repeat (seq (:= x 1)) a)");
-  Check("REPEAT UNTIL a", "(repeat (seq) a)");
-  Check("FOR i := 0 TO 9 DO s := s + i END", "(for i 0 9 (seq (:= s (+ s i))))");
-  Check("FOR i := 9 TO 0 BY -1 DO END", "(for i 9 0 (- 1) (seq))");
+  Check("while i < n do i := i + 1 end", "(while (< i n) (seq (:= i (+ i 1))))");
+  Check("repeat x := 1 until a", "(repeat (seq (:= x 1)) a)");
+  Check("repeat until a", "(repeat (seq) a)");
+  Check("for i := 0 to 9 do s := s + i end", "(for i 0 9 (seq (:= s (+ s i))))");
+  Check("for i := 9 to 0 by -1 do end", "(for i 9 0 (- 1) (seq))");
 
-  (* RETURN *)
-  Check("RETURN", "(return)");
-  Check("RETURN x + 1", "(return (+ x 1))");
-  Check("IF a THEN RETURN END", "(if a (seq (return)))");
-  Check("RETURN; x := 1", "(return) | (:= x 1)");
+  (* return *)
+  Check("return", "(return)");
+  Check("return x + 1", "(return (+ x 1))");
+  Check("if a then return end", "(if a (seq (return)))");
+  Check("return; x := 1", "(return) | (:= x 1)");
 
   (* вложенность *)
-  Check("WHILE a DO IF b THEN x := 1 END; y := 2 END",
+  Check("while a do if b then x := 1 end; y := 2 end",
     "(while a (seq (if b (seq (:= x 1))) (:= y 2)))");
 
   (* аннотации *)
   Check("(*@ a: b *) x := 1", '(@ " a: b ") | (:= x 1)');
   Check("x := 1 (*@ c: d *)", '(:= x 1) | (@ " c: d ")');
   Check("(*@ a: b *)", '(@ " a: b ")');
-  Check("(*@ e: f *) WHILE a DO (*@ g: h *) x := 1 END",
+  Check("(*@ e: f *) while a do (*@ g: h *) x := 1 end",
     '(@ " e: f ") | (while a (seq (@ " g: h ") (:= x 1)))');
-  Check("IF a THEN x := 1 (*@ e: f *) END", '(if a (seq (:= x 1) (@ " e: f ")))');
+  Check("if a then x := 1 (*@ e: f *) end", '(if a (seq (:= x 1) (@ " e: f ")))');
   Check("x := 1; (*@ a: b *) (*@ c: d *) y := 2",
     '(:= x 1) | (@ " a: b ") | (@ " c: d ") | (:= y 2)');
-  ASSERT(PState.PendingCount(p) = 0);
+  assert(PState.PendingCount(p) = 0);
 
   (* остановка на завершающем слове; остаток текста не потребляется *)
-  Stops("x := 1 END", Scan.KwEnd, "(:= x 1)");
-  Stops("x := 1 ELSE", Scan.KwElse, "(:= x 1)");
-  Stops("x := 1 UNTIL", Scan.KwUntil, "(:= x 1)");
+  Stops("x := 1 end", Scan.KwEnd, "(:= x 1)");
+  Stops("x := 1 else", Scan.KwElse, "(:= x 1)");
+  Stops("x := 1 until", Scan.KwUntil, "(:= x 1)");
   Stops("x := 1 | y", Scan.Bar, "(:= x 1)");
   Stops("x := 1 y := 2", Scan.Ident, "(:= x 1)");
-  Stops("RETURN 1 2", Scan.Int, "(return 1)");
-  Stops("END", Scan.KwEnd, "");
+  Stops("return 1 2", Scan.Int, "(return 1)");
+  Stops("end", Scan.KwEnd, "");
 
   (* позиции *)
   Start("  x := 1");
   root := ParseStmt.Seq(p);
-  ASSERT((Ast.Kind(t, root) = Ast.NAssign) & (Ast.Line(t, root) = 1) & (Ast.Col(t, root) = 5));
+  assert((Ast.Kind(t, root) = Ast.NAssign) & (Ast.Line(t, root) = 1) & (Ast.Col(t, root) = 5));
   Start("`  p(1)");
   root := ParseStmt.Seq(p);
-  ASSERT((Ast.Kind(t, root) = Ast.NCallStmt) & (Ast.Line(t, root) = 2) & (Ast.Col(t, root) = 3));
-  ASSERT(Ast.Val(t, root) = 1);
-  Start("IF a THEN ELSIF b THEN END");
+  assert((Ast.Kind(t, root) = Ast.NCallStmt) & (Ast.Line(t, root) = 2) & (Ast.Col(t, root) = 3));
+  assert(Ast.Val(t, root) = 1);
+  Start("if a then elsif b then end");
   root := ParseStmt.Seq(p);
-  ASSERT((Ast.Kind(t, root) = Ast.NIf) & (Ast.Col(t, root) = 1));
-  ASSERT(Ast.Col(t, Ast.Child(t, root, 2)) = 11);
-  Start("CASE x OF 1: ELSE END");
+  assert((Ast.Kind(t, root) = Ast.NIf) & (Ast.Col(t, root) = 1));
+  assert(Ast.Col(t, Ast.Child(t, root, 2)) = 11);
+  Start("case x of 1: else end");
   root := ParseStmt.Seq(p);
-  ASSERT(Ast.Col(t, Ast.Child(t, root, 1)) = 11);
-  Start("FOR i := 0 TO 1 DO END");
+  assert(Ast.Col(t, Ast.Child(t, root, 1)) = 11);
+  Start("for i := 0 to 1 do end");
   root := ParseStmt.Seq(p);
-  Ast.GetString(t, Ast.Str(t, root), s); ASSERT(s = "i");
-  ASSERT((Ast.Col(t, root) = 1) & (Ast.Child(t, root, 2) = Ast.NoNode));
+  Ast.GetString(t, Ast.Str(t, root), s); assert(s = "i");
+  assert((Ast.Col(t, root) = 1) & (Ast.Child(t, root, 2) = Ast.NoNode));
 
   (* глубокая вложенность *)
   text[0] := 0X;
-  FOR i := 1 TO 100 DO Strings.Append("IF a THEN ", text) END;
+  for i := 1 to 100 do Strings.Append("if a then ", text) end;
   Strings.Append("x := 1", text);
-  FOR i := 1 TO 100 DO Strings.Append(" END", text) END;
+  for i := 1 to 100 do Strings.Append(" end", text) end;
   Start(text);
   root := ParseStmt.Seq(p);
-  ASSERT(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
-  ASSERT(Ast.Count(t) = 204);
+  assert(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
+  assert(Ast.Count(t) = 204);
 
   (* AppendAnnots *)
   Start("(*@ a: b *) (*@ c: d *) x");
   first := Ast.NoNode; last := Ast.NoNode;
   ParseStmt.AppendAnnots(p, first, last);
-  ASSERT((first # Ast.NoNode) & (Ast.Next(t, first) = last) & (first # last));
-  ASSERT(PState.PendingCount(p) = 0);
+  assert((first # Ast.NoNode) & (Ast.Next(t, first) = last) & (first # last));
+  assert(PState.PendingCount(p) = 0);
   ParseStmt.AppendAnnots(p, first, last);
-  ASSERT(Ast.Next(t, last) = Ast.NoNode);
+  assert(Ast.Next(t, last) = Ast.NoNode);
   Start("x");
   first := Ast.NoNode; last := Ast.NoNode;
   ParseStmt.AppendAnnots(p, first, last);
-  ASSERT((first = Ast.NoNode) & (last = Ast.NoNode));
+  assert((first = Ast.NoNode) & (last = Ast.NoNode));
 
   (* запрещённые конструкции *)
-  FailsAt("LOOP END", 1, 1);
-  FailsAt("x := 1; EXIT", 1, 9);
-  FailsAt("WITH x: T DO END", 1, 1);
+  FailsAt("loop end", 1, 1);
+  FailsAt("x := 1; exit", 1, 9);
+  FailsAt("with x: T do end", 1, 1);
 
   (* ошибки *)
   Fails("x :=");
@@ -225,45 +225,45 @@ BEGIN
   Fails("x := )");
   Fails("p(");
   Fails("p(1");
-  Fails("IF a x END");
-  Fails("IF a THEN x := 1");
-  Fails("IF THEN END");
-  Fails("IF a THEN ELSIF END");
-  Fails("IF a THEN ELSE");
-  Fails("CASE x OF 1 a END");
-  Fails("CASE x OF 1: a := 1 END");
-  Fails("CASE OF ELSE END");
-  Fails("CASE x ELSE END");
-  Fails("CASE x OF 1: ELSE");
-  Fails("CASE x OF 1,: ELSE END");
-  Fails("WHILE a END");
-  Fails("WHILE a DO");
-  Fails("WHILE DO END");
-  Fails("REPEAT x := 1");
-  Fails("REPEAT UNTIL");
-  Fails("FOR := 1 TO 2 DO END");
-  Fails("FOR i = 1 TO 2 DO END");
-  Fails("FOR i := 1 DO END");
-  Fails("FOR i := 1 TO 2 BY DO END");
-  Fails("FOR i := 1 TO 2 DO");
-  Fails("FOR a.b := 1 TO 2 DO END");
-  Fails("RETURN )");
+  Fails("if a x end");
+  Fails("if a then x := 1");
+  Fails("if then end");
+  Fails("if a then elsif end");
+  Fails("if a then else");
+  Fails("case x of 1 a end");
+  Fails("case x of 1: a := 1 end");
+  Fails("case of else end");
+  Fails("case x else end");
+  Fails("case x of 1: else");
+  Fails("case x of 1,: else end");
+  Fails("while a end");
+  Fails("while a do");
+  Fails("while do end");
+  Fails("repeat x := 1");
+  Fails("repeat until");
+  Fails("for := 1 to 2 do end");
+  Fails("for i = 1 to 2 do end");
+  Fails("for i := 1 do end");
+  Fails("for i := 1 to 2 by do end");
+  Fails("for i := 1 to 2 do");
+  Fails("for a.b := 1 to 2 do end");
+  Fails("return )");
   Fails("$");
   Fails("x := 1 $");
   FailsAt("x := ;", 1, 6);
   FailsAt("1 := 2", 1, 1);
-  FailsAt("IF a THEN", 1, 10);
-  FailsAt("CASE x OF 1: a := 1 END", 1, 21);
+  FailsAt("if a then", 1, 10);
+  FailsAt("case x of 1: a := 1 end", 1, 21);
 
   (* после остановки всё тихо *)
   Start("x := ;");
   root := ParseStmt.Seq(p);
-  ASSERT(PState.Failed(p) & (Diag.Errors(d) = 1));
+  assert(PState.Failed(p) & (Diag.Errors(d) = 1));
   root := ParseStmt.Seq(p);
-  ASSERT(root = Ast.NoNode);
+  assert(root = Ast.NoNode);
   first := Ast.NoNode; last := Ast.NoNode;
   ParseStmt.AppendAnnots(p, first, last);
-  ASSERT((first = Ast.NoNode) & (Diag.Errors(d) = 1));
+  assert((first = Ast.NoNode) & (Diag.Errors(d) = 1));
 
   Out.String("ParseStmtTest: OK"); Out.Ln
-END ParseStmtTest.
+end ParseStmtTest.

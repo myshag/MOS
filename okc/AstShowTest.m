@@ -2,44 +2,44 @@
     kind: test
     purpose: Тесты контракта AstShow.
 *)
-MODULE AstShowTest;
+module AstShowTest;
 
-IMPORT Ast, AstShow, Out, Scan;
+import Ast, AstShow, Out, Scan;
 
-VAR
+var
   t: Ast.Tree;
-  s: ARRAY 256 OF CHAR;
-  small: ARRAY 4 OF CHAR;
-  a, b, c, n, m: INTEGER;
+  s: array 256 of char;
+  small: array 4 of char;
+  a, b, c, n, m: integer;
 
 (*@ purpose: Создать узел вида kind со строкой str.
     modifies: state
 *)
-PROCEDURE Mk(kind: INTEGER; str: ARRAY OF CHAR): INTEGER;
-  VAR n: INTEGER;
-BEGIN
+procedure Mk(kind: integer; str: array of char): integer;
+  var n: integer;
+begin
   n := Ast.Add(t, kind, 1, 1);
-  IF str # "" THEN Ast.SetStr(t, n, Ast.AddString(t, str)) END;
-  RETURN n
-END Mk;
+  if str # "" then Ast.SetStr(t, n, Ast.AddString(t, str)) end;
+  return n
+end Mk;
 
 (*@ purpose: Проверить представление узла n.
     modifies: state
 *)
-PROCEDURE Check(n: INTEGER; expected: ARRAY OF CHAR);
-BEGIN
+procedure Check(n: integer; expected: array of char);
+begin
   AstShow.Render(t, n, s);
-  ASSERT(s = expected)
-END Check;
+  assert(s = expected)
+end Check;
 
-BEGIN
+begin
   t := Ast.New();
 
   (* листья *)
   Check(Mk(Ast.NIdent, "abc"), "abc");
   n := Mk(Ast.NIntLit, ""); Ast.SetVal(t, n, 0); Check(n, "0");
   n := Mk(Ast.NIntLit, ""); Ast.SetVal(t, n, 2147483648); Check(n, "2147483648");
-  n := Mk(Ast.NIntLit, ""); Ast.SetVal(t, n, MAX(LONGINT)); Check(n, "9223372036854775807");
+  n := Mk(Ast.NIntLit, ""); Ast.SetVal(t, n, max(longint)); Check(n, "9223372036854775807");
   n := Mk(Ast.NIntLit, ""); Ast.SetVal(t, n, -5); Check(n, "-5");
   Check(Mk(Ast.NRealLit, "1.5E3"), "1.5E3");
   n := Mk(Ast.NCharLit, ""); Ast.SetVal(t, n, 65); Check(n, "#65");
@@ -108,27 +108,27 @@ BEGIN
   Check(n, "([] p q ?)");
 
   (* типы, поля, параметры *)
-  a := Mk(Ast.NIdent, "INTEGER");
+  a := Mk(Ast.NIdent, "integer");
   b := Mk(Ast.NIntLit, ""); Ast.SetVal(t, b, 10);
   n := Mk(Ast.NArrayType, ""); Ast.SetChild(t, n, 0, b); Ast.SetChild(t, n, 1, a);
-  Check(n, "(array 10 INTEGER)");
+  Check(n, "(array 10 integer)");
   n := Mk(Ast.NArrayType, ""); Ast.SetChild(t, n, 1, a);
-  Check(n, "(array INTEGER)");
+  Check(n, "(array integer)");
   m := Mk(Ast.NPointerType, ""); Ast.SetChild(t, m, 0, a);
-  Check(m, "(pointer INTEGER)");
+  Check(m, "(pointer integer)");
   c := Mk(Ast.NField, "x"); Ast.SetChild(t, c, 0, a); Ast.SetVal(t, c, 1);
-  Check(c, "(field x* INTEGER)");
+  Check(c, "(field x* integer)");
   b := Mk(Ast.NField, "y"); Ast.SetChild(t, b, 0, a);
   Ast.SetNext(t, c, b);
   n := Mk(Ast.NRecordType, ""); Ast.SetChild(t, n, 0, c);
-  Check(n, "(record (field x* INTEGER) (field y INTEGER))");
+  Check(n, "(record (field x* integer) (field y integer))");
   n := Mk(Ast.NRecordType, "");
   Check(n, "(record)");
   b := Mk(Ast.NParam, "v"); Ast.SetChild(t, b, 0, a);
   c := Mk(Ast.NParam, "w"); Ast.SetChild(t, c, 0, a); Ast.SetVal(t, c, 1);
   Ast.SetNext(t, b, c);
   n := Mk(Ast.NProcType, ""); Ast.SetChild(t, n, 0, b); Ast.SetChild(t, n, 1, a);
-  Check(n, "(proc (param v INTEGER) (var w INTEGER) INTEGER)");
+  Check(n, "(proc (param v integer) (var w integer) integer)");
   n := Mk(Ast.NProcType, "");
   Check(n, "(proc)");
 
@@ -170,7 +170,7 @@ BEGIN
   Check(Ast.Count(t) + 5, "?");
   n := Mk(Ast.NIdent, "abcdefghij");
   AstShow.Render(t, n, small);
-  ASSERT(small = "abc");
+  assert(small = "abc");
 
   Out.String("AstShowTest: OK"); Out.Ln
-END AstShowTest.
+end AstShowTest.

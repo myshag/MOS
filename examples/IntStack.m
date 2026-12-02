@@ -3,90 +3,90 @@
     purpose: Стек целых чисел ограниченной ёмкости Capacity.
     invariant 100: Valid
 *)
-MODULE IntStack;
+module IntStack;
 
-CONST
+const
   Capacity* = 64;
 
-TYPE
-  Stack* = POINTER TO StackDesc;
-  StackDesc = RECORD
-    n: INTEGER;                       (* число занятых ячеек *)
-    a: ARRAY Capacity OF INTEGER      (* a[0..n) -- содержимое, вершина a[n-1] *)
-  END;
+type
+  Stack* = pointer to StackDesc;
+  StackDesc = record
+    n: integer;                       (* число занятых ячеек *)
+    a: array Capacity of integer      (* a[0..n) -- содержимое, вершина a[n-1] *)
+  end;
 
 (*@ purpose: Инвариант типа: счётчик в пределах ёмкости.
     modifies: -
 *)
-PROCEDURE Valid(s: Stack): BOOLEAN;
-BEGIN
-  RETURN (s # NIL) & (s.n >= 0) & (s.n <= Capacity)
-END Valid;
+procedure Valid(s: Stack): boolean;
+begin
+  return (s # nil) & (s.n >= 0) & (s.n <= Capacity)
+end Valid;
 
 (*@ purpose: Число элементов в стеке.
-    pre 20: s # NIL
+    pre 20: s # nil
     post 60: (result >= 0) & (result <= Capacity)
     modifies: -
     example: Size(New()) = 0
 *)
-PROCEDURE Size*(s: Stack): INTEGER;
-  VAR result: INTEGER;
-BEGIN
-  ASSERT(s # NIL, 20);
+procedure Size*(s: Stack): integer;
+  var result: integer;
+begin
+  assert(s # nil, 20);
   result := s.n;
-  ASSERT((result >= 0) & (result <= Capacity), 60);
-  RETURN result
-END Size;
+  assert((result >= 0) & (result <= Capacity), 60);
+  return result
+end Size;
 
 (*@ purpose: Стек заполнен, Push недопустим.
-    pre 20: s # NIL
+    pre 20: s # nil
     post 60: result = (Size(s) = Capacity)
     modifies: -
-    example: IsFull(New()) = FALSE
+    example: IsFull(New()) = false
 *)
-PROCEDURE IsFull*(s: Stack): BOOLEAN;
-  VAR result: BOOLEAN;
-BEGIN
-  ASSERT(s # NIL, 20);
+procedure IsFull*(s: Stack): boolean;
+  var result: boolean;
+begin
+  assert(s # nil, 20);
   result := s.n = Capacity;
-  ASSERT(result = (Size(s) = Capacity), 60);
-  RETURN result
-END IsFull;
+  assert(result = (Size(s) = Capacity), 60);
+  return result
+end IsFull;
 
 (*@ purpose: Значение на вершине стека без его снятия.
-    pre 20: s # NIL
+    pre 20: s # nil
     pre 21: Size(s) > 0
     modifies: -
     example: после Push(s, 7): Top(s) = 7
 *)
-PROCEDURE Top*(s: Stack): INTEGER;
-  VAR result: INTEGER;
-BEGIN
-  ASSERT(s # NIL, 20);
-  ASSERT(Size(s) > 0, 21);
+procedure Top*(s: Stack): integer;
+  var result: integer;
+begin
+  assert(s # nil, 20);
+  assert(Size(s) > 0, 21);
   result := s.a[s.n - 1];
-  RETURN result
-END Top;
+  return result
+end Top;
 
 (*@ purpose: Создать пустой стек.
-    post 60: result # NIL
+    post 60: result # nil
     post 61: Size(result) = 0
     modifies: -
     example: Size(New()) = 0
 *)
-PROCEDURE New*(): Stack;
-  VAR result: Stack;
-BEGIN
-  NEW(result);
+procedure New*(): Stack;
+  var result: Stack;
+begin
+  new(result);
   result.n := 0;
-  ASSERT(result # NIL, 60);
-  ASSERT(Size(result) = 0, 61);
-  ASSERT(Valid(result), 100);
-  RETURN result
-END New;
+  assert(result # nil, 60);
+  assert(Size(result) = 0, 61);
+  assert(Valid(result), 100);
+  return result
+end New;
 
 (*@ purpose: Положить x на вершину стека.
-    pre 20: s # NIL
+    pre 20: s # nil
     pre 21: ~IsFull(s)
     old oldSize: Size(s)
     post 60: Size(s) = oldSize + 1
@@ -95,21 +95,21 @@ END New;
     modifies: s^
     example: Push(s, 7) на пустом s: Size(s) = 1, Top(s) = 7
 *)
-PROCEDURE Push*(s: Stack; x: INTEGER);
-  VAR oldSize: INTEGER;
-BEGIN
-  ASSERT(s # NIL, 20);
-  ASSERT(~IsFull(s), 21);
+procedure Push*(s: Stack; x: integer);
+  var oldSize: integer;
+begin
+  assert(s # nil, 20);
+  assert(~IsFull(s), 21);
   oldSize := Size(s);
   s.a[s.n] := x;
-  INC(s.n);
-  ASSERT(Size(s) = oldSize + 1, 60);
-  ASSERT(Top(s) = x, 61);
-  ASSERT(Valid(s), 100)
-END Push;
+  inc(s.n);
+  assert(Size(s) = oldSize + 1, 60);
+  assert(Top(s) = x, 61);
+  assert(Valid(s), 100)
+end Push;
 
 (*@ purpose: Снять значение с вершины стека в x.
-    pre 20: s # NIL
+    pre 20: s # nil
     pre 21: Size(s) > 0
     old oldSize: Size(s)
     old oldTop: Top(s)
@@ -118,18 +118,18 @@ END Push;
     modifies: s^, x
     example: Push(s, 7); Pop(s, x): x = 7, Size(s) = 0
 *)
-PROCEDURE Pop*(s: Stack; VAR x: INTEGER);
-  VAR oldSize, oldTop: INTEGER;
-BEGIN
-  ASSERT(s # NIL, 20);
-  ASSERT(Size(s) > 0, 21);
+procedure Pop*(s: Stack; var x: integer);
+  var oldSize, oldTop: integer;
+begin
+  assert(s # nil, 20);
+  assert(Size(s) > 0, 21);
   oldSize := Size(s);
   oldTop := Top(s);
-  DEC(s.n);
+  dec(s.n);
   x := s.a[s.n];
-  ASSERT(Size(s) = oldSize - 1, 60);
-  ASSERT(x = oldTop, 61);
-  ASSERT(Valid(s), 100)
-END Pop;
+  assert(Size(s) = oldSize - 1, 60);
+  assert(x = oldTop, 61);
+  assert(Valid(s), 100)
+end Pop;
 
-END IntStack.
+end IntStack.

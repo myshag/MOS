@@ -2,99 +2,99 @@
     kind: test
     purpose: Тесты контракта ParseExpr.
 *)
-MODULE ParseExprTest;
+module ParseExprTest;
 
-IMPORT Ast, AstShow, Diag, Out, ParseExpr, PState, Scan, Strings;
+import Ast, AstShow, Diag, Out, ParseExpr, PState, Scan, Strings;
 
-VAR
+var
   t: Ast.Tree;
   d: Diag.List;
   p: PState.Parser;
-  s: ARRAY 4096 OF CHAR;
-  text: ARRAY 4096 OF CHAR;
-  root, i: INTEGER;
+  s: array 4096 of char;
+  text: array 4096 of char;
+  root, i: integer;
 
 (*@ purpose: Начать разбор src с новыми деревом и диагностиками; знак ` -- перевод строки.
     modifies: state
 *)
-PROCEDURE Start(src: ARRAY OF CHAR);
-  VAR j: INTEGER;
-BEGIN
-  FOR j := 0 TO LEN(src) - 1 DO
-    IF src[j] = "`" THEN src[j] := 0AX END
-  END;
+procedure Start(src: array of char);
+  var j: integer;
+begin
+  for j := 0 to len(src) - 1 do
+    if src[j] = "`" then src[j] := 0AX end
+  end;
   t := Ast.New();
   d := Diag.New();
   p := PState.New(src, t, d)
-END Start;
+end Start;
 
 (*@ purpose: Проверить, что выражение src разобрано без ошибок до конца текста и
       даёт представление expected.
     modifies: state
 *)
-PROCEDURE Check(src, expected: ARRAY OF CHAR);
-BEGIN
+procedure Check(src, expected: array of char);
+begin
   Start(src);
   root := ParseExpr.Expr(p);
-  ASSERT(~PState.Failed(p));
-  ASSERT(PState.Kind(p) = Scan.Eof);
-  ASSERT(Diag.Errors(d) = 0);
+  assert(~PState.Failed(p));
+  assert(PState.Kind(p) = Scan.Eof);
+  assert(Diag.Errors(d) = 0);
   AstShow.Render(t, root, s);
-  ASSERT(s = expected)
-END Check;
+  assert(s = expected)
+end Check;
 
 (*@ purpose: Проверить, что разбор выражения src остановлен ровно одной ошибкой.
     modifies: state
 *)
-PROCEDURE Fails(src: ARRAY OF CHAR);
-BEGIN
+procedure Fails(src: array of char);
+begin
   Start(src);
   root := ParseExpr.Expr(p);
-  ASSERT(PState.Failed(p));
-  ASSERT(Diag.Errors(d) = 1)
-END Fails;
+  assert(PState.Failed(p));
+  assert(Diag.Errors(d) = 1)
+end Fails;
 
 (*@ purpose: Проверить, что Fails с ошибкой в позиции (line, col).
     modifies: state
 *)
-PROCEDURE FailsAt(src: ARRAY OF CHAR; line, col: INTEGER);
-BEGIN
+procedure FailsAt(src: array of char; line, col: integer);
+begin
   Fails(src);
-  ASSERT((Diag.Line(d, 0) = line) & (Diag.Col(d, 0) = col))
-END FailsAt;
+  assert((Diag.Line(d, 0) = line) & (Diag.Col(d, 0) = col))
+end FailsAt;
 
 (*@ purpose: Проверить, что выражение src разобрано, но в тексте остались лексемы.
     modifies: state
 *)
-PROCEDURE Leftover(src, expected: ARRAY OF CHAR);
-BEGIN
+procedure Leftover(src, expected: array of char);
+begin
   Start(src);
   root := ParseExpr.Expr(p);
-  ASSERT(~PState.Failed(p));
-  ASSERT(PState.Kind(p) # Scan.Eof);
+  assert(~PState.Failed(p));
+  assert(PState.Kind(p) # Scan.Eof);
   AstShow.Render(t, root, s);
-  ASSERT(s = expected)
-END Leftover;
+  assert(s = expected)
+end Leftover;
 
 (*@ purpose: Склеить представления элементов списка, начиная с n, через " | ".
     modifies: s
 *)
-PROCEDURE ShowItems(n: INTEGER; VAR out: ARRAY OF CHAR);
-  VAR item: ARRAY 256 OF CHAR;
-BEGIN
+procedure ShowItems(n: integer; var out: array of char);
+  var item: array 256 of char;
+begin
   out[0] := 0X;
   (*@ invariant -: out -- представления элементов до n
       variant: Ast.Count(t) - n
   *)
-  WHILE n # Ast.NoNode DO
+  while n # Ast.NoNode do
     AstShow.Render(t, n, item);
-    IF out[0] # 0X THEN Strings.Append(" | ", out) END;
+    if out[0] # 0X then Strings.Append(" | ", out) end;
     Strings.Append(item, out);
     n := Ast.Next(t, n)
-  END
-END ShowItems;
+  end
+end ShowItems;
 
-BEGIN
+begin
   (* литералы *)
   Check("42", "42");
   Check("0", "0");
@@ -105,7 +105,7 @@ BEGIN
   Check("'ab'", '"ab"');
   Check('"x y"', '"x y"');
   Check("''", '""');
-  Check("NIL", "nil");
+  Check("nil", "nil");
 
   (* имена и обозначения *)
   Check("x", "x");
@@ -130,10 +130,10 @@ BEGIN
   Check("a + b * c", "(+ a (* b c))");
   Check("a * b + c", "(+ (* a b) c)");
   Check("a - b - c", "(- (- a b) c)");
-  Check("a / b DIV c MOD d", "(mod (div (/ a b) c) d)");
-  Check("a OR b & c", "(or a (& b c))");
-  Check("a & b OR c", "(or (& a b) c)");
-  Check("a + b OR c", "(or (+ a b) c)");
+  Check("a / b div c mod d", "(mod (div (/ a b) c) d)");
+  Check("a or b & c", "(or a (& b c))");
+  Check("a & b or c", "(or (& a b) c)");
+  Check("a + b or c", "(or (+ a b) c)");
   Check("-a + b", "(+ (- a) b)");
   Check("-a * b", "(- (* a b))");
   Check("+a", "(+ a)");
@@ -150,7 +150,7 @@ BEGIN
   Check("a <= b", "(<= a b)");
   Check("a > b", "(> a b)");
   Check("a >= b", "(>= a b)");
-  Check("a IN s", "(in a s)");
+  Check("a in s", "(in a s)");
   Check("a + 1 = b * 2", "(= (+ a 1) (* b 2))");
 
   (* множества *)
@@ -163,87 +163,87 @@ BEGIN
   Check("  a`  +  b  ", "(+ a b)");
   Check("a (* c *) + b", "(+ a b)");
   Check("a (*@ x: y *) + b", "(+ a b)");
-  ASSERT(PState.PendingCount(p) = 1);
+  assert(PState.PendingCount(p) = 1);
 
   (* позиции узлов: операции и вызовы -- в месте знака *)
   Start("x + y");
   root := ParseExpr.Expr(p);
-  ASSERT((Ast.Line(t, root) = 1) & (Ast.Col(t, root) = 3));
-  ASSERT(Ast.Count(t) = 4);
+  assert((Ast.Line(t, root) = 1) & (Ast.Col(t, root) = 3));
+  assert(Ast.Count(t) = 4);
   Start("f(x)");
   root := ParseExpr.Expr(p);
-  ASSERT((Ast.Kind(t, root) = Ast.NCall) & (Ast.Col(t, root) = 2));
+  assert((Ast.Kind(t, root) = Ast.NCall) & (Ast.Col(t, root) = 2));
   Start("a.b");
   root := ParseExpr.Expr(p);
-  ASSERT((Ast.Kind(t, root) = Ast.NSelect) & (Ast.Col(t, root) = 2));
+  assert((Ast.Kind(t, root) = Ast.NSelect) & (Ast.Col(t, root) = 2));
   Start("a`  b");
   root := ParseExpr.Expr(p);
-  ASSERT(Ast.Count(t) = 2);
+  assert(Ast.Count(t) = 2);
 
   (* глубокая вложенность и длинные цепочки *)
-  FOR i := 0 TO 499 DO text[i] := "(" END;
+  for i := 0 to 499 do text[i] := "(" end;
   text[500] := "x";
-  FOR i := 501 TO 1000 DO text[i] := ")" END;
+  for i := 501 to 1000 do text[i] := ")" end;
   text[1001] := 0X;
   Check(text, "x");
   text[0] := 0X;
-  FOR i := 1 TO 300 DO Strings.Append("a+", text) END;
+  for i := 1 to 300 do Strings.Append("a+", text) end;
   Strings.Append("b", text);
   Start(text);
   root := ParseExpr.Expr(p);
-  ASSERT(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
-  ASSERT(Ast.Count(t) = 602);
+  assert(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
+  assert(Ast.Count(t) = 602);
 
   (* Designator не принимает скобку вызова *)
   Start("f(x)");
   root := ParseExpr.Designator(p);
-  ASSERT(PState.Kind(p) = Scan.LParen);
+  assert(PState.Kind(p) = Scan.LParen);
   AstShow.Render(t, root, s);
-  ASSERT(s = "f");
+  assert(s = "f");
   Start("a.b[i]^ := 1");
   root := ParseExpr.Designator(p);
-  ASSERT(PState.Kind(p) = Scan.Becomes);
+  assert(PState.Kind(p) = Scan.Becomes);
   AstShow.Render(t, root, s);
-  ASSERT(s = "(^ ([] (. a b) i))");
+  assert(s = "(^ ([] (. a b) i))");
 
   (* ExprList *)
   Start("a, b + 1, c(x)");
   root := ParseExpr.ExprList(p);
-  ASSERT(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
+  assert(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
   ShowItems(root, s);
-  ASSERT(s = "a | (+ b 1) | (call c x)");
+  assert(s = "a | (+ b 1) | (call c x)");
   Start("a");
   root := ParseExpr.ExprList(p);
   ShowItems(root, s);
-  ASSERT(s = "a");
+  assert(s = "a");
   Start("a, b )");
   root := ParseExpr.ExprList(p);
-  ASSERT(PState.Kind(p) = Scan.RParen);
+  assert(PState.Kind(p) = Scan.RParen);
 
   (* Qualident *)
   Start("T");
   root := ParseExpr.Qualident(p);
   AstShow.Render(t, root, s);
-  ASSERT(s = "T");
+  assert(s = "T");
   Start("M.T x");
   root := ParseExpr.Qualident(p);
   AstShow.Render(t, root, s);
-  ASSERT(s = "M.T");
-  ASSERT(Ast.Kind(t, root) = Ast.NIdent);
-  ASSERT(Ast.Child(t, root, 0) # Ast.NoNode);
-  ASSERT(PState.Kind(p) = Scan.Ident);
+  assert(s = "M.T");
+  assert(Ast.Kind(t, root) = Ast.NIdent);
+  assert(Ast.Child(t, root, 0) # Ast.NoNode);
+  assert(PState.Kind(p) = Scan.Ident);
   Start("M.");
   root := ParseExpr.Qualident(p);
-  ASSERT(PState.Failed(p) & (Diag.Errors(d) = 1));
+  assert(PState.Failed(p) & (Diag.Errors(d) = 1));
   Start("1");
   root := ParseExpr.Qualident(p);
-  ASSERT(PState.Failed(p) & (Diag.Errors(d) = 1));
+  assert(PState.Failed(p) & (Diag.Errors(d) = 1));
   Start("M.T");
   root := ParseExpr.Qualident(p);
-  ASSERT(~PState.Failed(p));
+  assert(~PState.Failed(p));
   Start("a.b.c");
   root := ParseExpr.Qualident(p);
-  ASSERT(~PState.Failed(p) & (PState.Kind(p) = Scan.Dot));
+  assert(~PState.Failed(p) & (PState.Kind(p) = Scan.Dot));
 
   (* остаток текста не потребляется *)
   Leftover("a b", "a");
@@ -273,14 +273,14 @@ BEGIN
   Fails("{1..}");
   Fails("{");
   Fails(")");
-  Fails("OF");
+  Fails("of");
   Fails("a = ");
-  Fails("a IN");
+  Fails("a in");
   Fails("~");
   Fails("-");
-  Fails("a OR");
+  Fails("a or");
   Fails("a & & b");
-  Fails("a IS T");
+  Fails("a is T");
   FailsAt("a + )", 1, 5);
   FailsAt("a`  + )", 2, 5);
   FailsAt("(a", 1, 3);
@@ -294,20 +294,20 @@ BEGIN
   Fails("'abc");
   Start("a (* abc");
   root := ParseExpr.Expr(p);
-  ASSERT(Diag.Errors(d) = 1);
-  ASSERT(PState.Kind(p) = Scan.Eof);
+  assert(Diag.Errors(d) = 1);
+  assert(PState.Kind(p) = Scan.Eof);
 
   (* после остановки ничего не создаётся и всё тихо *)
   Start("a + )");
   root := ParseExpr.Expr(p);
-  ASSERT(PState.Failed(p));
-  ASSERT(Diag.Errors(d) = 1);
+  assert(PState.Failed(p));
+  assert(Diag.Errors(d) = 1);
   root := ParseExpr.Expr(p);
   root := ParseExpr.Designator(p);
   root := ParseExpr.ExprList(p);
   root := ParseExpr.Qualident(p);
-  ASSERT(Diag.Errors(d) = 1);
-  ASSERT(Ast.Count(t) <= 4);
+  assert(Diag.Errors(d) = 1);
+  assert(Ast.Count(t) <= 4);
 
   Out.String("ParseExprTest: OK"); Out.Ln
-END ParseExprTest.
+end ParseExprTest.
