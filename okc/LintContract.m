@@ -67,22 +67,22 @@ end AssertCode;
 (*@ purpose: Разобрать текст выражения клаузы в новое дерево; false, если не разобрался до
       конца текста.
     pre 20: text # ""
-    post 60: ~ok or (t2 # nil) & Ast.IsNode(t2, e)
+    post 60: ~result or (t2 # nil) & Ast.IsNode(t2, e)
     modifies: t2, e
     example: для "p # nil" ok = true и e -- узел сравнения
 *)
-procedure ParseClause(text: array of char; var t2: Ast.Tree; var e: integer): boolean;
-  var ok: boolean; d2: Diag.List; p: PState.Parser;
+procedure ParseClause*(text: array of char; var t2: Ast.Tree; var e: integer): boolean;
+  var result: boolean; d2: Diag.List; p: PState.Parser;
 begin
   assert(text # "", 20);
   t2 := Ast.New();
   d2 := Diag.New();
   p := PState.New(text, t2, d2);
   e := ParseExpr.Expr(p);
-  ok := ~PState.Failed(p) & (PState.Kind(p) = Scan.Eof) & (Diag.Errors(d2) = 0);
-  if ~ok then e := Ast.NoNode end;
-  assert(~ok or (t2 # nil) & Ast.IsNode(t2, e), 60);
-  return ok
+  result := ~PState.Failed(p) & (PState.Kind(p) = Scan.Eof) & (Diag.Errors(d2) = 0);
+  if ~result then e := Ast.NoNode end;
+  assert(~result or (t2 # nil) & Ast.IsNode(t2, e), 60);
+  return result
 end ParseClause;
 
 (*@ purpose: Проверить, что выражение a дерева t и выражение b дерева t2 имеют одинаковое
@@ -92,14 +92,15 @@ end ParseClause;
     modifies: -
     example: "p # nil" в аннотации и в assert совпадают независимо от переносов строк
 *)
-procedure SameExpr(t: Ast.Tree; a: integer; t2: Ast.Tree; b: integer): boolean;
-  var x, y: array RenderBuf of char;
+procedure SameExpr*(t: Ast.Tree; a: integer; t2: Ast.Tree; b: integer): boolean;
+  var result: boolean; x, y: array RenderBuf of char;
 begin
   assert((t # nil) & (t2 # nil), 20);
   assert(Ast.IsNode(t, a) & Ast.IsNode(t2, b), 21);
   AstShow.Render(t, a, x);
   AstShow.Render(t2, b, y);
-  return x = y
+  result := x = y;
+  return result
 end SameExpr;
 
 (*@ purpose: Найти среди операторов списка first (только верхний уровень) вызовы assert с
@@ -381,7 +382,7 @@ end IsTestModule;
     modifies: -
     example: procedure ^ P с аннотацией и затем procedure P: результат -- аннотация первого
 *)
-procedure ForwardAnn(t: Ast.Tree; first, proc: integer): integer;
+procedure ForwardAnn*(t: Ast.Tree; first, proc: integer): integer;
   var result, n, prev: integer; x, y: array 256 of char;
 begin
   assert(t # nil, 20);

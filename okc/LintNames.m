@@ -21,7 +21,7 @@ const
     modifies: s
     example: для описания константы N результат true и s = "N"
 *)
-procedure Name(t: Ast.Tree; n: integer; var s: array of char): boolean;
+procedure Name*(t: Ast.Tree; n: integer; var s: array of char): boolean;
   var result: boolean; k: integer;
 begin
   assert(t # nil, 20);
