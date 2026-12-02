@@ -187,6 +187,12 @@ begin
   end
 end Head;
 
+(*@ purpose: Дописать представление узла n.
+    pre 20: t # nil
+    pre 21: Strings.Length(s) < len(s)
+    variant: n
+    modifies: s
+*)
 procedure ^ Show(t: Ast.Tree; n: integer; var s: array of char);
 
 (*@ purpose: Дописать пробел и каждый элемент списка, начиная с first, как дочерний узел
@@ -280,12 +286,6 @@ begin
   end
 end Slot;
 
-(*@ purpose: Дописать представление узла n.
-    pre 20: t # nil
-    pre 21: Strings.Length(s) < len(s)
-    variant: n
-    modifies: s
-*)
 procedure Show(t: Ast.Tree; n: integer; var s: array of char);
   var k, c, i: integer;
 begin

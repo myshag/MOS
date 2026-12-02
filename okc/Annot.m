@@ -156,9 +156,9 @@ end ReadNumber;
 (*@ purpose: Разобрать заголовок клаузы text[p..limit): ключ, необязательный код, черта или имя
       и двоеточие. Ложь, если строка не начинается заголовком.
     pre 20: (p >= 0) & (p <= limit) & (limit <= len(text))
-    post 60: result => (h.kind >= 1) & (h.kind <= MaxKind)
-    post 61: result => (h.endPos > p) & (h.endPos <= limit)
-    post 62: result => (h.nameStart >= p) & (h.nameStart + h.nameLen <= limit)
+    post 60: ~result or (h.kind >= 1) & (h.kind <= MaxKind)
+    post 61: ~result or (h.endPos > p) & (h.endPos <= limit)
+    post 62: ~result or (h.nameStart >= p) & (h.nameStart + h.nameLen <= limit)
     modifies: h
 *)
 procedure MatchHead(text: array of char; p, limit: integer; var h: Head): boolean;
@@ -241,7 +241,7 @@ end AppendText;
 procedure Finish(var st: State);
 begin
   if st.open then
-    assert(st.a.n > 0, 20);
+    assert(st.a.n > 0, 110);
     if st.a.items[st.a.n - 1].textLen = 0 then
       Diag.Add(st.d, Diag.Error, st.a.items[st.a.n - 1].line, st.a.items[st.a.n - 1].col,
         "clause text expected")
@@ -267,7 +267,8 @@ begin
     end
   elsif h.tok # TokNone then
     copy("unexpected code or name", msg)
-  end
+  end;
+  assert(Strings.Length(msg) < len(msg), 60)
 end HeadError;
 
 (*@ purpose: Открыть новую клаузу по заголовку h в позиции (line, col) и проверить заголовок.
@@ -554,6 +555,9 @@ begin
   *)
   while lineStart <= n do
     lineEnd := lineStart;
+    (*@ invariant -: lineEnd -- индекс не дальше n, text[lineStart..lineEnd) без перевода строки
+        variant: n - lineEnd
+    *)
     while (lineEnd < n) & (text[lineEnd] # 0AX) do inc(lineEnd) end;
     if lineNo = line then col0 := col else col0 := 1 end;
     ProcessLine(st, text, lineStart, lineEnd, lineNo, col0);

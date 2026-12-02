@@ -68,6 +68,9 @@ begin
   ParseType.FormalPars(p, pa, re);
   assert(~PState.Failed(p) & (PState.Kind(p) = Scan.Eof));
   buf[0] := 0X;
+  (*@ invariant -: buf -- представления параметров до pa
+      variant: Ast.Count(t) - pa
+  *)
   while pa # Ast.NoNode do
     AstShow.Render(t, pa, s);
     if buf[0] # 0X then Strings.Append(" ", buf) end;

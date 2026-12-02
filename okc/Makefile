@@ -4,9 +4,9 @@
 OBC = obc -rsb -j0
 BUILD = build
 
-TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest
+TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest
 
-.PHONY: test clean
+.PHONY: test clean lint all
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -40,6 +40,16 @@ $(BUILD)/ParseStmtTest: Diag.m Scan.m Ast.m AstShow.m PState.m ParseExpr.m Parse
 
 $(BUILD)/ParseDeclTest: Diag.m Scan.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m ParseDeclTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o ParseDeclTest $(addprefix ../,$^)
+
+$(BUILD)/LintContractTest: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintContractTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o LintContractTest $(addprefix ../,$^)
+
+$(BUILD)/okc: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m Okc.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o okc $(addprefix ../,$^)
+
+# Линтер проверяет сам проект.
+lint: $(BUILD)/okc
+	$(BUILD)/okc check *.m ../examples/*.m
 
 # Каждый тест запускается отдельно, чтобы был виден результат всех.
 test: $(addprefix $(BUILD)/,$(TESTS))
