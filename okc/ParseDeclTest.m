@@ -155,6 +155,14 @@ begin
   assert((Ast.Kind(t, i) = Ast.NProcDecl) & (Ast.Line(t, i) = 3) & (Ast.Col(t, i) = 3));
   assert(Ast.Val(t, Ast.Child(t, root, 1)) = 1);
 
+  (* конечная строка процедуры *)
+  Start("module M;`  procedure P;`  begin`  end P;`  procedure Q; end Q;`end M.");
+  root := ParseDecl.Module(p);
+  i := Ast.Child(t, root, 1);
+  assert((Ast.Line(t, i) = 2) & (Ast.EndLine(t, i) = 4));
+  i := Ast.Next(t, i);
+  assert((Ast.Line(t, i) = 5) & (Ast.EndLine(t, i) = 5));
+
   (* отдельные Decls и Imports *)
   Start("var x: integer; procedure P; end P;");
   root := ParseDecl.Decls(p);

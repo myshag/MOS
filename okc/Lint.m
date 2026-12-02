@@ -5,7 +5,7 @@
 *)
 module Lint;
 
-import Ast, Diag, LintRules, ParseDecl, PState;
+import Ast, Diag, LintRules, LintText, ParseDecl, PState;
 
 (*@ purpose: Проверить модуль text: разбор и все правила линтера; диагностики дописываются в d.
     pre 20: d # nil
@@ -18,6 +18,7 @@ procedure Source*(var text: array of char; d: Diag.List);
   var t: Ast.Tree; p: PState.Parser; root: integer;
 begin
   assert(d # nil, 20);
+  LintText.Check(text, d);
   t := Ast.New();
   p := PState.New(text, t, d);
   root := ParseDecl.Module(p);

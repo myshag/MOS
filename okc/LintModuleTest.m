@@ -14,12 +14,27 @@ var
   msg: array Diag.MaxText of char;
   root, i: integer;
 
-(*@ purpose: Разобрать text (знак ` -- перевод строки) и выполнить LintModule.Check.
+(*@ purpose: Начать текст модуля строкой text (знак ` -- перевод строки).
     modifies: state
 *)
-procedure Run(text: array of char);
+procedure Put(text: array of char);
 begin
-  copy(text, src);
+  copy(text, src)
+end Put;
+
+(*@ purpose: Дописать к тексту модуля строку text.
+    modifies: state
+*)
+procedure Add(text: array of char);
+begin
+  Strings.Append(text, src)
+end Add;
+
+(*@ purpose: Разобрать накопленный текст и выполнить LintModule.Check.
+    modifies: state
+*)
+procedure Run;
+begin
   for i := 0 to Strings.Length(src) - 1 do
     if src[i] = "`" then src[i] := 0AX end
   end;
@@ -32,22 +47,22 @@ begin
   LintModule.Check(t, root, d)
 end Run;
 
-(*@ purpose: Проверить, что модуль text чист.
+(*@ purpose: Проверить, что накопленный модуль чист.
     modifies: state
 *)
-procedure Clean(text: array of char);
+procedure Clean;
 begin
-  Run(text);
+  Run;
   assert(Diag.Total(d) = 0)
 end Clean;
 
 (*@ purpose: Проверить, что есть ровно одна диагностика и её текст начинается с rule.
     modifies: state
 *)
-procedure Only(text, rule: array of char);
+procedure Only(rule: array of char);
   var pre: array 16 of char;
 begin
-  Run(text);
+  Run;
   assert(Diag.Total(d) = 1);
   Diag.GetText(d, 0, msg);
   Strings.Extract(msg, 0, Strings.Length(rule), pre);
@@ -55,39 +70,71 @@ begin
 end Only;
 
 begin
-  Clean("(*@ module: M`kind: lib`purpose: x`*) module M; end M.");
-  Clean("(*@ module: M`kind: main`purpose: x`*) module M; import Out, Files, Args; end M.");
+  Put("(*@ module: M`kind: lib`purpose: x`*) module M; end M.");
+  Clean;
+  Put("(*@ module: M`kind: main`purpose: x`*) module M; import Out, Files, Args; end ");
+  Add("M.");
+  Clean;
 
   (* M-1 *)
-  Only("module M; end M.", "M-1");
-  Only("(*@ kind: lib`purpose: x`*) module M; end M.", "M-1");
-  Only("(*@ module: N`kind: lib`purpose: x`*) module M; end M.", "M-1");
-  Only("(*@ module: M`purpose: x`*) module M; end M.", "M-1");
-  Only("(*@ module: M`kind: lab`purpose: x`*) module M; end M.", "M-1");
-  Only("(*@ module: M`kind: lib`*) module M; end M.", "M-1");
+  Put("module M; end M.");
+  Only("M-1");
+  Put("(*@ kind: lib`purpose: x`*) module M; end M.");
+  Only("M-1");
+  Put("(*@ module: N`kind: lib`purpose: x`*) module M; end M.");
+  Only("M-1");
+  Put("(*@ module: M`purpose: x`*) module M; end M.");
+  Only("M-1");
+  Put("(*@ module: M`kind: lab`purpose: x`*) module M; end M.");
+  Only("M-1");
+  Put("(*@ module: M`kind: lib`*) module M; end M.");
+  Only("M-1");
 
   (* M-3 *)
-  Only("(*@ module: M`kind: lib`purpose: x`*) module M; var x: integer; end M.", "M-3");
-  Only("(*@ module: M`kind: adt`purpose: x`*) module M; var x: integer; end M.", "M-3");
-  Clean("(*@ module: M`kind: state`purpose: x`*) module M; var x: integer; end M.");
-  Clean("(*@ module: M`kind: lib`purpose: x`*) module M; procedure P; var x: integer; begin end P; end M.");
+  Put("(*@ module: M`kind: lib`purpose: x`*) module M; var x: integer; end M.");
+  Only("M-3");
+  Put("(*@ module: M`kind: adt`purpose: x`*) module M; var x: integer; end M.");
+  Only("M-3");
+  Put("(*@ module: M`kind: state`purpose: x`*) module M; var x: integer; end M.");
+  Clean;
+  Put("(*@ module: M`kind: lib`purpose: x`*) module M; procedure P; var x: integer; ");
+  Add("begin end P; end M.");
+  Clean;
 
   (* M-6, M-7 *)
-  Only("(*@ module: M`kind: lib`purpose: x`*) module M; import Out; end M.", "M-6");
-  Only("(*@ module: M`kind: state`purpose: x`*) module M; import Files; end M.", "M-6");
-  Clean("(*@ module: M`kind: lib`purpose: x`*) module M; import Strings, Math, Conv; end M.");
-  Clean("(*@ module: M`kind: test`purpose: x`*) module M; import Out, Strings, Foo; end M.");
-  Only("(*@ module: M`kind: test`purpose: x`*) module M; import Files; end M.", "M-6");
-  Only("(*@ module: M`kind: main`purpose: x`*) module M; import SYSTEM; end M.", "M-6");
-  Only("(*@ module: M`kind: main`purpose: x`*) module M; import A, B, C, D, E, F, G, H; end M.", "M-7");
+  Put("(*@ module: M`kind: lib`purpose: x`*) module M; import Out; end M.");
+  Only("M-6");
+  Put("(*@ module: M`kind: state`purpose: x`*) module M; import Files; end M.");
+  Only("M-6");
+  Put("(*@ module: M`kind: lib`purpose: x`*) module M; import Strings, Math, Conv; ");
+  Add("end M.");
+  Clean;
+  Put("(*@ module: M`kind: test`purpose: x`*) module M; import Out, Strings, Foo; ");
+  Add("end M.");
+  Clean;
+  Put("(*@ module: M`kind: test`purpose: x`*) module M; import Files; end M.");
+  Only("M-6");
+  Put("(*@ module: M`kind: main`purpose: x`*) module M; import SYSTEM; end M.");
+  Only("M-6");
+  Put("(*@ module: M`kind: main`purpose: x`*) module M; import A, B, C, D, E, F, G, ");
+  Add("H; end M.");
+  Only("M-7");
 
-  Clean("(*@ module: M`kind: test`purpose: x`*) module M; import A, B, C, D, E, F, G, H; end M.");
+  Put("(*@ module: M`kind: test`purpose: x`*) module M; import A, B, C, D, E, F, G, ");
+  Add("H; end M.");
+  Clean;
 
   (* L-9, L-10, L-11 *)
-  Only("(*@ module: M`kind: state`purpose: x`*) module M; var x*: integer; end M.", "L-9");
-  Only("(*@ module: M`kind: lib`purpose: x`*) module M; procedure P; var x: shortint; begin end P; end M.", "L-10");
-  Only("(*@ module: M`kind: lib`purpose: x`*) module M; procedure P; begin halt(1) end P; end M.", "L-11");
-  Clean("(*@ module: M`kind: main`purpose: x`*) module M; begin halt(1) end M.");
+  Put("(*@ module: M`kind: state`purpose: x`*) module M; var x*: integer; end M.");
+  Only("L-9");
+  Put("(*@ module: M`kind: lib`purpose: x`*) module M; procedure P; var x: shortint; ");
+  Add("begin end P; end M.");
+  Only("L-10");
+  Put("(*@ module: M`kind: lib`purpose: x`*) module M; procedure P; begin halt(1) ");
+  Add("end P; end M.");
+  Only("L-11");
+  Put("(*@ module: M`kind: main`purpose: x`*) module M; begin halt(1) end M.");
+  Clean;
 
   Out.String("LintModuleTest: OK"); Out.Ln
 end LintModuleTest.

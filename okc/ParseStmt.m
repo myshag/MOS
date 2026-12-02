@@ -21,7 +21,7 @@ import Ast, ParseExpr, PState, Scan;
     post 60: (first = Ast.NoNode) = (last = Ast.NoNode)
     post 61: PState.PendingCount(p) = 0
     modifies: p^, first, last, PState.Tree(p)^
-    example: для текста "(*@ a: b *) x": к списку добавляется один NAnnot
+    example: для текста из одной аннотации и слова x: к списку добавляется один NAnnot
 *)
 procedure AppendAnnots*(p: PState.Parser; var first, last: integer);
   var af, al: integer;

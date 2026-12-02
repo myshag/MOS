@@ -197,7 +197,7 @@ begin
   return result
 end MatchHead;
 
-(*@ purpose: Добавить в текст последней клаузы слова text[from..upTo), разделяя слова одним пробелом.
+(*@ purpose: Добавить в текст последней клаузы слова text[from..upTo), разделяя их пробелом.
     pre 20: st.a # nil
     pre 21: st.open & (st.a.n > 0)
     pre 22: (from >= 0) & (from <= upTo) & (upTo <= len(text))

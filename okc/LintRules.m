@@ -1,11 +1,11 @@
 (*@ module: LintRules
     kind: lib
     purpose: Свести проверки линтера по дереву модуля в один вызов.
-    note: Порядок: контракты и циклы, уровень модуля, имена и разделы, рамка и return.
+    note: Порядок: контракты и циклы, уровень модуля, имена и разделы, рамка и return, размер.
 *)
 module LintRules;
 
-import Ast, Diag, LintContract, LintFrame, LintModule, LintNames;
+import Ast, Diag, LintContract, LintFrame, LintModule, LintNames, LintSize;
 
 (*@ purpose: Выполнить все правила линтера для модуля с корнем root; ошибки дописываются в d.
     pre 20: (t # nil) & (d # nil)
@@ -20,7 +20,8 @@ begin
   LintContract.Check(t, root, d);
   LintModule.Check(t, root, d);
   LintNames.Check(t, root, d);
-  LintFrame.Check(t, root, d)
+  LintFrame.Check(t, root, d);
+  LintSize.Check(t, root, d)
 end Check;
 
 end LintRules.

@@ -17,6 +17,19 @@ const
   Buf = 1024;                 (* размер буфера текста клаузы *)
   ClsPre = 0; ClsOld = 1; ClsWork = 2; ClsPost = 3; ClsInv = 4; ClsReturn = 5;
 
+(*@ purpose: Добавить ошибку с текстом text на позицию узла n.
+    pre 20: (t # nil) & (d # nil)
+    pre 21: Ast.IsNode(t, n)
+    modifies: d^
+    example: Fail(t, n, d, "S-2: more than 6 parameters") добавляет ошибку на позицию n
+*)
+procedure Fail(t: Ast.Tree; n: integer; d: Diag.List; text: array of char);
+begin
+  assert((t # nil) & (d # nil), 20);
+  assert(Ast.IsNode(t, n), 21);
+  Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n), text)
+end Fail;
+
 (*@ purpose: Проверить, что узел n -- идентификатор без квалификатора с именем s.
     pre 20: t # nil
     pre 21: Ast.IsNode(t, n)
@@ -87,6 +100,22 @@ begin
   return result
 end Part;
 
+(*@ purpose: Проверить, что код assert n выше последнего кода last той же части; обновить last.
+    pre 20: (t # nil) & (d # nil)
+    pre 21: Ast.IsNode(t, n)
+    modifies: last, d^
+    example: после assert(x, 20) следующий assert(y, 20) даёт ошибку P-8
+*)
+procedure CheckGrowth(t: Ast.Tree; n: integer; d: Diag.List; var last: integer);
+  var code: integer;
+begin
+  assert((t # nil) & (d # nil), 20);
+  assert(Ast.IsNode(t, n), 21);
+  code := LintContract.AssertCode(t, n);
+  if code <= last then Fail(t, n, d, "P-8: codes do not grow") end;
+  last := code
+end CheckGrowth;
+
 (*@ purpose: Проверить порядок частей верхнего уровня тела body и рост кодов (P-8).
     pre 20: (t # nil) & (a # nil) & (d # nil)
     pre 21: (body = Ast.NoNode) or Ast.IsNode(t, body)
@@ -94,7 +123,7 @@ end Part;
     example: assert(x, 60) перед рабочей частью даёт ошибку P-8
 *)
 procedure CheckOrder(t: Ast.Tree; body: integer; a: Annot.Annotation; d: Diag.List);
-  var n, c, phase, lastPre, lastPost, code: integer;
+  var n, c, phase, lastPre, lastPost: integer;
 begin
   assert((t # nil) & (a # nil) & (d # nil), 20);
   assert((body = Ast.NoNode) or Ast.IsNode(t, body), 21);
@@ -104,23 +133,14 @@ begin
   *)
   while n # Ast.NoNode do
     c := Part(t, n, a);
-    if c >= 0 then
-      if (c < phase) or ((c = ClsWork) & (phase > ClsWork)) then
-        Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n), "P-8: statement is out of frame order")
-      else
-        phase := c;
-        code := LintContract.AssertCode(t, n);
-        if c = ClsPre then
-          if code <= lastPre then
-            Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n), "P-8: codes do not grow")
-          end;
-          lastPre := code
-        elsif c = ClsPost then
-          if code <= lastPost then
-            Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n), "P-8: codes do not grow")
-          end;
-          lastPost := code
-        end
+    if c < 0 then
+      (* аннотация: на рамку не влияет *)
+    elsif (c < phase) or ((c = ClsWork) & (phase > ClsWork)) then
+      Fail(t, n, d, "P-8: statement is out of frame order")
+    else
+      phase := c;
+      if c = ClsPre then CheckGrowth(t, n, d, lastPre)
+      elsif c = ClsPost then CheckGrowth(t, n, d, lastPost)
       end
     end;
     n := Ast.Next(t, n)
@@ -157,7 +177,8 @@ end HasLocalVar;
     modifies: -
     example: для name = "oldSize", E = "Size(s)" и оператора oldSize := Size(s) результат true
 *)
-procedure HasSnapshot(t: Ast.Tree; body: integer; name: array of char; t2: Ast.Tree; e2: integer): boolean;
+procedure HasSnapshot(t: Ast.Tree; body: integer; name: array of char; t2: Ast.Tree;
+    e2: integer): boolean;
   var result: boolean; n: integer;
 begin
   assert((t # nil) & (t2 # nil), 20);
@@ -195,7 +216,8 @@ begin
   while (i >= 0) & (i < Annot.Count(a)) do
     Annot.GetName(a, i, name);
     if ~HasLocalVar(t, proc, name) then
-      Diag.Add(d, Diag.Error, Annot.Line(a, i), Annot.Col(a, i), "P-9: old name is not a local variable")
+      Diag.Add(d, Diag.Error, Annot.Line(a, i), Annot.Col(a, i),
+        "P-9: old name is not a local variable")
     end;
     if Annot.TextLength(a, i) < len(text) then
       Annot.GetText(a, i, text);
@@ -246,13 +268,13 @@ begin
   assert(Ast.IsNode(t, proc) & (Ast.Kind(t, proc) = Ast.NProcDecl), 21);
   last := LastStmt(t, Ast.Child(t, proc, 3));
   if (last = Ast.NoNode) or (Ast.Kind(t, last) # Ast.NReturn) then
-    Diag.Add(d, Diag.Error, Ast.Line(t, proc), Ast.Col(t, proc), "P-11: function does not end with return")
+    Fail(t, proc, d, "P-11: function does not end with return")
   else
     strict := Ast.Val(t, proc) = 1;
     if (a # nil) & (Annot.Find(a, Annot.KPost, 0) >= 0) then strict := true end;
     e := Ast.Child(t, last, 0);
     if strict & ((e = Ast.NoNode) or ~IsIdent(t, e, "result")) then
-      Diag.Add(d, Diag.Error, Ast.Line(t, last), Ast.Col(t, last), "P-11: function must end with return result")
+      Fail(t, last, d, "P-11: function must end with return result")
     end
   end
 end CheckResult;
@@ -299,7 +321,7 @@ begin
   *)
   while n < Ast.Count(t) do
     if (Ast.Kind(t, n) = Ast.NReturn) & ~IsFinalReturn(t, root, n) then
-      Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n), "L-3: return is not the last statement of a function")
+      Fail(t, n, d, "L-3: return is not the last statement of a function")
     end;
     inc(n)
   end

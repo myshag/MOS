@@ -61,7 +61,9 @@ begin
     Diag.GetText(d, k, text);
     Out.String(name); Out.Char(":");
     Out.Int(Diag.Line(d, k), 0); Out.Char(":"); Out.Int(Diag.Col(d, k), 0);
-    if Diag.Severity(d, k) = Diag.Error then Out.String(": error: ") else Out.String(": warning: ") end;
+    if Diag.Severity(d, k) = Diag.Error then Out.String(": error: ")
+    else Out.String(": warning: ")
+    end;
     Out.String(text); Out.Ln
   end;
   if Diag.Total(d) > Diag.Count(d) then

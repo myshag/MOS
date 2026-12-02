@@ -6,7 +6,8 @@
       по виду -- чистые Math MathL Strings Conv Bit; внешние In Out Err Files Args Random Timer;
       lib adt state берут только чистые, test -- чистые и Out, io main -- любые; SYSTEM
       запрещён везде. Модули программы здесь не проверяются, их виды известны только программе.
-      M-7: не более 7 импортов, кроме модулей test. L-9: экспортированная переменная. L-10: shortint и size.
+      M-7: не более 7 импортов, кроме модулей test. L-9: экспортированная переменная. L-10:
+      shortint и size.
       L-11: halt вне main. Каждое нарушение -- одна ошибка, текст начинается с номера правила.
 *)
 module LintModule;
@@ -200,7 +201,7 @@ begin
     if (k = Ast.NVarDecl) & (Ast.Val(t, n) = 1) then
       Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n), "L-9: exported variable")
     elsif (k = Ast.NIdent) & (NameIs(t, n, "shortint") or NameIs(t, n, "size")) then
-      Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n), "L-10: shortint and size are forbidden")
+      Diag.Add(d, Diag.Error, Ast.Line(t, n), Ast.Col(t, n), "L-10: shortint or size")
     elsif (k = Ast.NCallStmt) & (kind # "main") then
       c := Ast.Child(t, n, 0);
       if (c # Ast.NoNode) & (Ast.Kind(t, c) = Ast.NIdent) & NameIs(t, c, "halt") then

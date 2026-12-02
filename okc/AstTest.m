@@ -42,6 +42,12 @@ begin
   m := Ast.Add(t, Ast.MaxKind, 1, 1);
   assert(Ast.Kind(t, m) = Ast.MaxKind);
 
+  (* конечная строка *)
+  assert(Ast.EndLine(t, n) = 0);
+  Ast.SetEndLine(t, n, 12);
+  assert(Ast.EndLine(t, n) = 12);
+  Ast.SetEndLine(t, n, 0);
+
   (* число: знак и границы longint *)
   Ast.SetVal(t, n, -7);
   assert(Ast.Val(t, n) = -7);

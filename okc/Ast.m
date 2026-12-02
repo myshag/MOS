@@ -87,7 +87,7 @@ const
 type
   Tree* = pointer to TreeDesc;
   Node = record
-    kind, line, col, next, str: integer;
+    kind, line, col, next, str, endLine: integer;
     c: array Children of integer;
     val: longint
   end;
@@ -397,6 +397,7 @@ begin
   result := t.n;
   t.nodes[result].kind := kind; t.nodes[result].line := line; t.nodes[result].col := col;
   t.nodes[result].next := NoNode; t.nodes[result].str := NoStr; t.nodes[result].val := 0;
+  t.nodes[result].endLine := 0;
   for k := 0 to Children - 1 do t.nodes[result].c[k] := NoNode end;
   inc(t.n);
   assert(result = oldCount, 60);
@@ -422,6 +423,41 @@ begin
   assert(Val(t, n) = v, 60);
   assert(Valid(t), 100)
 end SetVal;
+
+(*@ purpose: Последняя строка узла n (у процедуры -- строка слова end); 0, если не задана.
+    pre 20: t # nil
+    pre 21: IsNode(t, n)
+    post 60: result >= 0
+    modifies: -
+    example: после Add узел имеет EndLine = 0
+*)
+procedure EndLine*(t: Tree; n: integer): integer;
+  var result: integer;
+begin
+  assert(t # nil, 20);
+  assert(IsNode(t, n), 21);
+  result := t.nodes[n].endLine;
+  assert(result >= 0, 60);
+  return result
+end EndLine;
+
+(*@ purpose: Задать последнюю строку узла n.
+    pre 20: t # nil
+    pre 21: IsNode(t, n)
+    pre 22: line >= 0
+    post 60: EndLine(t, n) = line
+    modifies: t^
+    example: SetEndLine(t, n, 9): EndLine(t, n) = 9
+*)
+procedure SetEndLine*(t: Tree; n, line: integer);
+begin
+  assert(t # nil, 20);
+  assert(IsNode(t, n), 21);
+  assert(line >= 0, 22);
+  t.nodes[n].endLine := line;
+  assert(EndLine(t, n) = line, 60);
+  assert(Valid(t), 100)
+end SetEndLine;
 
 (*@ purpose: Задать номер строки узла n.
     pre 20: t # nil

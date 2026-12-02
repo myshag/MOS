@@ -39,6 +39,31 @@ begin
   return result
 end Ident1;
 
+(*@ purpose: Разобрать имя после точки и соединить его с узлом first квалификатора.
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or Ast.IsNode(PState.Tree(p), first)
+    post 60: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
+    modifies: p^, PState.Tree(p)^
+    example: для текста "T" и first -- NIdent M: результат -- NIdent T с c0 = M
+*)
+procedure Qualified(p: PState.Parser; first: integer): integer;
+  var result, second: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), first), 21);
+  result := first;
+  if PState.Kind(p) # Scan.Ident then PState.Fail(p, "identifier expected")
+  else
+    second := Ident1(p);
+    if second # Ast.NoNode then
+      Ast.SetChild(PState.Tree(p), second, 0, first);
+      result := second
+    end
+  end;
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 60);
+  return result
+end Qualified;
+
 (*@ purpose: Разобрать имя, возможно с квалификатором M.name; результат -- NIdent (у
       квалифицированного c0 -- NIdent модуля).
     pre 20: p # nil
@@ -49,7 +74,7 @@ end Ident1;
     example: для текста "M.T": результат -- NIdent T с c0 = NIdent M
 *)
 procedure Qualident*(p: PState.Parser): integer;
-  var result, oldPos, second: integer;
+  var result, oldPos: integer;
 begin
   assert(p # nil, 20);
   oldPos := PState.Position(p);
@@ -59,20 +84,35 @@ begin
     result := Ident1(p);
     if ~PState.Failed(p) & (PState.Kind(p) = Scan.Dot) then
       PState.Next(p);
-      if PState.Kind(p) # Scan.Ident then PState.Fail(p, "identifier expected")
-      else
-        second := Ident1(p);
-        if second # Ast.NoNode then
-          Ast.SetChild(PState.Tree(p), second, 0, result);
-          result := second
-        end
-      end
+      result := Qualified(p, result)
     end
   end;
   assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
   assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 61);
   return result
 end Qualident;
+
+(*@ purpose: Разобрать имя поля после точки; результат -- узел NSelect с именем поля.
+    pre 20: p # nil
+    post 60: PState.Failed(p) or Ast.IsNode(PState.Tree(p), result)
+    modifies: p^, PState.Tree(p)^
+    example: для текста "b" и позиции точки line, col: узел NSelect со строкой b
+*)
+procedure Field(p: PState.Parser; line, col: integer): integer;
+  var result, str: integer;
+begin
+  assert(p # nil, 20);
+  result := Ast.NoNode;
+  if PState.Kind(p) # Scan.Ident then PState.Fail(p, "field name expected")
+  else
+    str := PState.LexemeStr(p);
+    result := PState.Mk(p, Ast.NSelect, line, col);
+    if result # Ast.NoNode then Ast.SetStr(PState.Tree(p), result, str) end;
+    PState.Next(p)
+  end;
+  assert(PState.Failed(p) or Ast.IsNode(PState.Tree(p), result), 60);
+  return result
+end Field;
 
 (*@ purpose: Создать узел NBinary с операцией op и операндами left и right.
     pre 20: p # nil
@@ -221,7 +261,7 @@ end ExprList;
     example: для текста "a.b[i]^": результат -- разыменование индекса выбора
 *)
 procedure Designator*(p: PState.Parser): integer;
-  var result, oldPos, k, line, col, n, list, str: integer;
+  var result, oldPos, k, line, col, n, list: integer;
 begin
   assert(p # nil, 20);
   oldPos := PState.Position(p);
@@ -237,14 +277,7 @@ begin
     line := PState.Line(p); col := PState.Col(p);
     PState.Next(p);
     n := Ast.NoNode;
-    if k = Scan.Dot then
-      if PState.Kind(p) # Scan.Ident then PState.Fail(p, "field name expected")
-      else
-        str := PState.LexemeStr(p);
-        n := PState.Mk(p, Ast.NSelect, line, col);
-        if n # Ast.NoNode then Ast.SetStr(PState.Tree(p), n, str) end;
-        PState.Next(p)
-      end
+    if k = Scan.Dot then n := Field(p, line, col)
     elsif k = Scan.LBrack then
       list := ExprList(p);
       PState.Expect(p, Scan.RBrack, "] expected");

@@ -170,7 +170,7 @@ end IntValue;
     pre 20: p # nil
     post 60: (result >= 0) & (result <= MaxPending)
     modifies: -
-    example: для текста "(*@ kind: a *) x": PendingCount(p) = 1
+    example: для текста из одной аннотации и слова x: PendingCount(p) = 1
 *)
 procedure PendingCount*(p: Parser): integer;
   var result: integer;
@@ -410,7 +410,7 @@ end Link;
     post 62: Failed(p) or ((first = Ast.NoNode) = (oldPending = 0))
     post -: узлы идут в порядке текста; у каждого str -- текст аннотации, позиция -- лексемы
     modifies: p^, first, last, Tree(p)^
-    example: для текста "(*@ kind: a *) x": TakeAnnots даёт список из одного узла NAnnot
+    example: для текста из одной аннотации и слова x: TakeAnnots даёт список из одного узла NAnnot
 *)
 procedure TakeAnnots*(p: Parser; var first, last: integer);
   var oldPending, i, n: integer;

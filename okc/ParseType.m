@@ -94,6 +94,20 @@ begin
   assert((first = Ast.NoNode) = (last = Ast.NoNode), 62)
 end Group;
 
+(*@ purpose: Разобрать группу параметров с необязательным var и дописать её узлы в список.
+    pre 20: p # nil
+    modifies: p^, params, tail, PState.Tree(p)^
+    example: для текста "var a, b: T" в список добавляются два NParam с val = 1
+*)
+procedure ParamGroup(p: PState.Parser; var params, tail: integer);
+  var v: integer;
+begin
+  assert(p # nil, 20);
+  v := 0;
+  if PState.Accept(p, Scan.KwVar) then v := 1 end;
+  Group(p, Ast.NParam, v, params, tail)
+end ParamGroup;
+
 (*@ purpose: Разобрать необязательные формальные параметры со скобками и тип результата;
       params -- список NParam, result -- имя типа результата; без скобок оба пусты.
     pre 20: p # nil
@@ -106,7 +120,7 @@ end Group;
     example: для текста "(x: T): R": один NParam и результат R
 *)
 procedure FormalPars*(p: PState.Parser; var params, result: integer);
-  var v: integer; tail: integer;
+  var tail: integer;
 begin
   assert(p # nil, 20);
   params := Ast.NoNode; result := Ast.NoNode; tail := Ast.NoNode;
@@ -116,9 +130,7 @@ begin
           variant: PState.Remaining(p)
       *)
       repeat
-        v := 0;
-        if PState.Accept(p, Scan.KwVar) then v := 1 end;
-        Group(p, Ast.NParam, v, params, tail)
+        ParamGroup(p, params, tail)
       until ~PState.Accept(p, Scan.Semicolon)
     end;
     PState.Expect(p, Scan.RParen, "right parenthesis expected");

@@ -4,7 +4,7 @@
 OBC = obc -rsb -j0
 BUILD = build
 
-TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest LintNamesTest LintFrameTest
+TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest LintNamesTest LintFrameTest LintSizeTest LintTextTest
 
 .PHONY: test clean lint all
 
@@ -53,7 +53,13 @@ $(BUILD)/LintNamesTest: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr
 $(BUILD)/LintFrameTest: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintNames.m LintFrame.m LintFrameTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o LintFrameTest $(addprefix ../,$^)
 
-$(BUILD)/okc: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintModule.m LintNames.m LintFrame.m LintRules.m Lint.m Okc.m | $(BUILD)
+$(BUILD)/LintSizeTest: Diag.m Scan.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintSize.m LintSizeTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o LintSizeTest $(addprefix ../,$^)
+
+$(BUILD)/LintTextTest: Diag.m LintText.m LintTextTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o LintTextTest $(addprefix ../,$^)
+
+$(BUILD)/okc: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m Okc.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o okc $(addprefix ../,$^)
 
 # Линтер проверяет сам проект.

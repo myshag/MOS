@@ -209,7 +209,7 @@ end CheckTopAssert;
     pre 21: Ast.IsNode(t, ann) & (Ast.Kind(t, ann) = Ast.NAnnot)
     post 60: result # nil
     modifies: d^
-    example: для аннотации "(*@ purpose: x *)" результат содержит одну клаузу
+    example: для аннотации с одной клаузой purpose результат содержит одну клаузу
 *)
 procedure ParseAnnot*(t: Ast.Tree; ann: integer; d: Diag.List): Annot.Annotation;
   var result: Annot.Annotation; text: array Buf of char;

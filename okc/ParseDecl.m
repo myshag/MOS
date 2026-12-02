@@ -230,8 +230,8 @@ end LocalDecls;
     example: для текста "procedure P; end P": NProcDecl с пустым телом
 *)
 procedure ProcDecl(p: PState.Parser): integer;
-  var result, oldPos, line, col, nline, ncol, str, exp, params, res, locals, body, endStr: integer;
-    fwd: boolean;
+  var result, oldPos, line, col, nline, ncol, str, exp, params, res: integer;
+    locals, body, endStr, endLine: integer; fwd: boolean;
 begin
   assert(p # nil, 20);
   assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwProcedure), 21);
@@ -252,9 +252,11 @@ begin
     PState.Expect(p, Scan.Semicolon, "semicolon expected");
     locals := LocalDecls(p);
     if PState.Accept(p, Scan.KwBegin) then body := ParseStmt.Seq(p) end;
+    endLine := PState.Line(p);
     PState.Expect(p, Scan.KwEnd, "end expected");
     endStr := EndName(p, str);
-    result := PState.Mk(p, Ast.NProcDecl, line, col)
+    result := PState.Mk(p, Ast.NProcDecl, line, col);
+    if result # Ast.NoNode then Ast.SetEndLine(PState.Tree(p), result, endLine) end
   end;
   if result # Ast.NoNode then
     Ast.SetStr(PState.Tree(p), result, str);
