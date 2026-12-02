@@ -6,7 +6,7 @@
 - [`docs/SPEC.md`](docs/SPEC.md) — спецификация: язык, контракты, процесс.
 - [`docs/LLM-CARD.md`](docs/LLM-CARD.md) — краткая памятка для вставки в запрос к модели.
 - [`examples/`](examples/) — эталонные модули и тесты.
-- [`okc/`](okc/) — компилятор Оберона-К на самом Обероне-К (в работе: `Diag`, `Scan`, `Annot`, `Ast`, `PState`, `AstShow`, `ParseExpr`, `ParseType`, `ParseStmt`, `ParseDecl`, `LintContract`, `LintModule`, `LintNames`, `LintFrame`, `LintSize`, `LintText` с тестами; `LintRules` и `Lint` — фасады линтера; `Okc` — программа `okc check <файлы>`, `make lint` проверяет проект).
+- [`okc/`](okc/) — компилятор Оберона-К на самом Обероне-К (в работе: `Diag`, `Scan`, `Annot`, `Ast`, `PState`, `AstShow`, `ParseExpr`, `ParseType`, `ParseStmt`, `ParseDecl`, `LintContract`, `LintModule`, `LintNames`, `LintFrame`, `LintSize`, `LintText` с тестами; `LintRules` и `Lint` — фасады линтера; семантика: `Names`, `Types`, `TypeRel`, `Symbols`, `Sem`, `Predef`, `CheckOps`, `CheckCtx`, `CheckAccess`, `CheckAtom`, `CheckOpNode`, `CheckArg`, `CheckFunc`, `CheckProc`, `CheckBuiltin`, `CheckSig`, `CheckCall`, `CheckExpr` (проверка выражений); `Okc` — программа `okc check <файлы>`, `make lint` проверяет проект).
 
 ## Проверка примеров
 
