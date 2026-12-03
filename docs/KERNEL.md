@@ -1,7 +1,7 @@
 # Ядро MOS на Обероне-К (x86-64)
 
 Версия 0.5: шаги 1–3 сделаны и проверены в QEMU (раздел 6); точный сборщик мусора
-(раздел 7) и обменная куча (раздел 8) сделаны и проверены на Linux; дальше —
+(раздел 7) и обменная куча (раздел 8) сделаны; дальше —
 проект. Дополняет SPEC (язык), PROCESSES.md (процессы, каналы, сервисы) и
 docs/IR.md (генерация кода).
 
@@ -175,7 +175,7 @@ qemu-system-x86_64 -cpu max -kernel p.bin -m 1024 -display none -serial file:out
    внешних символов; в QEMU `Hello` и `Trap` дают ожидаемый вывод, все 32 модульных теста
    `okc` — тот же вывод, ошибки и код, что на Linux.
 3. **Прерывания** — сделано. Клауза `interrupt` и `Machine.ProcAdr` (Y-4, Y-5: `Annot`,
-   `ModKind`, `CheckSystem`, `CheckSig`, `IrSystem`, `IrLoc`), `noredzone`; `KCpu` (GDT,
+   `ModKind`, `CheckSystem`, `CheckSig`, `IrSystem`, `IrLit`), `noredzone`; `KCpu` (GDT,
    TSS, IST), `KIdt` (исключения как ловушки), сторожевая область стека, `KPic` (8259),
    `KTimer` и `Timer`, `KKbd`. APIC — позже, вместе с несколькими процессорами.
 4. **Задачи и каналы в ядре.** `Machine.Switch`, `KTask`, `KXHeap` (сделана, раздел 8);

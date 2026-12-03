@@ -2,8 +2,8 @@
 # Проверка ядра MOS в QEMU (docs/KERNEL.md, раздел 5).
 # 1. Программы test/X.m, проверки куч okc/xtest/gc/GcTest.m и XHeapTest.m, программы
 #    обменной кучи okc/xtest/LinearX.m: вывод COM1 сверяется с X.exp рядом с программой,
-#    первая строка COM2 -- с X.err (если файла нет -- COM2 пуст и код 0, иначе код 2). Если
-#    есть test/X.keys, его строки -- клавиши для команды sendkey монитора QEMU: они
+#    первая строка COM2 -- с X.err (если файла нет -- COM2 пуст и код 0, иначе код 2).
+#    Если есть test/X.keys, его строки -- клавиши для команды sendkey монитора QEMU: они
 #    посылаются, когда в COM1 появился вывод.
 # 2. Модульные тесты okc (имена -- аргументы или все из TESTS в okc/Makefile): тест
 #    собирается для Linux (okc + rt/okcrt.c) и для ядра; вывод, первая строка ошибок и код
@@ -14,8 +14,7 @@
 # Использование: sh ktest.sh [тест ...]
 OKC=${OKC:-../okc/build/okc}
 OUT=build
-KMODS="KCopy.m Serial.m KTrap.m KMem.m KGc.m KXHeap.m KCpu.m KIdt.m KPic.m KTimer.m KKbd.m"
-KMODS="$KMODS Out.m Err.m Timer.m"
+KMODS="KCopy.m Serial.m KTrap.m KMem.m KGc.m KXHeap.m KCpu.m KIdt.m KPic.m KTimer.m KKbd.m Out.m Err.m Timer.m"
 STD="../okc/std/Strings.m ../okc/std/Bit.m ../okc/std/Conv.m"
 mkdir -p $OUT
 status=0

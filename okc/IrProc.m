@@ -296,25 +296,17 @@ begin
 end Body;
 
 (*@ purpose: Внести глобальную переменную описания d в таблицу корней сборщика, если в ней
-      есть указатели: { ptr, ptr, i64 } { адрес, описатель типа, 1 }.
+      есть указатели (IrLoc.GlobalRoot).
     pre 20: (g # nil) & (g.c # nil)
     pre 21: Ast.IsNode(g.c.tree, d) & (IrCtx.ObjOf(g, d) >= 1) & (IrCtx.TypeOf(g, d) >= 1)
     modifies: g^, g.roots^, g.glob^
-    example: Root(g, узел var root: P) -- { ptr, ptr, i64 } { ptr @"M.root", ptr @okc.gc.5, i64 1 }
+    example: Root(g, узел var root: P)
 *)
 procedure Root*(g: IrCtx.Gen; d: integer);
-  var save: IrBuf.Buf; t: integer;
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert(Ast.IsNode(g.c.tree, d) & (IrCtx.ObjOf(g, d) >= 1) & (IrCtx.TypeOf(g, d) >= 1), 21);
-  t := IrCtx.TypeOf(g, d);
-  if IrLoc.HasPtr(g, t) then
-    save := g.out; g.out := g.roots;
-    if g.nroots > 0 then IrCtx.S(g, ", ") end;
-    IrCtx.S(g, "{ ptr, ptr, i64 } { ptr "); IrLoc.Global(g, IrCtx.ObjOf(g, d));
-    IrCtx.S(g, ", ptr "); IrLoc.Desc(g, t); IrCtx.S(g, ", i64 1 }");
-    g.out := save; inc(g.nroots)
-  end
+  IrLoc.GlobalRoot(g, IrCtx.ObjOf(g, d), IrCtx.TypeOf(g, d))
 end Root;
 
 end IrProc.
