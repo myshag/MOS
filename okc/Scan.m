@@ -329,10 +329,10 @@ end ReadString;
 
 (*@ purpose: Прочитать комментарий после открывающей скобки (у аннотации -- и после @),
       учитывая вложенность; при collect его текст собирается в лексему.
-    post -: closed -- комментарий закрыт, pos -- за ним; иначе pos = size
-    modifies: s^, closed, tooLong
+    post -: isClosed -- комментарий закрыт, pos -- за ним; иначе pos = size
+    modifies: s^, isClosed, tooLong
 *)
-procedure ReadComment(s: Scanner; collect: boolean; var closed, tooLong: boolean);
+procedure ReadComment(s: Scanner; collect: boolean; var isClosed, tooLong: boolean);
   var depth: integer; c, n: char;
 begin
   depth := 1; tooLong := false;
@@ -350,7 +350,7 @@ begin
       Advance(s)
     end
   end;
-  closed := depth = 0
+  isClosed := depth = 0
 end ReadComment;
 
 (*@ purpose: Прочитать операцию или разделитель; иной знак -- ошибка.
@@ -406,7 +406,7 @@ end AtBlank;
     modifies: s^, d^
 *)
 procedure SkipBlanks(s: Scanner; d: Diag.List);
-  var closed, tooLong: boolean; line, col: integer;
+  var isClosed, tooLong: boolean; line, col: integer;
 begin
   (*@ invariant -: пропущенные знаки -- пробельные или комментарии
       variant: s.size - s.pos
@@ -417,8 +417,8 @@ begin
     else
       line := s.line; col := s.col;
       Advance(s); Advance(s);
-      ReadComment(s, false, closed, tooLong);
-      if ~closed then Diag.Add(d, Diag.Error, line, col, "comment not terminated") end
+      ReadComment(s, false, isClosed, tooLong);
+      if ~isClosed then Diag.Add(d, Diag.Error, line, col, "comment not terminated") end
     end
   end
 end SkipBlanks;
@@ -427,7 +427,7 @@ end SkipBlanks;
     modifies: s^, d^
 *)
 procedure Read(s: Scanner; d: Diag.List);
-  var c: char; closed, tooLong: boolean;
+  var c: char; isClosed, tooLong: boolean;
 begin
   SkipBlanks(s, d);
   s.offset := s.pos; s.tokLine := s.line; s.tokCol := s.col;
@@ -444,8 +444,8 @@ begin
   elsif (c = "(") & (Peek(s, 1) = "*") then
     Advance(s); Advance(s); Advance(s);
     s.kind := Annotation;
-    ReadComment(s, true, closed, tooLong);
-    if ~closed then Fail(s, d, "annotation not terminated")
+    ReadComment(s, true, isClosed, tooLong);
+    if ~isClosed then Fail(s, d, "annotation not terminated")
     elsif tooLong then Fail(s, d, "annotation too long")
     end
   else

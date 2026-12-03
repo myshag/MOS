@@ -12,10 +12,10 @@
 *)
 module CheckType;
 
-import Ast, CheckAtom, CheckCtx, CheckExpr, Sem, Symbols, Types;
+import Ast, CheckAtom, CheckContract, CheckCtx, CheckExpr, Sem, Types;
 
 const
-  Pending* = 1;          (* Aux объекта-типа: описание ещё не разрешено *)
+  Pending* = CheckAtom.Pending;  (* Aux объекта-типа: описание ещё не разрешено *)
   MaxDims = 8;           (* наибольшее число длин в одном массиве *)
   MaxLength = 2147483647;
 
@@ -28,44 +28,6 @@ const
     example: для "array 10 of integer" -- массив из 10 integer
 *)
 procedure ^ Resolve*(c: CheckCtx.Ctx; n: integer; direct: boolean): integer;
-
-(*@ purpose: Разрешить имя типа n (простое или M.T): тип или 0 с ошибкой; имя типа, описание
-      которого ещё не разрешено (Aux = Pending), -- ошибка использования до описания.
-    pre 20: c # nil
-    pre 21: Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NIdent)
-    post 60: (result >= 0) & (result < Types.Count(c.types))
-    modifies: c.diag^, c.names^, c.sem^
-    example: для integer -- Types.TInt
-*)
-procedure Named(c: CheckCtx.Ctx; n: integer): integer;
-  var result, q: integer;
-begin
-  assert(c # nil, 20);
-  assert(Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NIdent), 21);
-  result := Types.NoType;
-  q := Ast.Child(c.tree, n, 0);
-  if q = Ast.NoNode then result := CheckAtom.Ident(c, n)
-  else
-    result := CheckAtom.Ident(c, q);
-    if CheckAtom.IsModuleName(c, q) then
-      result := CheckAtom.Member(c, n, Sem.ObjOf(c.sem, q), CheckCtx.NameId(c, n))
-    else
-      if (result # Types.NoType) or (Sem.ObjOf(c.sem, q) # 0) then
-        CheckCtx.Fail(c, q, "module name expected")
-      end;
-      result := Types.NoType
-    end
-  end;
-  if CheckAtom.IsNonValue(c, n) or (result # Types.NoType) & ~CheckAtom.IsTypeName(c, n) then
-    CheckCtx.Fail(c, n, "type name expected"); result := Types.NoType
-  elsif (result = Types.NoType) & CheckAtom.IsTypeName(c, n) then
-    if Symbols.Get(c.syms, Sem.ObjOf(c.sem, n), Symbols.FAux) = Pending then
-      CheckCtx.Fail(c, n, "type is used before its declaration")
-    end
-  end;
-  assert((result >= 0) & (result < Types.Count(c.types)), 60);
-  return result
-end Named;
 
 (*@ purpose: Длина массива из константного выражения e: значение или -1 с ошибкой.
     pre 20: c # nil
@@ -367,7 +329,11 @@ begin
   k := Ast.Kind(c.tree, n);
   result := Types.NoType;
   if Sem.Done(c.sem, n) then result := Sem.TypeOf(c.sem, n) (* уже разрешён, возможно с ошибкой *)
-  elsif k = Ast.NIdent then result := Named(c, n)
+  elsif k = Ast.NIdent then
+    result := CheckAtom.TypeName(c, n);
+    if ~direct & (result # Types.NoType) & (Types.Kind(c.types, result) = Types.KContract) then
+      CheckCtx.Fail(c, n, "contract is not a type of values"); result := Types.NoType
+    end
   elsif k = Ast.NArrayType then result := ArrayType(c, n)
   elsif k = Ast.NProcType then
     result := Signature(c, n, Ast.Child(c.tree, n, 0), Ast.Child(c.tree, n, 1))
@@ -375,8 +341,11 @@ begin
     CheckCtx.Fail(c, n, "record and pointer types must be named")
   elsif k = Ast.NRecordType then result := RecordType(c, n)
   elsif k = Ast.NPointerType then result := PointerType(c, n)
-  elsif (k = Ast.NContractType) or (k = Ast.NEndpointType) then
-    CheckCtx.Fail(c, n, "tasks and channels are not implemented yet")
+  elsif k = Ast.NContractType then
+    if direct then result := CheckContract.Contract(c, n)
+    else CheckCtx.Fail(c, n, "contract types must be named")
+    end
+  elsif k = Ast.NEndpointType then result := CheckContract.Endpoint(c, n)
   else CheckCtx.Fail(c, n, "type expected")
   end;
   if ~Sem.Done(c.sem, n) then

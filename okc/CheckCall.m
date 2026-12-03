@@ -27,7 +27,10 @@ begin
   result := Types.NoType;
   o := Sem.ObjOf(c.sem, Ast.Child(c.tree, n, 0));
   if (o # Symbols.NoObj) & (Symbols.Get(c.syms, o, Symbols.FKind) = Symbols.OBuiltin) then
-    result := CheckBuiltin.Check(c, n, short(Symbols.Get(c.syms, o, Symbols.FAux)))
+    result := CheckBuiltin.Check(c, n, short(Symbols.Get(c.syms, o, Symbols.FAux)));
+    if (result > Types.NoType) & (Ast.Kind(c.tree, n) = Ast.NCall) then
+      Sem.SetType(c.sem, n, result)
+    end
   elsif ct # Types.NoType then
     if Types.Kind(c.types, ct) # Types.KProc then CheckCtx.Fail(c, n, "procedure expected")
     else

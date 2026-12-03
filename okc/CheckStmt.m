@@ -8,7 +8,7 @@
 *)
 module CheckStmt;
 
-import Ast, CheckCase, CheckCtx, CheckFor, CheckSimple;
+import Ast, CheckCase, CheckCtx, CheckFor, CheckSimple, CheckTask;
 
 (*@ purpose: Проверить список операторов first, принадлежащий узлу owner (процедуре, модулю
       или составному оператору); узлы с номером не меньше owner пропускаются.
@@ -34,8 +34,16 @@ begin
     if k = Ast.NAssign then CheckSimple.Assign(c, s)
     elsif k = Ast.NCallStmt then CheckSimple.CallStmt(c, s)
     elsif k = Ast.NReturn then CheckSimple.Return(c, s)
-    elsif (k = Ast.NSpawn) or (k = Ast.NSelectStmt) then
-      CheckCtx.Fail(c, s, "tasks and channels are not implemented yet")
+    elsif k = Ast.NSpawn then CheckTask.Spawn(c, s)
+    elsif k = Ast.NSelectStmt then
+      arm := Ast.Child(c.tree, s, 0);
+      (*@ invariant -: альтернативы до arm проверены
+          variant: s - arm
+      *)
+      while (arm # Ast.NoNode) & (arm < s) do
+        CheckTask.Alt(c, arm); Seq(c, s, Ast.Child(c.tree, arm, 2)); arm := Ast.Next(c.tree, arm)
+      end;
+      Seq(c, s, Ast.Child(c.tree, s, 1))
     elsif k = Ast.NIf then
       CheckSimple.Cond(c, Ast.Child(c.tree, s, 0));
       Seq(c, s, Ast.Child(c.tree, s, 1)); Seq(c, s, Ast.Child(c.tree, s, 2))

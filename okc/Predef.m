@@ -3,8 +3,9 @@
     purpose: Заполнить Universe предописанными типами, константами и встроенными процедурами.
     note: Типы: boolean char integer longint real longreal set. Константы true и false (тип
       boolean, значения 1 и 0, Aux = 1 -- значение известно). Встроенные процедуры и функции --
-      объекты вида OBuiltin, номер встроенной в поле Aux: процедуры BAssert ... BDispose,
-      функции BAbs ... BAsh. Типы встроенных не задаются: проверка их вызовов -- в проверяющих
+      объекты вида OBuiltin, номер встроенной в поле Aux: процедуры BAssert ... BSend,
+      функции BAbs ... BAccept; операции каналов -- BChannel, BSend, BReceive ...
+      BAccept. Типы встроенных не задаются: проверка их вызовов -- в проверяющих
       модулях. Таблицы n и s должны быть новыми, а s -- без объектов.
 *)
 module Predef;
@@ -13,10 +14,11 @@ import Names, Symbols, Types;
 
 const
   BAssert* = 1; BCopy* = 2; BDec* = 3; BHalt* = 4; BInc* = 5; BIncl* = 6; BExcl* = 7;
-  BNew* = 8; BDispose* = 9;
-  BAbs* = 10; BCap* = 11; BChr* = 12; BEntier* = 13; BLen* = 14; BLong* = 15;
-  BMax* = 16; BMin* = 17; BOdd* = 18; BOrd* = 19; BShort* = 20; BAsh* = 21;
-  MaxBuiltin* = 21;
+  BNew* = 8; BDispose* = 9; BChannel* = 10; BSend* = 11;
+  BAbs* = 12; BCap* = 13; BChr* = 14; BEntier* = 15; BLen* = 16; BLong* = 17;
+  BMax* = 18; BMin* = 19; BOdd* = 20; BOrd* = 21; BShort* = 22; BAsh* = 23;
+  BReceive* = 24; BClosed* = 25; BConnect* = 26; BAccept* = 27;
+  MaxBuiltin* = 27;
 
 (*@ purpose: Добавить в Universe объект вида kind с именем text, типом ty и значением v.
     pre 20: (n # nil) & (s # nil)
@@ -73,7 +75,10 @@ begin
   Add(n, s, "dec", B, 0, BDec); Add(n, s, "halt", B, 0, BHalt);
   Add(n, s, "inc", B, 0, BInc); Add(n, s, "incl", B, 0, BIncl);
   Add(n, s, "excl", B, 0, BExcl); Add(n, s, "new", B, 0, BNew);
-  Add(n, s, "dispose", B, 0, BDispose);
+  Add(n, s, "dispose", B, 0, BDispose); Add(n, s, "channel", B, 0, BChannel);
+  Add(n, s, "send", B, 0, BSend); Add(n, s, "receive", B, 0, BReceive);
+  Add(n, s, "closed", B, 0, BClosed); Add(n, s, "connect", B, 0, BConnect);
+  Add(n, s, "accept", B, 0, BAccept);
   Add(n, s, "abs", B, 0, BAbs); Add(n, s, "cap", B, 0, BCap);
   Add(n, s, "chr", B, 0, BChr); Add(n, s, "entier", B, 0, BEntier);
   Add(n, s, "len", B, 0, BLen); Add(n, s, "long", B, 0, BLong);

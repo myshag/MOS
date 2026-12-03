@@ -181,7 +181,7 @@ begin
   return result
 end PrNew;
 
-(*@ purpose: Проверить dispose(p): p -- переменная линейного указателя (X-6).
+(*@ purpose: Проверить dispose(p): p -- переменная линейного указателя или конца канала (X-6).
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n)
     modifies: c.diag^
@@ -195,7 +195,7 @@ begin
   result := CheckArg.Arity(c, n, 1, 1);
   if result then
     a := CheckArg.Arg(c, n, 0);
-    result := CheckArg.Want(c, a, Types.KPointer);
+    result := CheckArg.TypeAt(c, a) # Types.NoType;
     if result & ~TypeRel.IsLinearPtr(c.types, CheckArg.TypeAt(c, a)) then
       CheckCtx.Fail(c, a, "linear pointer expected"); result := false
     end;

@@ -361,6 +361,7 @@ end Unary;
     pre 20: (g # nil) & (g.c # nil)
     pre 21: Ast.IsNode(g.c.tree, n) & (id >= 1) & (id <= Predef.MaxBuiltin)
     pre 22: (count >= 0) & (count <= len(args))
+    pre 23: (id # Predef.BChannel) & (id # Predef.BSend) & (id < Predef.BReceive)
     modifies: g^, g.out^
     example: Emit(g, Predef.BInc, n, args, 1) -- inc(i)
 *)
@@ -371,6 +372,7 @@ begin
   assert((g # nil) & (g.c # nil), 20);
   assert(Ast.IsNode(g.c.tree, n) & (id >= 1) & (id <= Predef.MaxBuiltin), 21);
   assert((count >= 0) & (count <= len(args)), 22);
+  assert((id # Predef.BChannel) & (id # Predef.BSend) & (id < Predef.BReceive), 23);
   result := 0; rt := IrCtx.TypeOf(g, n);
   if id = Predef.BAssert then Assert(g, n, args[0].val)
   elsif id = Predef.BHalt then

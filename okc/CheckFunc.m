@@ -414,7 +414,7 @@ end FnUnary;
 (*@ purpose: Проверить вызов встроенной функции id; тип результата записывается в Sem.
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n)
-    pre 22: (id >= Predef.BAbs) & (id <= Predef.MaxBuiltin)
+    pre 22: (id >= Predef.BAbs) & (id <= Predef.BAsh)
     post 60: (result >= 0) & (result < Types.Count(c.types))
     modifies: c.diag^, c.sem^
     example: len(a) -- integer
@@ -424,7 +424,7 @@ procedure Func*(c: CheckCtx.Ctx; n, id: integer): integer;
 begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, n), 21);
-  assert((id >= Predef.BAbs) & (id <= Predef.MaxBuiltin), 22);
+  assert((id >= Predef.BAbs) & (id <= Predef.BAsh), 22);
   if id = Predef.BChr then result := FnChr(c, n)
   elsif id = Predef.BOrd then result := FnOrd(c, n)
   elsif id = Predef.BLen then result := FnLen(c, n)

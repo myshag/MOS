@@ -8,7 +8,7 @@
 *)
 module CheckBuiltin;
 
-import Ast, CheckCtx, CheckFunc, CheckProc, Predef, Types;
+import Ast, CheckChan, CheckCtx, CheckFunc, CheckProc, Predef, Types;
 
 const
   NoResult* = -1;    (* вызов собственно процедуры: значения нет *)
@@ -28,7 +28,12 @@ begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, n), 21);
   assert((id >= Predef.BAssert) & (id <= Predef.MaxBuiltin), 22);
-  if id >= Predef.BAbs then result := CheckFunc.Func(c, n, id)
+  if CheckChan.IsChan(id) then
+    if ~CheckChan.Check(c, n, id) then result := Types.NoType
+    elsif CheckChan.IsFunc(id) then result := Types.TBool
+    else result := NoResult
+    end
+  elsif id >= Predef.BAbs then result := CheckFunc.Func(c, n, id)
   elsif CheckProc.Proc(c, n, id) then result := NoResult
   else result := Types.NoType
   end;

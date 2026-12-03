@@ -321,7 +321,8 @@ end Messages;
     example: для текста "rest Ready: Req -> Busy": NState с val 1 и одним переходом
 *)
 procedure State(p: PState.Parser): integer;
-  var result, oldPos, line, col, name, first, last, tr, ty, target: integer; isRest: boolean;
+  var result, oldPos, line, col, name, first, last, tr, ty, target, tline, tcol: integer;
+    isRest: boolean;
 begin
   assert(p # nil, 20);
   oldPos := PState.Position(p);
@@ -336,12 +337,13 @@ begin
       variant: PState.Remaining(p)
   *)
   repeat
+    tline := PState.Line(p); tcol := PState.Col(p);
     ty := ParseExpr.Qualident(p);
     PState.Expect(p, Scan.Arrow, "-> expected");
     target := Ast.NoStr;
     if PState.Kind(p) = Scan.Ident then target := PState.LexemeStr(p) end;
     PState.Expect(p, Scan.Ident, "state name expected");
-    tr := PState.Mk(p, Ast.NTransition, line, col);
+    tr := PState.Mk(p, Ast.NTransition, tline, tcol);
     if tr # Ast.NoNode then
       Ast.SetChild(PState.Tree(p), tr, 0, ty); Ast.SetStr(PState.Tree(p), tr, target)
     end;

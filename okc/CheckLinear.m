@@ -153,27 +153,48 @@ end Exprs;
 *)
 procedure ^ Move(f: Flow; e: integer; var s: State): boolean;
 
-(*@ purpose: Обойти аргументы вызова n встроенной id.
+(*@ purpose: Аргумент a -- принимающее место (new, channel, receive, connect, accept): обойти
+      его; отслеживаемое место должно быть пусто (X-7) и затем может владеть.
     pre 20: (f # nil) & (f.c # nil)
-    pre 21: (id >= Predef.BAssert) & (id <= Predef.MaxBuiltin)
+    pre 21: Ast.IsNode(f.c.tree, a)
     modifies: f.c.diag^, s
     example: new(l) для пустого l делает его владеющим
 *)
+procedure Fill(f: Flow; a: integer; var s: State);
+  var k: integer;
+begin
+  assert((f # nil) & (f.c # nil), 20);
+  assert(Ast.IsNode(f.c.tree, a), 21);
+  Expr(f, a, s);
+  k := Slot(f, a);
+  if k >= 0 then (* иначе проверяемое место: при выполнении *)
+    if s.own[k] then Report(f, a, "linear variable is not empty") end;
+    s.own[k] := true
+  end
+end Fill;
+
+(*@ purpose: Обойти аргументы вызова n встроенной id: new, channel, receive, connect и accept
+      заполняют место, dispose опустошает, send переносит сообщение.
+    pre 20: (f # nil) & (f.c # nil)
+    pre 21: (id >= Predef.BAssert) & (id <= Predef.MaxBuiltin)
+    modifies: f.c.diag^, s
+    example: send(e, m) опустошает m
+*)
 procedure Builtin(f: Flow; n, id: integer; var s: State);
-  var a, k: integer;
+  var a, k: integer; own: boolean;
 begin
   assert((f # nil) & (f.c # nil), 20);
   assert((id >= Predef.BAssert) & (id <= Predef.MaxBuiltin), 21);
   a := Ast.Child(f.c.tree, n, 1);
-  if (a # Ast.NoNode) & ((id = Predef.BNew) or (id = Predef.BDispose)) then
-    Expr(f, a, s); Exprs(f, Ast.Next(f.c.tree, a), s);
-    k := Slot(f, a);
-    if k < 0 then (* проверяемое место: при выполнении *)
-    elsif id = Predef.BDispose then s.own[k] := false
-    else
-      if s.own[k] then Report(f, a, "linear variable is not empty") end;
-      s.own[k] := true
-    end
+  if a = Ast.NoNode then (* аргументов нет *)
+  elsif (id = Predef.BNew) or (id = Predef.BConnect) or (id = Predef.BAccept) then
+    Fill(f, a, s); Exprs(f, Ast.Next(f.c.tree, a), s)
+  elsif id = Predef.BChannel then Fill(f, a, s); Fill(f, Ast.Next(f.c.tree, a), s)
+  elsif id = Predef.BReceive then Expr(f, a, s); Fill(f, Ast.Next(f.c.tree, a), s)
+  elsif id = Predef.BSend then Expr(f, a, s); own := Move(f, Ast.Next(f.c.tree, a), s)
+  elsif id = Predef.BDispose then
+    Expr(f, a, s); k := Slot(f, a);
+    if k >= 0 then s.own[k] := false end
   else Exprs(f, a, s)
   end
 end Builtin;
@@ -343,6 +364,29 @@ begin
   f.quiet := quiet; t := head; Round(f, n, k, t, out); s := out
 end Loop;
 
+(*@ purpose: Обойти select n: каждая альтернатива и ветвь else -- отдельная ветвь от
+      состояния s; receive заполняет место сообщения.
+    pre 20: (f # nil) & (f.c # nil)
+    pre 21: Ast.IsNode(f.c.tree, n) & (Ast.Kind(f.c.tree, n) = Ast.NSelectStmt)
+    modifies: f.c.diag^, s
+    example: | receive(e, m): dispose(m) -- m в конце ветви пуста
+*)
+procedure Select(f: Flow; n: integer; var s: State);
+  var a: integer; t, start: State;
+begin
+  assert((f # nil) & (f.c # nil), 20);
+  assert(Ast.IsNode(f.c.tree, n) & (Ast.Kind(f.c.tree, n) = Ast.NSelectStmt), 21);
+  a := Ast.Child(f.c.tree, n, 0); start := s;
+  Seq(f, Ast.Child(f.c.tree, n, 1), s);
+  (*@ invariant -: s -- объединение ветви else и альтернатив до a
+      variant: Ast.Count(f.c.tree) - a
+  *)
+  while a # Ast.NoNode do
+    t := start; Call(f, a, t); Seq(f, Ast.Child(f.c.tree, a, 2), t); Join(s, t);
+    a := Ast.Next(f.c.tree, a)
+  end
+end Select;
+
 (*@ purpose: Оператор n.
     pre 20: (f # nil) & (f.c # nil)
     pre 21: Ast.IsNode(f.c.tree, n)
@@ -372,6 +416,8 @@ begin
     end;
     s := all
   elsif (k = Ast.NWhile) or (k = Ast.NRepeat) or (k = Ast.NFor) then Loop(f, n, s)
+  elsif k = Ast.NSpawn then Call(f, n, s)
+  elsif k = Ast.NSelectStmt then Select(f, n, s)
   elsif k = Ast.NReturn then
     a := Ast.Child(f.c.tree, n, 0);
     if (a # Ast.NoNode) & IsLin(f, a) then own := Move(f, a, s) else Expr(f, a, s) end;

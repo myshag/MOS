@@ -302,11 +302,12 @@ begin
   end
 end CheckArgs;
 
-(*@ purpose: Проверить вызов n (NCall или NCallStmt): тип значения, NoResult для процедуры,
-      0 при ошибке.
+(*@ purpose: Проверить вызов n (NCall или NCallStmt; так же -- голову spawn и альтернативы
+      select): тип значения, NoResult для процедуры, 0 при ошибке.
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n)
     pre 22: (Ast.Kind(c.tree, n) = Ast.NCall) or (Ast.Kind(c.tree, n) = Ast.NCallStmt)
+      or (Ast.Kind(c.tree, n) = Ast.NSpawn) or (Ast.Kind(c.tree, n) = Ast.NAlt)
     variant: n
     post 60: (result >= NoResult) & (result < Types.Count(c.types))
     modifies: c.diag^, c.names^, c.types^, c.sem^
@@ -317,7 +318,8 @@ procedure Call*(c: CheckCtx.Ctx; n: integer): integer;
 begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, n), 21);
-  assert((Ast.Kind(c.tree, n) = Ast.NCall) or (Ast.Kind(c.tree, n) = Ast.NCallStmt), 22);
+  assert((Ast.Kind(c.tree, n) = Ast.NCall) or (Ast.Kind(c.tree, n) = Ast.NCallStmt)
+    or (Ast.Kind(c.tree, n) = Ast.NSpawn) or (Ast.Kind(c.tree, n) = Ast.NAlt), 22);
   callee := Ast.Child(c.tree, n, 0);
   ct := Operand(c, callee);
   CheckArgs(c, n, CheckAtom.IsNonValue(c, callee));

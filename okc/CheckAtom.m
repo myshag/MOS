@@ -10,6 +10,7 @@ import Ast, CheckCtx, CheckOps, Sem, Symbols, TypeRel, Types;
 
 const
   NameBuf = 256;
+  Pending* = 1;   (* Aux объекта-типа: описание ещё не разрешено *)
 
 (*@ purpose: Объект o имеет вид из диапазона [lo, hi].
     pre 20: c # nil
@@ -335,5 +336,43 @@ begin
   result := ObjIs(c, n, Symbols.OModule, Symbols.OModule);
   return result
 end IsModuleName;
+
+(*@ purpose: Разрешить имя типа n (простое или M.T): тип или 0 с ошибкой; имя типа, описание
+      которого ещё не разрешено (Aux = Pending), -- ошибка использования до описания.
+    pre 20: c # nil
+    pre 21: Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NIdent)
+    post 60: (result >= 0) & (result < Types.Count(c.types))
+    modifies: c.diag^, c.names^, c.sem^
+    example: для integer -- Types.TInt
+*)
+procedure TypeName*(c: CheckCtx.Ctx; n: integer): integer;
+  var result, q: integer;
+begin
+  assert(c # nil, 20);
+  assert(Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NIdent), 21);
+  result := Types.NoType;
+  q := Ast.Child(c.tree, n, 0);
+  if q = Ast.NoNode then result := Ident(c, n)
+  else
+    result := Ident(c, q);
+    if IsModuleName(c, q) then
+      result := Member(c, n, Sem.ObjOf(c.sem, q), CheckCtx.NameId(c, n))
+    else
+      if (result # Types.NoType) or (Sem.ObjOf(c.sem, q) # 0) then
+        CheckCtx.Fail(c, q, "module name expected")
+      end;
+      result := Types.NoType
+    end
+  end;
+  if IsNonValue(c, n) or (result # Types.NoType) & ~IsTypeName(c, n) then
+    CheckCtx.Fail(c, n, "type name expected"); result := Types.NoType
+  elsif (result = Types.NoType) & IsTypeName(c, n) then
+    if Symbols.Get(c.syms, Sem.ObjOf(c.sem, n), Symbols.FAux) = Pending then
+      CheckCtx.Fail(c, n, "type is used before its declaration")
+    end
+  end;
+  assert((result >= 0) & (result < Types.Count(c.types)), 60);
+  return result
+end TypeName;
 
 end CheckAtom.

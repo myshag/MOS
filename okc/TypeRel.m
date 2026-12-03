@@ -118,18 +118,19 @@ begin
   return result
 end IsCharArray;
 
-(*@ purpose: Тип a -- линейный указатель.
+(*@ purpose: Тип a -- линейный указатель или конец канала (линейное значение без частей).
     pre 20: t # nil
     pre 21: (a >= 1) & (a < Types.Count(t))
     modifies: -
-    example: для linear pointer to R результат true, для pointer to R -- false
+    example: для linear pointer to R и client of P результат true, для pointer to R -- false
 *)
 procedure IsLinearPtr*(t: Types.Table; a: integer): boolean;
   var result: boolean;
 begin
   assert(t # nil, 20);
   assert((a >= 1) & (a < Types.Count(t)), 21);
-  result := (Types.Kind(t, a) = Types.KPointer) & (Types.Len(t, a) = Types.Linear);
+  result := (Types.Kind(t, a) = Types.KPointer) & (Types.Len(t, a) = Types.Linear)
+    or (Types.Kind(t, a) = Types.KEndpoint);
   return result
 end IsLinearPtr;
 
@@ -217,7 +218,8 @@ end Transferable;
 
 (*@ purpose: Совпадение типов a и b с ограничением глубины сравнения: один и тот же тип, открытые
       массивы с совпадающими элементами или процедурные типы с совпадающими сигнатурами
-      (закрытые массивы, записи и указатели совпадают только сами с собой, как в obc).
+      или концы каналов одной стороны одного контракта (закрытые массивы, записи и указатели
+      совпадают только сами с собой, как в obc).
     pre 20: t # nil
     pre 21: (a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t))
     pre 22: depth >= 0
@@ -274,6 +276,8 @@ begin
     result := (Types.Len(t, a) = Types.Open) & (Types.Len(t, b) = Types.Open)
       & SameD(t, Types.Base(t, a), Types.Base(t, b), depth - 1)
   elsif k = Types.KProc then result := SameProc(t, a, b, depth)
+  elsif k = Types.KEndpoint then
+    result := (Types.Base(t, a) = Types.Base(t, b)) & (Types.Len(t, a) = Types.Len(t, b))
   else result := false
   end;
   return result
@@ -310,7 +314,8 @@ begin
   if IsLinearAggregate(t, dst) then result := false (* X-4 *)
   elsif Same(t, dst, src) then result := true
   elsif (Rank(t, dst) > 0) & (Rank(t, src) > 0) then result := Rank(t, src) <= Rank(t, dst)
-  elsif ks = Types.TNil then result := (kd = Types.KPointer) or (kd = Types.KProc)
+  elsif ks = Types.TNil then
+    result := (kd = Types.KPointer) or (kd = Types.KProc) or (kd = Types.KEndpoint)
   elsif ks # Types.TString then result := false
   elsif kd = Types.TChar then result := Types.Len(t, src) = 1
   else result := IsCharArray(t, dst) & (Types.Len(t, dst) > Types.Len(t, src))
@@ -355,8 +360,8 @@ begin
 end ArgOK;
 
 (*@ purpose: Значения типов a и b можно сравнить: на равенство (ordered = false) или на порядок;
-      записи и массивы (кроме массивов знаков) не сравниваются, линейный указатель -- только
-      с nil.
+      записи и массивы (кроме массивов знаков) не сравниваются, линейный указатель и конец
+      канала -- только с nil.
     pre 20: t # nil
     pre 21: (a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t))
     modifies: -
@@ -388,5 +393,30 @@ begin
   end;
   return result
 end Comparable;
+
+(*@ purpose: Сторона, шлющая сообщение типа ty в контракте ct: Types.MClient, Types.MServer или
+      -1, если такого сообщения в контракте нет.
+    pre 20: t # nil
+    pre 21: (ct >= 1) & (ct < Types.Count(t)) & (Types.Kind(t, ct) = Types.KContract)
+    post 60: (result >= -1) & (result <= Types.MServer)
+    modifies: -
+    example: для client GetReq и ty = GetReq результат Types.MClient
+*)
+procedure Sender*(t: Types.Table; ct, ty: integer): integer;
+  var result, i, n: integer;
+begin
+  assert(t # nil, 20);
+  assert((ct >= 1) & (ct < Types.Count(t)) & (Types.Kind(t, ct) = Types.KContract), 21);
+  result := -1; i := 0; n := Types.MemberCount(t, ct);
+  (*@ invariant -: среди сообщений 0 .. i - 1 найденное записано в result
+      variant: n - i
+  *)
+  while (result < 0) & (i < n) & (Types.MemberFlag(t, ct, i) <= Types.MServer) do
+    if Types.MemberType(t, ct, i) = ty then result := Types.MemberFlag(t, ct, i) end;
+    inc(i)
+  end;
+  assert((result >= -1) & (result <= Types.MServer), 60);
+  return result
+end Sender;
 
 end TypeRel.

@@ -8,6 +8,11 @@
       два описания записи -- два разных типа. Члены (поля записи или параметры процедурного
       типа) хранятся списком в порядке добавления. Имена -- номера из Names. Ёмкость
       фиксирована: MaxTypes типов и MaxMembers членов. Родство типов -- в TypeRel.
+      Контракт (KContract, PROCESSES.md, раздел 4.1) хранит членами сообщения (флаг MClient
+      или MServer, тип -- сообщение), затем состояния (MState или MRest, имя -- имя
+      состояния, тип -- сам контракт), за каждым -- его переходы (MTrans, тип -- сообщение,
+      имя -- номер целевого состояния среди состояний). Конец канала (KEndpoint) -- база
+      контракт, длина Client или Server.
 *)
 module Types;
 
@@ -15,10 +20,12 @@ const
   NoType* = 0;
   TBool* = 1; TChar* = 2; TInt* = 3; TLong* = 4; TReal* = 5; TLongReal* = 6; TSet* = 7;
   TString* = 8; TNil* = 9;
-  KArray* = 10; KRecord* = 11; KPointer* = 12; KProc* = 13;
-  MaxKind* = 13;
+  KArray* = 10; KRecord* = 11; KPointer* = 12; KProc* = 13; KContract* = 14; KEndpoint* = 15;
+  MaxKind* = 15;
   Open* = -1;               (* длина открытого массива *)
   Linear* = 1;              (* длина (Len) линейного указателя; у обычного -- 0 *)
+  Client* = 0; Server* = 1; (* длина конца канала: сторона *)
+  MClient* = 0; MServer* = 1; MState* = 2; MRest* = 3; MTrans* = 4;  (* члены контракта *)
   MaxTypes* = 20000;
   MaxMembers* = 60000;
 
@@ -87,7 +94,8 @@ begin
   return result
 end New;
 
-(*@ purpose: Вид типа i: базовый (1..9) или KArray, KRecord, KPointer, KProc.
+(*@ purpose: Вид типа i: базовый (1..9) или KArray, KRecord, KPointer, KProc, KContract,
+      KEndpoint.
     pre 20: t # nil
     pre 21: (i >= 1) & (i < Count(t))
     post 60: (result >= 1) & (result <= MaxKind)
@@ -170,11 +178,12 @@ begin
   return result
 end CanMake;
 
-(*@ purpose: Создать тип вида kind (KArray, KRecord, KPointer, KProc или TString) с базой base
-      и длиной length. Запись и процедурный тип создаются без членов.
+(*@ purpose: Создать тип вида kind (KArray, KRecord, KPointer, KProc, KContract, KEndpoint или
+      TString) с базой base и длиной length. Запись, процедурный тип и контракт создаются без
+      членов.
     pre 20: t # nil
     pre 21: (kind = KArray) or (kind = KRecord) or (kind = KPointer) or (kind = KProc)
-      or (kind = TString)
+      or (kind = KContract) or (kind = KEndpoint) or (kind = TString)
     pre 22: CanMake(t, 0)
     pre 23: (base >= 0) & (base < Count(t))
     pre 24: (kind # KArray) or (base # NoType)
@@ -193,7 +202,7 @@ procedure Make*(t: Table; kind, base, length: integer): integer;
 begin
   assert(t # nil, 20);
   assert((kind = KArray) or (kind = KRecord) or (kind = KPointer) or (kind = KProc)
-    or (kind = TString), 21);
+    or (kind = KContract) or (kind = KEndpoint) or (kind = TString), 21);
   assert(CanMake(t, 0), 22);
   assert((base >= 0) & (base < Count(t)), 23);
   assert((kind # KArray) or (base # NoType), 24);
@@ -273,11 +282,12 @@ begin
   return result
 end MemberType;
 
-(*@ purpose: Признак члена номер k типа i: у параметра 1 для var, у поля 1 для экспорта.
+(*@ purpose: Признак члена номер k типа i: у параметра 1 для var, у поля 1 для экспорта,
+      у члена контракта -- MClient .. MTrans.
     pre 20: t # nil
     pre 21: (i >= 1) & (i < Count(t))
     pre 22: (k >= 0) & (k < MemberCount(t, i))
-    post 60: (result = 0) or (result = 1)
+    post 60: (result >= 0) & (result <= MTrans)
     modifies: -
     example: после AddMember(t, p, 5, TInt, 1): MemberFlag(t, p, 0) = 1
 *)
@@ -288,7 +298,7 @@ begin
   assert((i >= 1) & (i < Count(t)), 21);
   assert((k >= 0) & (k < MemberCount(t, i)), 22);
   result := t.members[Locate(t, i, k)].flag;
-  assert((result = 0) or (result = 1), 60);
+  assert((result >= 0) & (result <= MTrans), 60);
   return result
 end MemberFlag;
 
@@ -320,10 +330,12 @@ end FindMember;
     pre 20: t # nil
     pre 21: (owner >= 1) & (owner < Count(t))
     pre 22: (Kind(t, owner) = KRecord) or (Kind(t, owner) = KProc)
+      or (Kind(t, owner) = KContract)
     pre 23: CanMake(t, 1)
     pre 24: (ty >= 1) & (ty < Count(t))
     pre 25: (flag = 0) or (flag = 1)
-    pre 26: (Kind(t, owner) = KProc) or (FindMember(t, owner, name) < 0)
+      or (Kind(t, owner) = KContract) & (flag >= 0) & (flag <= MTrans)
+    pre 26: (Kind(t, owner) # KRecord) or (FindMember(t, owner, name) < 0)
     pre 27: name >= 0
     old oldCount: MemberCount(t, owner)
     post 60: MemberCount(t, owner) = oldCount + 1
@@ -337,11 +349,13 @@ procedure AddMember*(t: Table; owner, name, ty, flag: integer);
 begin
   assert(t # nil, 20);
   assert((owner >= 1) & (owner < Count(t)), 21);
-  assert((Kind(t, owner) = KRecord) or (Kind(t, owner) = KProc), 22);
+  assert((Kind(t, owner) = KRecord) or (Kind(t, owner) = KProc) or (Kind(t, owner) = KContract),
+    22);
   assert(CanMake(t, 1), 23);
   assert((ty >= 1) & (ty < Count(t)), 24);
-  assert((flag = 0) or (flag = 1), 25);
-  assert((Kind(t, owner) = KProc) or (FindMember(t, owner, name) < 0), 26);
+  assert((flag = 0) or (flag = 1) or (Kind(t, owner) = KContract) & (flag >= 0)
+    & (flag <= MTrans), 25);
+  assert((Kind(t, owner) # KRecord) or (FindMember(t, owner, name) < 0), 26);
   assert(name >= 0, 27);
   oldCount := MemberCount(t, owner);
   m := t.m; inc(t.m);

@@ -41,6 +41,8 @@ begin
   Is("ash", Symbols.OBuiltin, 0, Symbols.FAux, Predef.BAsh);
   Is("len", Symbols.OBuiltin, 0, Symbols.FAux, Predef.BLen);
   Is("max", Symbols.OBuiltin, 0, Symbols.FAux, Predef.BMax);
+  Is("send", Symbols.OBuiltin, 0, Symbols.FAux, Predef.BSend);
+  Is("accept", Symbols.OBuiltin, 0, Symbols.FAux, Predef.BAccept);
   assert(Names.Find(n, "shortint") = -1);
   assert(Names.Find(n, "loop") = -1);
   Out.String("PredefTest: OK"); Out.Ln

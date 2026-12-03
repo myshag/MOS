@@ -14,7 +14,7 @@ var
   d: Diag.List;
   c: CheckCtx.Ctx;
   reg, bad: integer;
-  buf, lib, lin: array 2048 of char;
+  buf, lib, lin, ch: array 2048 of char;
 
 (*@ purpose: Начать текст в buf.
     modifies: buf
@@ -113,6 +113,14 @@ procedure LinOk(text: array of char);
 begin
   Add(text); Ok(buf)
 end LinOk;
+
+(*@ purpose: Начать модуль с контрактом P: общее начало ch и текст text.
+    modifies: state
+*)
+procedure Chan(text: array of char);
+begin
+  copy(ch, buf); Add(text)
+end Chan;
 
 (*@ purpose: Модуль проверки владения даёт одну ошибку msg.
     modifies: state
@@ -281,6 +289,80 @@ begin
   Lin("begin if F() # nil then end end M.");
   LinBad("linear result is lost");
   Linear("procedure P(var l: Line); var k: Line; begin P(k) end P; end M.");
+  LinBad("linear variable may own an object at the end");
+  (* контракты и концы каналов (PROCESSES.md, раздел 4) *)
+  copy("module M; type Req = linear pointer to ReqDesc; ReqDesc = record k: integer end;", ch);
+  Strings.Append(" Rep = linear pointer to RepDesc; RepDesc = record v: integer end;", ch);
+  Strings.Append(" P = contract client Req; server Rep; rest Ready: Req -> Busy;", ch);
+  Strings.Append(" Busy: Rep -> Ready end;", ch);
+  Chan("C = client of P; Box = linear pointer to BoxDesc; BoxDesc = record s: server of P end;");
+  LinOk("var c, d: C; s: server of P; b: Box; begin c := nil; if c = nil then end end M.");
+  Chan("Q = contract client Req; server Req; R: Req -> R end; end M.");
+  LinBad("message is listed twice");
+  Chan("Q = contract client Req, ReqDesc; R: Req -> R end; end M.");
+  LinBad("message must be a linear pointer type");
+  Chan("Q = contract client Req; R: Rep -> R end; end M.");
+  LinBad("message is not in the contract");
+  Chan("Q = contract client Req; R: Req -> S end; end M.");
+  LinBad("unknown state");
+  Chan("Q = contract client Req; server Rep; R: Req -> R, Rep -> R end; end M.");
+  LinBad("both sides send in one state");
+  Chan("Q = contract client Req; server Rep; rest R: Rep -> R end; end M.");
+  LinBad("server sends in a rest state");
+  Chan("Q = contract client Req; R: Req -> R, Req -> R end; end M.");
+  LinBad("message repeats in a state");
+  Chan("Q = contract client Req; R: Req -> R; R: Req -> R end; end M.");
+  LinBad("state is declared twice");
+  Chan("var x: P; end M.");
+  LinBad("contract is not a type of values");
+  Chan("var x: contract client Req; R: Req -> R end; end M.");
+  LinBad("contract types must be named");
+  Chan("E = client of Req; end M.");
+  LinBad("contract expected");
+  Chan("var c: client of P; s: server of P; begin if c = s then end end M.");
+  LinBad("operands of wrong type");
+  Chan("var c: client of P; d: client of P; begin if c = d then end end M.");
+  LinBad("operands of wrong type");
+  Chan("procedure Server(s: server of P); var q: Req; r: Rep;");
+  Lin("begin while receive(s, q) do new(r); r.v := q.k; dispose(q); send(s, r) end;");
+  Lin("dispose(q); dispose(s) end Server;");
+  Lin("procedure Client; var c: client of P; s: server of P; q: Req; r: Rep; ok: boolean;");
+  Lin("begin channel(c, s); spawn Server(s); new(q); send(c, q);");
+  Lin("if receive(c, r) then r.v := 0 end; dispose(r);");
+  Lin("select | receive(c, r): dispose(r) | closed(c): ok := true else ok := false end;");
+  Lin("dispose(r); dispose(c) end Client;");
+  Lin("procedure Named; var c: client of P; s: server of P;");
+  Lin("begin if connect(c, 'store') & accept(s, 'store') then end;");
+  LinOk("dispose(c); dispose(s) end Named; end M.");
+  Chan("procedure X(c: client of P); var r: Rep; begin send(c, r); dispose(c) end X; end M.");
+  LinBad("message is not sent by this side");
+  Chan("procedure X(c: client of P); var q: Req; ok: boolean;");
+  Lin("begin ok := receive(c, q); dispose(q); dispose(c) end X; end M.");
+  LinBad("message is not received by this side");
+  Chan("procedure X; var c: client of P; s: server of P; begin channel(c, c) end X; end M.");
+  LinBad("server end expected");
+  Chan("procedure X(x: integer); var q: Req; begin new(q); send(x, q) end X; end M.");
+  LinBad("channel end expected");
+  Chan("procedure X; var c: client of P; begin if connect(c, 5) then end end X; end M.");
+  LinBad("string expected");
+  Chan("procedure X; var c: client of P; begin if accept(c, 'a') then end end X; end M.");
+  LinBad("server end expected");
+  Chan("procedure F(): integer; begin return 1 end F; begin spawn F() end M.");
+  LinBad("task procedure must not return a result");
+  Chan("procedure T(var x: integer); begin end T; var y: integer; begin spawn T(y) end M.");
+  LinBad("task procedure must not have var parameters");
+  Chan("var t: procedure; begin spawn t() end M.");
+  LinBad("procedure name expected");
+  Chan("procedure X(c: client of P; q: Req);");
+  Lin("begin select | send(c, q): else end; dispose(c) end X; end M.");
+  LinBad("receive or closed expected");
+  Chan("procedure X(c: client of P); var r: Rep;");
+  Lin("begin new(r); if receive(c, r) then end; dispose(r); dispose(c) end X; end M.");
+  LinBad("linear variable is not empty");
+  Chan("procedure X(c: client of P); begin end X; end M.");
+  LinBad("linear variable may own an object at the end");
+  Chan("procedure X(c: client of P); var r: Rep;");
+  Lin("begin select | receive(c, r): | closed(c): dispose(c) else end; dispose(r) end X; end M.");
   LinBad("linear variable may own an object at the end");
   assert(bad = 0);
   Out.String("CheckDeclTest: OK"); Out.Ln

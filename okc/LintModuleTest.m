@@ -136,5 +136,37 @@ begin
   Put("(*@ module: M`kind: main`purpose: x`*) module M; begin halt(1) end M.");
   Clean;
 
+  (* K-16, K-17, виды task, service, deploy *)
+  Put("(*@ module: M`kind: lib`purpose: x`*) module M; procedure P; ");
+  Add("begin if receive(c, m) then end end P; end M.");
+  Only("K-16");
+  Put("(*@ module: M`kind: state`purpose: x`*) module M; procedure P; ");
+  Add("begin select | closed(c): else end end P; end M.");
+  Only("K-16");
+  Put("(*@ module: M`kind: lib`purpose: x`*) module M; procedure P; ");
+  Add("begin if closed(c) then channel(c, s) end end P; end M.");
+  Clean;
+  Put("(*@ module: M`kind: task`purpose: x`*) module M; import Out; procedure P; ");
+  Add("begin send(c, m) end P; end M.");
+  Clean;
+  Put("(*@ module: M`kind: task`purpose: x`*) module M; (*@ purpose: x`modifies: -`*) ");
+  Add("procedure P; begin send(c, m) end P; end M.");
+  Only("K-17");
+  Put("(*@ module: M`kind: task`purpose: x`*) module M; (*@ purpose: x`modifies: s^, io`*) ");
+  Add("procedure P; begin send(c, m) end P; end M.");
+  Clean;
+  Put("(*@ module: M`kind: main`purpose: x`*) module M; (*@ purpose: x`modifies: ioCount`*) ");
+  Add("procedure P; begin spawn Q() end P; end M.");
+  Only("K-17");
+  Put("(*@ module: M`kind: lib`purpose: x`*) module M; (*@ purpose: x`modifies: -`*) ");
+  Add("procedure P; begin x := closed(c) end P; end M.");
+  Only("K-17");
+  Put("(*@ module: M`kind: task`purpose: x`*) module M; var x: integer; end M.");
+  Only("M-3");
+  Put("(*@ module: M`kind: service`purpose: x`*) module M; import Out; var x: integer; end M.");
+  Clean;
+  Put("(*@ module: M`kind: deploy`purpose: x`*) module M; import Out; end M.");
+  Only("M-6");
+
   Out.String("LintModuleTest: OK"); Out.Ln
 end LintModuleTest.
