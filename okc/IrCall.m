@@ -7,7 +7,7 @@
 *)
 module IrCall;
 
-import IrCtx, IrLoc, IrType, Symbols, Types;
+import Ast, IrCtx, IrLoc, IrShare, IrType, Symbols, Types;
 
 const
   MaxArgs* = 256;    (* наибольшее число аргументов IR одного вызова *)
@@ -142,19 +142,24 @@ begin
   IrCtx.S(g, ")")
 end Params;
 
-(*@ purpose: Параметр o передаётся значением: в начале процедуры он копируется в свою ячейку
-      %v.o (var-параметр -- сам адрес %v.o).
+(*@ purpose: Параметр o процедуры proc передаётся значением и копируется в начале процедуры в
+      свою ячейку %v.o; var-параметр и открытый массив, который можно не копировать
+      (IrShare.Shared), -- нет: %v.o -- адрес.
     pre 20: (g # nil) & (g.c # nil)
     pre 21: (o >= 1) & (o < Symbols.ObjCount(g.c.syms))
+    pre 22: Ast.IsNode(g.c.tree, proc) & (Ast.Kind(g.c.tree, proc) = Ast.NProcDecl)
     modifies: -
-    example: NeedsCopy(g, параметр-значение x: integer) = true
+    example: NeedsCopy(g, proc, параметр-значение x: integer) = true
 *)
-procedure NeedsCopy*(g: IrCtx.Gen; o: integer): boolean;
-  var result: boolean;
+procedure NeedsCopy*(g: IrCtx.Gen; proc, o: integer): boolean;
+  var result: boolean; t: integer;
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert((o >= 1) & (o < Symbols.ObjCount(g.c.syms)), 21);
+  assert(Ast.IsNode(g.c.tree, proc) & (Ast.Kind(g.c.tree, proc) = Ast.NProcDecl), 22);
   result := Symbols.Get(g.c.syms, o, Symbols.FKind) = Symbols.OParam;
+  t := short(Symbols.Get(g.c.syms, o, Symbols.FType));
+  if result & (IrType.OpenDims(g.c.types, t) > 0) then result := ~IrShare.Shared(g, proc, o) end;
   return result
 end NeedsCopy;
 

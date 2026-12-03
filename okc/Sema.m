@@ -30,6 +30,7 @@ type
     names: array MaxUnits of Name;
     state: array MaxUnits of integer;
     order: array MaxUnits of integer;   (* номера проверенных единиц в порядке проверки *)
+    own: array StdText.Count of boolean;  (* стандартный интерфейс заменён модулем программы *)
     norder: integer;
     std: Diag.List;
     done: boolean
@@ -71,7 +72,7 @@ begin
   result.count := 0; result.std := Diag.New(); result.done := false; result.norder := 0;
   for i := 0 to StdText.Count - 1 do
     StdText.Get(i, buf);
-    Put(result, Unit.Parse(buf), result.std)
+    Put(result, Unit.Parse(buf), result.std); result.own[i] := false
   end;
   assert(Valid(result), 60);
   return result
@@ -90,19 +91,6 @@ begin
   return result
 end CanAdd;
 
-(*@ purpose: Добавить модуль с текстом text; ошибки его проверки будут записаны в d. Модуль с
-      ошибкой разбора не проверяется (ошибку разбора сообщает линтер).
-    pre 20: Valid(s) & CanAdd(s)
-    pre 21: d # nil
-    modifies: s^
-    example: Add(s, "module M; end M.", d)
-*)
-procedure Add*(s: Sema; text: array of char; d: Diag.List);
-begin
-  assert(Valid(s) & CanAdd(s), 20);
-  assert(d # nil, 21);
-  Put(s, Unit.Parse(text), d)
-end Add;
 
 (*@ purpose: Номер единицы с именем name или -1.
     pre 20: Valid(s)
@@ -123,6 +111,29 @@ begin
   end;
   return result
 end Find;
+
+(*@ purpose: Добавить модуль с текстом text; ошибки его проверки будут записаны в d. Модуль с
+      ошибкой разбора не проверяется (ошибку разбора сообщает линтер). Модуль с именем
+      стандартного модуля заменяет его интерфейс: так стандартные модули, написанные на
+      Обероне-К, входят в программу.
+    pre 20: Valid(s) & CanAdd(s)
+    pre 21: d # nil
+    modifies: s^
+    example: Add(s, текст модуля Strings, d) -- вместо интерфейса Strings
+*)
+procedure Add*(s: Sema; text: array of char; d: Diag.List);
+  var u: Unit.Unit; j: integer; name: Name;
+begin
+  assert(Valid(s) & CanAdd(s), 20);
+  assert(d # nil, 21);
+  u := Unit.Parse(text);
+  Unit.GetName(u, name);
+  j := Find(s, name);
+  if (j >= 0) & (j < StdText.Count) & ~Unit.Failed(u) & ~s.own[j] then
+    s.units[j] := u; s.diags[j] := d; s.own[j] := true
+  else Put(s, u, d)
+  end
+end Add;
 
 (*@ purpose: Готовность единицы i: Ready -- все импортируемые единицы проверены или не найдены
       (о них сообщит проверка), Skip -- одна из них пропущена, Wait -- одна ещё не проверена.
@@ -263,6 +274,7 @@ begin
   assert(Valid(s), 20);
   assert((k >= 0) & (k < OrderCount(s)), 21);
   result := s.order[k] < StdText.Count;
+  if result then result := ~s.own[s.order[k]] end;
   return result
 end IsStd;
 
@@ -278,7 +290,7 @@ begin
   assert(Valid(s), 20);
   result := Diag.Errors(s.std);
   for i := 0 to StdText.Count - 1 do
-    if Unit.Failed(s.units[i]) then inc(result) end
+    if Unit.Failed(s.units[i]) & ~s.own[i] then inc(result) end
   end;
   assert(result >= 0, 60);
   return result

@@ -92,6 +92,29 @@ begin
   Expect("G", g, 1, "unknown module")
 end Order;
 
+(*@ purpose: Модуль программы с именем стандартного заменяет его интерфейс; второй такой
+      модуль -- обычная единица (повтор имени).
+    modifies: bad, io
+*)
+procedure Own;
+  var s: Sema.Sema; a, b: Diag.List; k, n: integer;
+begin
+  s := Sema.New(); a := Diag.New(); b := Diag.New();
+  Sema.Add(s, "module A; import Strings; var i: integer; begin i := Strings.Twice(2) end A.", a);
+  buf[0] := 0X;
+  Add("module Strings; procedure Twice*(x: integer): integer;");
+  Add("begin return 2 * x end Twice; end Strings.");
+  Sema.Add(s, buf, b);
+  Sema.Run(s);
+  Expect("A own", a, 0, ""); Expect("Strings own", b, 0, "");
+  assert(Sema.StdErrors(s) = 0);
+  n := 0;
+  for k := 0 to Sema.OrderCount(s) - 1 do
+    if ~Sema.IsStd(s, k) then inc(n) end
+  end;
+  if n # 2 then Out.String("own units: "); Out.Int(n, 0); Out.Ln; inc(bad) end
+end Own;
+
 (*@ purpose: Имя и импорт разобранной единицы.
     modifies: bad, io
 *)
@@ -112,7 +135,7 @@ end Units;
 
 begin
   bad := 0;
-  Std; UseStd; Order; Units;
+  Std; UseStd; Order; Own; Units;
   if bad = 0 then Out.String("SemaTest: ok") else Out.String("SemaTest: FAILED") end;
   Out.Ln
 end SemaTest.

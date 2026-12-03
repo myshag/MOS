@@ -78,6 +78,18 @@ begin
   IrLoc.Copy(g, dst, l.addr, n)
 end CopyOpen;
 
+(*@ purpose: Параметр-значение o (открытый массив) без копии: %v.o -- адрес %p.o.
+    pre 20: (g # nil) & (g.c # nil) & (o >= 1)
+    modifies: g^, g.out^
+    example: procedure Length(s: array of char) -- %v.s = getelementptr i8, ptr %p.s, i64 0
+*)
+procedure Share(g: IrCtx.Gen; o: integer);
+begin
+  assert((g # nil) & (g.c # nil) & (o >= 1), 20);
+  IrCtx.Ins(g, "%v."); IrCtx.I(g, o); IrCtx.S(g, " = getelementptr i8, ptr %p."); IrCtx.I(g, o);
+  IrCtx.S(g, ", i64 0"); IrCtx.Ln(g)
+end Share;
+
 (*@ purpose: Место %v.o для параметра-значения o типа t (запись, массив или скаляр) и
       копирование в него входного %p.o.
     pre 20: (g # nil) & (g.c # nil)
@@ -193,7 +205,8 @@ begin
   *)
   while (p # Ast.NoNode) & (p < n) do
     o := IrCtx.ObjOf(g, p); t := IrCtx.TypeOf(g, p);
-    if (Ast.Kind(g.c.tree, p) # Ast.NParam) or ~IrCall.NeedsCopy(g, o) then (* var *)
+    if (Ast.Kind(g.c.tree, p) # Ast.NParam) or (Ast.Val(g.c.tree, p) = 1) then (* var *)
+    elsif ~IrCall.NeedsCopy(g, n, o) then Share(g, o)
     elsif IrNode.OpenDims(g, t) > 0 then CopyOpen(g, o, t)
     else CopyFixed(g, o, t)
     end;
