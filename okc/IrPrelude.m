@@ -1,8 +1,13 @@
 (*@ module: IrPrelude
     kind: lib
-    purpose: Неизменное начало каждого файла IR: объявления рантайма и встроенных функций
-      LLVM, вспомогательные функции div, mod, ash и диапазона множества (docs/IR.md).
-    note: div и mod округляют к минус бесконечности; делитель -1 обрабатывается отдельно
+    purpose: Неизменное начало каждого файла IR: раскладка данных, объявления рантайма и
+      встроенных функций LLVM, вспомогательные функции div, mod, ash и диапазона множества
+      (docs/IR.md).
+    note: Раскладка "e-i64:64" отличается от умолчаний LLVM только выравниванием i64 на 8.
+      clang заменяет её раскладкой целевой платформы, но по ней LLVM при разборе выравнивает
+      чтения и записи без align: без неё i64 выровнен на 4, и на RISC-V каждое чтение
+      longint -- четыре команды вместо одной (docs/CPU.md, раздел 2).
+      div и mod округляют к минус бесконечности; делитель -1 обрабатывается отдельно
       (в LLVM sdiv минимального значения на -1 не определён); проверку делителя на 0 делает
       вызывающий код. ash сдвигает на 32 и больше с результатом 0 или -1. range(a, b) --
       множество a..b, пустое при a > b; элементы вне 0..31 отбрасываются. strcmp(a, na, b, nb)
@@ -24,6 +29,16 @@ begin
   assert(b # nil, 20);
   IrBuf.Str(b, text); IrBuf.Ln(b)
 end L;
+
+(*@ purpose: Дописать строку target datalayout (раскладка данных, см. note модуля).
+    pre 20: b # nil
+    modifies: b^
+*)
+procedure Layout(b: IrBuf.Buf);
+begin
+  assert(b # nil, 20);
+  L(b, 'target datalayout = "e-i64:64"')
+end Layout;
 
 (*@ purpose: Дописать объявления функций рантайма и встроенных функций LLVM; функции
       okc_trap, okc_halt, okc_new, okc_xnew, okc_dispose (номера 0..4 RtSym), номера которых в
@@ -271,20 +286,22 @@ begin
   L(b, "}");
 end Copy;
 
-(*@ purpose: Дописать начало файла IR: объявления (кроме функций рантайма с номерами из skip,
-      см. Decls), вспомогательные функции и, если t # nil, описания типов записей из t.
+(*@ purpose: Дописать начало файла IR: раскладку данных, объявления (кроме функций рантайма с
+      номерами из skip, см. Decls), вспомогательные функции и, если t # nil, описания типов
+      записей из t.
     pre 20: b # nil
     post 60: IrBuf.Length(b) > oldLen
     old oldLen: IrBuf.Length(b)
     modifies: b^
-    example: Write(b, nil, {}) дописывает объявление @okc_trap и определение @okc.div.i32
+    example: Write(b, nil, {}) дописывает target datalayout, объявление @okc_trap и
+      определение @okc.div.i32
 *)
 procedure Write*(b: IrBuf.Buf; t: Types.Table; skip: set);
   var oldLen: integer;
 begin
   assert(b # nil, 20);
   oldLen := IrBuf.Length(b);
-  Decls(b, skip); Div32(b); Div64(b); Bits(b); Strs(b); Copy(b);
+  Layout(b); Decls(b, skip); Div32(b); Div64(b); Bits(b); Strs(b); Copy(b);
   if t # nil then IrType.DefineAll(b, t, 1) end;
   assert(IrBuf.Length(b) > oldLen, 60)
 end Write;
