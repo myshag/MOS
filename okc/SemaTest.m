@@ -145,11 +145,12 @@ begin
   Add("(*@ purpose: x`interrupt: x`*) procedure T*; begin end T;");
   Add("(*@ purpose: x`interrupt: x`*) procedure E(frame, code: longint); begin end E;");
   Add("(*@ purpose: x`*) procedure P; begin end P;");
-  Add("begin a := Machine.ProcAdr(T) + Machine.ProcAdr(E) end K.");
+  Add("begin a := Machine.ProcAdr(T) + Machine.ProcAdr(E) + Machine.ProcAdr(P) end K.");
   for k := 0 to Strings.Length(buf) - 1 do if buf[k] = "`" then buf[k] := 0AX end end;
   Sema.Add(s, buf, d);
   copy("(*@ module: L`kind: system`purpose: x`*) module L; import Machine; var a: longint;", buf);
-  Add("(*@ purpose: x`*) procedure P; begin end P; begin a := Machine.ProcAdr(P) end L.");
+  Add("(*@ purpose: x`*) procedure P(x: integer); begin end P;");
+  Add("begin a := Machine.ProcAdr(P) end L.");
   for k := 0 to Strings.Length(buf) - 1 do if buf[k] = "`" then buf[k] := 0AX end end;
   Sema.Add(s, buf, e);
   copy("(*@ module: N`kind: system`purpose: x`*) module N; import K, Machine;", buf);
@@ -159,8 +160,10 @@ begin
   Sema.Add(s, buf, f);
   Sema.Run(s);
   Expect("K", d, 0, "");
-  Expect("L", e, 1, "Y-5: ProcAdr expects an interrupt procedure of this module");
-  Expect("N", f, 1, "Y-5: ProcAdr expects an interrupt procedure of this module")
+  Expect("L", e, 1,
+    "Y-5: ProcAdr expects an interrupt or parameterless procedure of this module");
+  Expect("N", f, 1,
+    "Y-5: ProcAdr expects an interrupt or parameterless procedure of this module")
 end Handlers;
 
 begin

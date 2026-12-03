@@ -2,7 +2,8 @@
 ; Загрузчик Multiboot (QEMU -kernel) передаёт управление в 32-битном режиме без страниц;
 ; заглушка строит таблицы страниц (первый 1 ГиБ отображён сам на себя страницами по 2 МиБ),
 ; включает SSE и 64-битный режим, кладёт сведения загрузки в блок загрузки и вызывает
-; okc_main -- тела модулей программы. После него -- выход из QEMU с кодом 0 (isa-debug-exit).
+; okc_main -- тела модулей программы, затем okc_join (KTask: ждать, пока кончатся задачи).
+; После него -- выход из QEMU с кодом 0 (isa-debug-exit).
 ;
 ; Блок загрузки (читают KMem и KTrap) -- сразу за заголовком Multiboot, по адресу 100020h:
 ; +0 -- адрес сведений Multiboot, +8 -- конец образа ядра с bss и стеком, +16 -- начало
@@ -34,7 +35,7 @@ boot_block:                      ; 100020h
 
 section .text
 global _start
-extern okc_main, _load_end, _bss_end, _guard
+extern okc_main, okc_join, _load_end, _bss_end, _guard
 
 _start:
   cli
@@ -84,6 +85,7 @@ long_mode:
   mov gs, ax
   mov rsp, stack_top
   call okc_main
+  call okc_join
   mov dx, EXIT
   xor eax, eax
   out dx, eax

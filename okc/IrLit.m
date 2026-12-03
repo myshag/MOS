@@ -288,7 +288,8 @@ begin
   return result
 end IsProcAdr;
 
-(*@ purpose: Значение вызова n Machine.ProcAdr(P): адрес входа обработчика P этого модуля.
+(*@ purpose: Значение вызова n Machine.ProcAdr(P): адрес входа обработчика P этого модуля
+      или, у процедуры без клаузы interrupt, адрес её функции (вход задачи, KTask).
     pre 20: (g # nil) & (g.c # nil)
     pre 21: Ast.IsNode(g.c.tree, n) & IsProcAdr(g, n)
     post 60: result = g.temps
@@ -296,7 +297,7 @@ end IsProcAdr;
     example: %t.5 = ptrtoint ptr @"KTimer.Tick.%intr" to i64
 *)
 procedure ProcAdr*(g: IrCtx.Gen; n: integer): integer;
-  var result, a: integer; name: array IrCtx.NameLen of char;
+  var result, a, o: integer; name: array IrCtx.NameLen of char;
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert(Ast.IsNode(g.c.tree, n) & IsProcAdr(g, n), 21);
@@ -306,7 +307,12 @@ begin
   end;
   result := IrCtx.Temp(g);
   IrCtx.Def(g, result); IrCtx.S(g, "ptrtoint ptr @"); IrCtx.S(g, 22X); IrCtx.S(g, g.modName);
-  IrCtx.S(g, "."); IrCtx.S(g, name); IrCtx.S(g, ".%intr"); IrCtx.S(g, 22X); IrCtx.S(g, " to i64");
+  IrCtx.S(g, "."); IrCtx.S(g, name); o := 0;
+  if a # Ast.NoNode then o := IrCtx.ObjOf(g, a) end;
+  if (o >= 1) & (Symbols.Get(g.c.syms, o, Symbols.FFlags) div Symbols.Interrupt mod 2 = 1) then
+    IrCtx.S(g, ".%intr")
+  end;
+  IrCtx.S(g, 22X); IrCtx.S(g, " to i64");
   IrCtx.Ln(g);
   assert(result = g.temps, 60);
   return result

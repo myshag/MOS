@@ -41,7 +41,7 @@ begin
   if ~(3 in skip) then L(b, "declare ptr @okc_xnew(i64, ptr)") end;
   if ~(4 in skip) then L(b, "declare void @okc_dispose(ptr)") end;
   if ~(8 in skip) then L(b, "declare ptr @okc_gcnew(i64, ptr, ptr)") end;
-  L(b, "declare void @okc_spawn(ptr, ptr)");
+  if ~(9 in skip) then L(b, "declare void @okc_spawn(ptr, ptr)") end;
   L(b, "declare ptr @okc_channel(ptr)");
   L(b, "declare ptr @okc_peer(ptr)");
   L(b, "declare void @okc_close(ptr)");

@@ -1,8 +1,8 @@
 (*@ module: CheckSig
     kind: lib
     purpose: Проверка аргументов вызова процедуры против её сигнатуры (типа процедуры); у
-      Machine.Adr аргумент -- любая переменная, у Machine.ProcAdr -- обработчик прерывания этого
-      модуля (Y-5).
+      Machine.Adr аргумент -- любая переменная, у Machine.ProcAdr -- обработчик прерывания или
+      процедура без параметров и результата этого модуля (Y-5).
     note: Аргументы уже проверены, их типы взяты из Sem.
 *)
 module CheckSig;
@@ -78,23 +78,31 @@ begin
 end IsMachine;
 
 (*@ purpose: Аргумент arg Machine.ProcAdr -- имя процедуры этого модуля с клаузой interrupt
-      (Y-5): адрес берётся только у обработчика прерывания.
+      или без параметров и результата (вход задачи) (Y-5).
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, arg)
     modifies: -
     example: Machine.ProcAdr(Tick) для procedure Tick с interrupt -- истина
 *)
 procedure IsHandler(c: CheckCtx.Ctx; arg: integer): boolean;
-  var result: boolean; o: integer;
+  var result: boolean; o, t: integer;
 begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, arg), 21);
   result := (Ast.Kind(c.tree, arg) = Ast.NIdent) & (Ast.Child(c.tree, arg, 0) = Ast.NoNode);
+  o := Symbols.NoObj;
   if result then
     o := Sem.ObjOf(c.sem, arg);
     result := (o # Symbols.NoObj) & (Symbols.Get(c.syms, o, Symbols.FKind) = Symbols.OProc)
       & (Symbols.Get(c.syms, o, Symbols.FScope) = c.modScope)
-      & (Symbols.Get(c.syms, o, Symbols.FFlags) div Symbols.Interrupt mod 2 = 1)
+  end;
+  if result & (Symbols.Get(c.syms, o, Symbols.FFlags) div Symbols.Interrupt mod 2 = 0) then
+    t := short(Symbols.Get(c.syms, o, Symbols.FType));
+    result := (t >= 1) & (t < Types.Count(c.types));
+    if result then
+      result := (Types.Kind(c.types, t) = Types.KProc) & (Types.Base(c.types, t) = Types.NoType)
+        & (Types.MemberCount(c.types, t) = 0)
+    end
   end;
   return result
 end IsHandler;
@@ -120,7 +128,8 @@ begin
   while (arg # Ast.NoNode) & (k < Types.MemberCount(c.types, ct)) do
     if proc then
       if ~IsHandler(c, arg) then
-        CheckCtx.Fail(c, arg, "Y-5: ProcAdr expects an interrupt procedure of this module")
+        CheckCtx.Fail(c, arg,
+          "Y-5: ProcAdr expects an interrupt or parameterless procedure of this module")
       end
     elsif ~adr then OneArg(c, arg, ct, k)
     elsif ~CheckAccess.IsVariable(c, arg) then

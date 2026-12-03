@@ -1,9 +1,10 @@
 (*@ module: IrSystem
     kind: lib
     purpose: IR низкого уровня (docs/KERNEL.md): функции встроенного модуля Machine (адреса,
-      память, порты, команды процессора -- встроенным ассемблером LLVM), внешние функции
-      процедур с клаузой symbol (Y-2) и входы обработчиков прерываний (клауза interrupt, Y-4)
-      модулей вида system; адрес входа (Machine.ProcAdr, Y-5) даёт IrLoc.ProcAdr.
+      память, порты, команды процессора, переключение задач -- встроенным ассемблером LLVM),
+      внешние функции процедур с клаузой symbol (Y-2) и входы обработчиков прерываний
+      (клауза interrupt, Y-4) модулей вида system; адрес входа (Machine.ProcAdr, Y-5) даёт
+      IrLit.ProcAdr.
     note: Функции Machine -- internal alwaysinline, их параметры и результаты -- как у
       обычных процедур (integer -- i32, longint -- i64, var -- ptr). Внешняя функция symbol --
       обёртка: ptr в сигнатуре RtSym -- longint в процедуре (ptrtoint и inttoptr). Вход
@@ -227,6 +228,35 @@ begin
   L(b, "  ret void"); L(b, "}")
 end Msr;
 
+(*@ purpose: Функции задач ядра (KTask): Machine.Switch -- обёртка функции @okc.switch
+      (naked: кладёт на стек регистры, которые сохраняет вызываемая функция, MXCSR и слово
+      управления x87, пишет rsp в from, переходит на стек to, снимает с него то же и выходит
+      ret), Machine.Call -- вызов функции по адресу с одним указателем, Machine.Roots -- адрес
+      корней сборщика @okc.gc (вершина теневого стека задачи).
+    pre 20: b # nil
+    modifies: b^
+    example: Machine.Switch(cur.sp, next.sp) -- call void @okc.switch(ptr %from, i64 %to)
+*)
+procedure Tasks(b: IrBuf.Buf);
+  var text: array 512 of char;
+begin
+  assert(b # nil, 20);
+  Head(b, "void", "Switch", "ptr %from, i64 %to");
+  L(b, "  call void @okc.switch(ptr %from, i64 %to)"); L(b, "  ret void"); L(b, "}");
+  L(b, "define internal void @okc.switch(ptr %from, i64 %to) naked noinline noredzone {");
+  text := "pushq %rbp\0Apushq %rbx\0Apushq %r12\0Apushq %r13\0Apushq %r14\0Apushq %r15\0A";
+  Strings.Append("subq $$8, %rsp\0Astmxcsr (%rsp)\0Afnstcw 4(%rsp)\0Amovq %rsp, (%rdi)\0A", text);
+  Strings.Append("movq %rsi, %rsp\0Aldmxcsr (%rsp)\0Afldcw 4(%rsp)\0Aaddq $$8, %rsp\0A", text);
+  Strings.Append("popq %r15\0Apopq %r14\0Apopq %r13\0Apopq %r12\0Apopq %rbx\0Apopq %rbp\0Aret",
+    text);
+  Asm(b, "", "void", text, "~{memory}", ""); L(b, "  unreachable"); L(b, "}");
+  Head(b, "void", "Call", "i64 %fn, i64 %arg");
+  L(b, "  %f = inttoptr i64 %fn to ptr"); L(b, "  %a = inttoptr i64 %arg to ptr");
+  L(b, "  call void %f(ptr %a)"); L(b, "  ret void"); L(b, "}");
+  Head(b, "i64", "Roots", "");
+  L(b, "  %r = ptrtoint ptr @okc.gc to i64"); L(b, "  ret i64 %r"); L(b, "}")
+end Tasks;
+
 (*@ purpose: Функции Machine.Adr, Machine.Copy и Machine.Fill.
     pre 20: b # nil
     modifies: b^
@@ -271,7 +301,7 @@ begin
   Op(b, "Invlpg", "i64 %a", "invlpg ($0)", "r,~{memory}", "i64 %a");
   Head(b, "void", "Ltr", "i32 %s"); L(b, "  %w = trunc i32 %s to i16");
   Asm(b, "", "void", "ltr $0", "r,~{memory}", "i16 %w"); L(b, "  ret void"); L(b, "}");
-  Control(b); Msr(b);
+  Control(b); Msr(b); Tasks(b);
   assert(IrBuf.Length(b) > oldLen, 60)
 end Machine;
 

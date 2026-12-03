@@ -57,11 +57,11 @@ for exp in xtest/low/*.exp; do
   verdict xtest/low/$name $name $?
 done
 
-# Кучи ядра на Linux (docs/KERNEL.md, разделы 7 и 8): точный сборщик kernel/KGc.m и
-# обменная куча kernel/KXHeap.m с памятью-массивом xtest/gc/KMem.m. xtest/gc/X.exp --
-# программа с корнем xtest/gc/X.m; xtest/LinearX.m (обменная куча без каналов) -- те же
-# ожидаемые вывод и ошибки, что с рантаймом C.
-KHEAP="../kernel/KGc.m xtest/gc/KMem.m ../kernel/KXHeap.m"
+# Кучи и задачи ядра на Linux (docs/KERNEL.md, разделы 7-9): точный сборщик kernel/KGc.m,
+# обменная куча kernel/KXHeap.m и задачи kernel/KTask.m с памятью-массивом xtest/gc/KMem.m.
+# xtest/gc/X.exp -- программа с корнем xtest/gc/X.m; xtest/LinearX.m (обменная куча без
+# каналов) -- те же ожидаемые вывод и ошибки, что с рантаймом C.
+KHEAP="../kernel/KGc.m xtest/gc/KMem.m ../kernel/KXHeap.m ../kernel/KTask.m"
 for exp in xtest/gc/*.exp; do
   name=$(basename $exp .exp)
   build "$KHEAP xtest/gc/$name.m" gc-$name || { status=1; continue; }

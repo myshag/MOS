@@ -138,7 +138,8 @@ static void task_start(void) {
   task_block("", 0, 0);
 }
 
-void okc_spawn(void (*fn)(void *), void *env) {
+/* okc_spawn слабая: программа может дать свою (задачи ядра kernel/KTask.m, xtest/gc). */
+__attribute__((weak)) void okc_spawn(void (*fn)(void *), void *env) {
   Task *t = GC_malloc_uncollectable(sizeof(Task));
   if (t == NULL) okc_trap(7, 0, "", 0);
   memset(t, 0, sizeof(Task));

@@ -14,7 +14,7 @@
 # Использование: sh ktest.sh [тест ...]
 OKC=${OKC:-../okc/build/okc}
 OUT=build
-KMODS="KCopy.m Serial.m KTrap.m KMem.m KGc.m KXHeap.m KCpu.m KIdt.m KPic.m KTimer.m KKbd.m Out.m Err.m Timer.m"
+KMODS="KCopy.m Serial.m KTrap.m KMem.m KGc.m KXHeap.m KTask.m KCpu.m KIdt.m KPic.m KTimer.m KKbd.m Out.m Err.m Timer.m"
 STD="../okc/std/Strings.m ../okc/std/Bit.m ../okc/std/Conv.m"
 mkdir -p $OUT
 status=0

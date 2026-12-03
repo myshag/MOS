@@ -275,7 +275,9 @@ clang -O2 prog.ll okc/rt/okcrt.c -l:libgc.so.1 -lm -o prog
 Программа с каналами и задачами зависит ещё от функций планировщика и каналов (раздел 8):
 `okc_spawn`, `okc_channel`, `okc_peer`, `okc_close`, `okc_send`, `okc_receive`,
 `okc_closed`, `okc_select`, `okc_connect`, `okc_accept`; программа с сервисами — от
-`okc_svc_call` и `okc_svc_serve`.
+`okc_svc_call` и `okc_svc_serve`. Ядро даёт `okc_spawn` и ещё `okc_join` (её вызывает
+`boot.asm` после `okc_main`) модулем `kernel/KTask.m`; на Linux `okc_spawn` в
+`rt/okcproc.c` слабая (docs/KERNEL.md, раздел 9).
 
 Кроме них LLVM может вызвать `memcpy`, `memmove`, `memset`. Всё остальное (строки,
 арифметика) — в самом IR. Поэтому одна и та же программа может работать на двух
@@ -497,7 +499,8 @@ okc build prog.ll Main.m ... okc/std/Strings.m okc/std/Bit.m okc/std/Conv.m
   `xtest/gc/X.m` с файлом `X.exp` собирается с точным сборщиком ядра `kernel/KGc.m` и
   памятью-массивом `xtest/gc/KMem.m` (`GcTest`: списки, деревья, массивы указателей,
   открытые массивы и глобальные корни переживают сборки; мусора больше всей памяти) и
-  обменной кучей ядра `kernel/KXHeap.m` (`XHeapTest`); программы `xtest/LinearX.m` ещё раз
+  обменной кучей ядра `kernel/KXHeap.m` (`XHeapTest`) и задачами ядра `kernel/KTask.m`
+  (`TaskTest`: `Machine.Switch`, свой теневой стек у задачи); программы `xtest/LinearX.m` ещё раз
   собираются с этими кучами вместо рантайма C и сверяются с теми же `X.exp` и `X.err`.
 - `make bootstrap` — раскрутка: `okc`, собранный `okc` (со `std/*.m`), даёт побайтно тот же
   `.ll`, что `okc`, собранный `obc`. Собранный собой `okc` работает примерно в 30 раз быстрее.

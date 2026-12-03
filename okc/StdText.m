@@ -244,6 +244,9 @@ begin
   Add("procedure RdMsr*(n: longint): longint; begin return 0 end RdMsr;", buf);
   Add("procedure WrMsr*(n, v: longint); begin end WrMsr;", buf);
   Add("procedure Rdtsc*(): longint; begin return 0 end Rdtsc;", buf);
+  Add("procedure Switch*(var from: longint; next: longint); begin end Switch;", buf);
+  Add("procedure Call*(fn, arg: longint); begin end Call;", buf);
+  Add("procedure Roots*(): longint; begin return 0 end Roots;", buf);
   Add("end Machine.", buf)
 end Machine;
 
