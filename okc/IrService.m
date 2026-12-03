@@ -461,7 +461,8 @@ begin
   Describe(g, root, true, prog);
   n := Procs(g, root, procs);
   IrProc.Begin(g, 0);
-  IrCtx.S(g, "define internal void "); Sym(g, "dispatch"); IrCtx.S(g, "(i32 %i, ptr %m) {");
+  IrCtx.S(g, "define internal void "); Sym(g, "dispatch");
+  IrCtx.S(g, "(i32 %i, ptr %m) noredzone {");
   IrCtx.Ln(g); IrBuf.Move(prog, g.out);
   other := IrCtx.Label(g);
   for i := 0 to n - 1 do labels[i] := IrCtx.Label(g) end;
@@ -548,7 +549,8 @@ begin
   assert((g # nil) & (g.c # nil) & (prog # nil), 20);
   assert(Ast.IsNode(g.c.tree, root) & (Ast.Kind(g.c.tree, root) = Ast.NModule), 21);
   IrProc.Begin(g, 0); g.gcOn := false;   (* без кадра: функция не выделяет память *)
-  IrCtx.S(g, "define internal ptr "); Sym(g, "state"); IrCtx.S(g, "(ptr %b.0, i32 %op) {");
+  IrCtx.S(g, "define internal ptr "); Sym(g, "state");
+  IrCtx.S(g, "(ptr %b.0, i32 %op) noredzone {");
   IrCtx.Ln(g); IrBuf.Move(prog, g.out);
   IrCtx.Ins(g, "%save = icmp eq i32 %op, 1"); IrCtx.Ln(g);
   IrCtx.Ins(g, "%count = icmp eq i32 %op, 2"); IrCtx.Ln(g);

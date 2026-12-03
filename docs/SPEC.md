@@ -678,6 +678,7 @@ ProcClause   = "purpose" ":" Text
              | "example" ":" Text
              | "variant" ":" Expr
              | "symbol" ":" ident
+             | "interrupt" ":" Text
              | "idempotent" | "stale".
 LoopClause   = "invariant" CodeOrDash ":" Text
              | "variant" ":" Expr.

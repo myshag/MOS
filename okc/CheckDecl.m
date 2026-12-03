@@ -30,7 +30,8 @@ begin
   elsif k = Ast.NVarDecl then CheckData.Var(c, d)
   elsif (k = Ast.NProcDecl) or (k = Ast.NForward) then
     o := CheckProcDecl.Header(c, d);
-    if (k = Ast.NProcDecl) & (o > 0) then CheckBody.Proc(c, d, o) end
+    if (k = Ast.NProcDecl) & (o > 0) then CheckService.Mark(c, d, first, o); CheckBody.Proc(c, d, o)
+    end
   end
 end Decl;
 

@@ -193,6 +193,7 @@ begin
   if isDecl then count := 0; IrCtx.S(g, "declare ") else IrCtx.S(g, "define internal ") end;
   IrCall.Result(g, IrCtx.TypeOf(g, n)); IrCtx.S(g, " "); IrLoc.Global(g, IrCtx.ObjOf(g, n));
   IrCall.Params(g, IrCtx.TypeOf(g, n), objs, count);
+  if ~isDecl then IrCtx.S(g, " noredzone") end;   (* прерывание в ядре пишет в стек *)
   if g.system & ~isDecl then (* Y-3 *)
     IrCtx.S(g, " "); IrCtx.S(g, 22X); IrCtx.S(g, "no-builtins"); IrCtx.S(g, 22X)
   end;
@@ -295,17 +296,25 @@ begin
 end Body;
 
 (*@ purpose: Внести глобальную переменную описания d в таблицу корней сборщика, если в ней
-      есть указатели (IrLoc.GlobalRoot).
+      есть указатели: { ptr, ptr, i64 } { адрес, описатель типа, 1 }.
     pre 20: (g # nil) & (g.c # nil)
     pre 21: Ast.IsNode(g.c.tree, d) & (IrCtx.ObjOf(g, d) >= 1) & (IrCtx.TypeOf(g, d) >= 1)
     modifies: g^, g.roots^, g.glob^
-    example: Root(g, узел var root: P)
+    example: Root(g, узел var root: P) -- { ptr, ptr, i64 } { ptr @"M.root", ptr @okc.gc.5, i64 1 }
 *)
 procedure Root*(g: IrCtx.Gen; d: integer);
+  var save: IrBuf.Buf; t: integer;
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert(Ast.IsNode(g.c.tree, d) & (IrCtx.ObjOf(g, d) >= 1) & (IrCtx.TypeOf(g, d) >= 1), 21);
-  IrLoc.GlobalRoot(g, IrCtx.ObjOf(g, d), IrCtx.TypeOf(g, d))
+  t := IrCtx.TypeOf(g, d);
+  if IrLoc.HasPtr(g, t) then
+    save := g.out; g.out := g.roots;
+    if g.nroots > 0 then IrCtx.S(g, ", ") end;
+    IrCtx.S(g, "{ ptr, ptr, i64 } { ptr "); IrLoc.Global(g, IrCtx.ObjOf(g, d));
+    IrCtx.S(g, ", ptr "); IrLoc.Desc(g, t); IrCtx.S(g, ", i64 1 }");
+    g.out := save; inc(g.nroots)
+  end
 end Root;
 
 end IrProc.

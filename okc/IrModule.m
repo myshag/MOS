@@ -156,7 +156,7 @@ begin
   end;
   IrProc.Begin(g, 0);
   IrCtx.S(g, "define internal void @"); IrCtx.S(g, 22X); IrCtx.S(g, g.modName);
-  IrCtx.S(g, ".%init"); IrCtx.S(g, 22X); IrCtx.S(g, "() {"); IrCtx.Ln(g);
+  IrCtx.S(g, ".%init"); IrCtx.S(g, 22X); IrCtx.S(g, "() noredzone {"); IrCtx.Ln(g);
   IrBuf.Move(prog, g.out);
   InitReals(g, root, Ast.Child(g.c.tree, root, 1));
   if mode = Stub then IrProc.Finish(g, prog, 0) else IrProc.Body(g, root, prog) end

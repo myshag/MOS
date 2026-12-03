@@ -23,7 +23,8 @@ const
   (* виды клауз *)
   KModule* = 1; KKind* = 2; KPurpose* = 3; KInvariant* = 4; KPre* = 5; KPost* = 6;
   KOld* = 7; KModifies* = 8; KExample* = 9; KVariant* = 10; KNote* = 11; KSymbol* = 12;
-  MaxKind* = 12;
+  KInterrupt* = 13;
+  MaxKind* = 13;
   (* вид знака после ключа в заголовке клаузы *)
   TokNone = 0; TokDash = 1; TokNumber = 2; TokName = 3;
 
@@ -120,6 +121,7 @@ begin
   elsif w = "old" then result := KOld elsif w = "modifies" then result := KModifies
   elsif w = "example" then result := KExample elsif w = "variant" then result := KVariant
   elsif w = "note" then result := KNote elsif w = "symbol" then result := KSymbol
+  elsif w = "interrupt" then result := KInterrupt
   end;
   assert((result >= 0) & (result <= MaxKind), 60);
   return result
