@@ -85,17 +85,23 @@ static void deadlock(const char *mod, int line) {
   okc_trap(14, 0, mod, line);
 }
 
-/* Процесс засыпает (блокировка отпущена), пока его не разбудят. */
+/* Процесс засыпает (блокировка отпущена), пока его не разбудят. seen -- последнее
+   полученное пробуждение: если другой процесс разбудил этот, пока тот ещё работал
+   (wake # seen), он не засыпает -- иначе пробуждение терялось бы, и пускач принимал бы
+   ждущий процесс за взаимную блокировку. */
 static void proc_sleep(void) {
   XProc *p = &xs->procs[me];
   fflush(stdout);
-  p->seen = p->wake; p->sleeping = 1;
-  x_event();
-  x_unlock();
-  while (__atomic_load_n(&p->wake, __ATOMIC_SEQ_CST) == p->seen && !p->deadlock && !p->stop)
-    futex(&p->wake, FUTEX_WAIT, p->seen);
-  x_lock();
-  p->sleeping = 0;
+  if (p->wake == p->seen) {
+    p->sleeping = 1;
+    x_event();
+    x_unlock();
+    while (__atomic_load_n(&p->wake, __ATOMIC_SEQ_CST) == p->seen && !p->deadlock && !p->stop)
+      futex(&p->wake, FUTEX_WAIT, p->seen);
+    x_lock();
+    p->sleeping = 0;
+  }
+  p->seen = p->wake;
 }
 
 /* Текущая задача ждёт: выполнить следующую готовую. */
