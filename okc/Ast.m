@@ -30,7 +30,7 @@
      NArrayType: c0 длины (список выражений, пусто у открытого массива); c1 элемент.
      NRecordType: c0 поля (список NField).
      NField: str имя; val 1 если экспорт; c0 тип.
-     NPointerType: c0 базовый тип.
+     NPointerType: c0 базовый тип; val 1 у линейного указателя (linear pointer).
      NProcType: c0 параметры; c1 тип результата.
      NIdent: str имя; c0 имя модуля-квалификатора (NIdent) или пусто.
      NIntLit: val значение.

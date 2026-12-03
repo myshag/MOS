@@ -148,10 +148,10 @@ procedure IsStandard(s: array of char): boolean;
 begin
   return (s = "abs") or (s = "ash") or (s = "assert") or (s = "boolean") or (s = "byte")
     or (s = "cap") or (s = "char") or (s = "chr") or (s = "copy") or (s = "dec")
-    or (s = "entier") or (s = "excl") or (s = "false") or (s = "halt") or (s = "inc")
-    or (s = "incl") or (s = "integer") or (s = "len") or (s = "long") or (s = "longint")
-    or (s = "longreal") or (s = "lsh") or (s = "max") or (s = "min") or (s = "new")
-    or (s = "nil") or (s = "odd") or (s = "ord") or (s = "real") or (s = "rot")
+    or (s = "dispose") or (s = "entier") or (s = "excl") or (s = "false") or (s = "halt")
+    or (s = "inc") or (s = "incl") or (s = "integer") or (s = "len") or (s = "long")
+    or (s = "longint") or (s = "longreal") or (s = "lsh") or (s = "max") or (s = "min")
+    or (s = "new") or (s = "nil") or (s = "odd") or (s = "ord") or (s = "real") or (s = "rot")
     or (s = "set") or (s = "short") or (s = "shortint") or (s = "size") or (s = "true")
     or (s = "wait")
 end IsStandard;

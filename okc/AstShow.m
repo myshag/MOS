@@ -159,6 +159,7 @@ begin
   elsif k = Ast.NCall then Open(s, "call")
   elsif k = Ast.NArrayType then Open(s, "array")
   elsif k = Ast.NRecordType then Open(s, "record")
+  elsif (k = Ast.NPointerType) & (Ast.Val(t, n) = 1) then Open(s, "linear")
   elsif k = Ast.NPointerType then Open(s, "pointer")
   elsif k = Ast.NProcType then Open(s, "proc")
   elsif k = Ast.NField then Open(s, "field"); PutName(t, n, s)

@@ -18,6 +18,7 @@ const
   KArray* = 10; KRecord* = 11; KPointer* = 12; KProc* = 13;
   MaxKind* = 13;
   Open* = -1;               (* длина открытого массива *)
+  Linear* = 1;              (* длина (Len) линейного указателя; у обычного -- 0 *)
   MaxTypes* = 20000;
   MaxMembers* = 60000;
 
@@ -121,7 +122,8 @@ begin
   return result
 end Base;
 
-(*@ purpose: Длина массива (Open у открытого) или длина текста у типа строки; иначе 0.
+(*@ purpose: Длина массива (Open у открытого), длина текста у типа строки, Linear у линейного
+      указателя; иначе 0.
     pre 20: t # nil
     pre 21: (i >= 1) & (i < Count(t))
     post 60: result >= Open

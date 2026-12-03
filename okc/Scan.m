@@ -38,8 +38,11 @@ const
   KwModule* = 58; KwNil* = 59; KwOf* = 60; KwOr* = 61; KwPointer* = 62;
   KwProcedure* = 63; KwRecord* = 64; KwRepeat* = 65; KwReturn* = 66; KwThen* = 67;
   KwTo* = 68; KwType* = 69; KwUntil* = 70; KwVar* = 71; KwWhile* = 72; KwWith* = 73;
+  (* расширение: процессы и каналы (PROCESSES.md) *)
+  KwClient* = 74; KwContract* = 75; KwLinear* = 76; KwRest* = 77; KwSelect* = 78;
+  KwServer* = 79; KwSpawn* = 80;
 
-  MaxKind* = 73;      (* наибольший код вида лексемы *)
+  MaxKind* = 80;      (* наибольший код вида лексемы *)
 
 type
   Scanner* = pointer to ScannerDesc;
@@ -170,6 +173,10 @@ begin
   elsif w = "to" then result := KwTo elsif w = "type" then result := KwType
   elsif w = "until" then result := KwUntil elsif w = "var" then result := KwVar
   elsif w = "while" then result := KwWhile elsif w = "with" then result := KwWith
+  elsif w = "client" then result := KwClient elsif w = "contract" then result := KwContract
+  elsif w = "linear" then result := KwLinear elsif w = "rest" then result := KwRest
+  elsif w = "select" then result := KwSelect elsif w = "server" then result := KwServer
+  elsif w = "spawn" then result := KwSpawn
   end;
   return result
 end KeywordKind;

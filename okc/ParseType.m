@@ -210,28 +210,36 @@ begin
   return result
 end RecordType;
 
-(*@ purpose: Разобрать тип указателя: pointer to тип.
+(*@ purpose: Разобрать тип указателя: [linear] pointer to тип.
     pre 20: p # nil
     pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.KwPointer)
+      or (PState.Kind(p) = Scan.KwLinear)
     old oldPos: PState.Position(p)
     post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
     post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NPointerType)
     variant: PState.Remaining(p)
     modifies: p^, PState.Tree(p)^
-    example: для текста "pointer to T": NPointerType с базой T
+    example: для текста "linear pointer to T": NPointerType с базой T и val = 1
 *)
 procedure PointerType(p: PState.Parser): integer;
-  var result, oldPos, line, col, base: integer;
+  var result, oldPos, line, col, base: integer; isLinear: boolean;
 begin
   assert(p # nil, 20);
-  assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwPointer), 21);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwPointer)
+    or (PState.Kind(p) = Scan.KwLinear), 21);
   oldPos := PState.Position(p);
   line := PState.Line(p); col := PState.Col(p);
-  PState.Next(p);
+  isLinear := PState.Kind(p) = Scan.KwLinear;
+  if isLinear then PState.Next(p); PState.Expect(p, Scan.KwPointer, "pointer expected")
+  else PState.Next(p)
+  end;
   PState.Expect(p, Scan.KwTo, "to expected");
   base := Type(p);
   result := PState.Mk(p, Ast.NPointerType, line, col);
-  if result # Ast.NoNode then Ast.SetChild(PState.Tree(p), result, 0, base) end;
+  if result # Ast.NoNode then
+    Ast.SetChild(PState.Tree(p), result, 0, base);
+    if isLinear then Ast.SetVal(PState.Tree(p), result, 1) end
+  end;
   assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
   assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NPointerType), 61);
   return result
@@ -275,7 +283,7 @@ begin
   if k = Scan.Ident then result := ParseExpr.Qualident(p)
   elsif k = Scan.KwArray then result := ArrayType(p)
   elsif k = Scan.KwRecord then result := RecordType(p)
-  elsif k = Scan.KwPointer then result := PointerType(p)
+  elsif (k = Scan.KwPointer) or (k = Scan.KwLinear) then result := PointerType(p)
   elsif k = Scan.KwProcedure then result := ProcType(p)
   else PState.Fail(p, "type expected")
   end;

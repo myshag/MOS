@@ -1,6 +1,6 @@
 (*@ module: CheckProc
     kind: lib
-    purpose: Проверка вызовов встроенных процедур (assert, inc, new, ...).
+    purpose: Проверка вызовов встроенных процедур (assert, inc, new, dispose, ...).
     note: Типы аргументов берёт из Sem, поэтому аргументы вызова проверены до вызова; результат --
       тип (>= 1) или 0 при ошибке (о ней уже сообщено), логический для процедур.
 *)
@@ -181,6 +181,31 @@ begin
   return result
 end PrNew;
 
+(*@ purpose: Проверить dispose(p): p -- переменная линейного указателя (X-6).
+    pre 20: c # nil
+    pre 21: Ast.IsNode(c.tree, n)
+    modifies: c.diag^
+    example: dispose(line)
+*)
+procedure PrDispose(c: CheckCtx.Ctx; n: integer): boolean;
+  var result: boolean; a: integer;
+begin
+  assert(c # nil, 20);
+  assert(Ast.IsNode(c.tree, n), 21);
+  result := CheckArg.Arity(c, n, 1, 1);
+  if result then
+    a := CheckArg.Arg(c, n, 0);
+    result := CheckArg.Want(c, a, Types.KPointer);
+    if result & ~TypeRel.IsLinearPtr(c.types, CheckArg.TypeAt(c, a)) then
+      CheckCtx.Fail(c, a, "linear pointer expected"); result := false
+    end;
+    if result & ~CheckAccess.IsVariable(c, a) then
+      CheckCtx.Fail(c, a, "variable expected"); result := false
+    end
+  end;
+  return result
+end PrDispose;
+
 (*@ purpose: Проверить copy(src, dst): src -- строка или массив знаков,
       dst -- переменная-массив знаков.
     pre 20: c # nil
@@ -212,7 +237,7 @@ end PrCopy;
 (*@ purpose: Проверить вызов встроенной процедуры id.
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n)
-    pre 22: (id >= Predef.BAssert) & (id <= Predef.BNew)
+    pre 22: (id >= Predef.BAssert) & (id <= Predef.BDispose)
     modifies: c.diag^
     example: inc(i)
 *)
@@ -221,11 +246,12 @@ procedure Proc*(c: CheckCtx.Ctx; n, id: integer): boolean;
 begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, n), 21);
-  assert((id >= Predef.BAssert) & (id <= Predef.BNew), 22);
+  assert((id >= Predef.BAssert) & (id <= Predef.BDispose), 22);
   if (id = Predef.BAssert) or (id = Predef.BHalt) then result := PrAssert(c, n, id)
   elsif (id = Predef.BInc) or (id = Predef.BDec) then result := PrIncDec(c, n)
   elsif (id = Predef.BIncl) or (id = Predef.BExcl) then result := PrInclExcl(c, n)
   elsif id = Predef.BNew then result := PrNew(c, n)
+  elsif id = Predef.BDispose then result := PrDispose(c, n)
   else result := PrCopy(c, n)
   end;
   return result

@@ -117,6 +117,9 @@ begin
   Check("pointer to T", "(pointer T)");
   Check("pointer to record a: T end", "(pointer (record (field a T)))");
   Check("pointer to pointer to M.T", "(pointer (pointer M.T))");
+  Check("linear pointer to T", "(linear T)");
+  Check("linear pointer to array of char", "(linear (array char))");
+  FailsWith("linear to T", "pointer expected");
 
   (* записи *)
   Check("record end", "(record)");

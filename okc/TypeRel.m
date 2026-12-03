@@ -13,6 +13,7 @@ import Types;
 
 const
   MaxDepth = 8;
+  NestDepth = 16;   (* глубина вложенности при поиске линейных указателей *)
 
 (*@ purpose: Ранг числового типа: integer 1, longint 2, real 3, longreal 4; иначе 0.
     pre 20: t # nil
@@ -117,6 +118,103 @@ begin
   return result
 end IsCharArray;
 
+(*@ purpose: Тип a -- линейный указатель.
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t))
+    modifies: -
+    example: для linear pointer to R результат true, для pointer to R -- false
+*)
+procedure IsLinearPtr*(t: Types.Table; a: integer): boolean;
+  var result: boolean;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)), 21);
+  result := (Types.Kind(t, a) = Types.KPointer) & (Types.Len(t, a) = Types.Linear);
+  return result
+end IsLinearPtr;
+
+(*@ purpose: Значение типа a (не глубже depth уровней вложенности) содержит линейный указатель
+      или само им является; если plain -- содержит обычный указатель или процедуру (внутрь
+      линейного указателя поиск не заходит).
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t))
+    pre 22: depth >= 0
+    variant: depth
+    modifies: -
+    example: для record n: integer; next: Line end с plain = false результат true
+*)
+procedure Holds(t: Types.Table; a, depth: integer; plain: boolean): boolean;
+  var result: boolean; k, i: integer;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)), 21);
+  assert(depth >= 0, 22);
+  k := Types.Kind(t, a);
+  if IsLinearPtr(t, a) then result := ~plain
+  elsif (k = Types.KPointer) or (k = Types.KProc) then result := plain
+  elsif depth = 0 then result := true (* слишком глубоко: считаем, что содержит *)
+  elsif k = Types.KArray then result := Holds(t, Types.Base(t, a), depth - 1, plain)
+  elsif k = Types.KRecord then
+    result := (Types.Base(t, a) # Types.NoType) & Holds(t, Types.Base(t, a), depth - 1, plain);
+    i := 0;
+    (*@ invariant -: поля 0 .. i - 1 учтены в result
+        variant: Types.MemberCount(t, a) - i
+    *)
+    while ~result & (i < Types.MemberCount(t, a)) do
+      result := Holds(t, Types.MemberType(t, a, i), depth - 1, plain); inc(i)
+    end
+  else result := false
+  end;
+  return result
+end Holds;
+
+(*@ purpose: Тип a линейный: линейный указатель либо запись или массив, содержащие его (X-3).
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t))
+    modifies: -
+    example: для array 4 of Line результат true
+*)
+procedure IsLinear*(t: Types.Table; a: integer): boolean;
+  var result: boolean;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)), 21);
+  result := Holds(t, a, NestDepth, false);
+  return result
+end IsLinear;
+
+(*@ purpose: Тип a -- линейная запись или линейный массив (их нельзя присвоить целиком,
+      передать значением и сравнить, X-4).
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t))
+    modifies: -
+    example: для array 4 of Line результат true, для Line -- false
+*)
+procedure IsLinearAggregate*(t: Types.Table; a: integer): boolean;
+  var result: boolean;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)), 21);
+  result := ~IsLinearPtr(t, a) & IsLinear(t, a);
+  return result
+end IsLinearAggregate;
+
+(*@ purpose: Тип a переносим (X-2): основные типы, линейные указатели, записи и массивы
+      переносимых типов; не переносимы обычный указатель и процедура.
+    pre 20: t # nil
+    pre 21: (a >= 1) & (a < Types.Count(t))
+    modifies: -
+    example: для record len: integer; text: array 8 of char end результат true
+*)
+procedure Transferable*(t: Types.Table; a: integer): boolean;
+  var result: boolean;
+begin
+  assert(t # nil, 20);
+  assert((a >= 1) & (a < Types.Count(t)), 21);
+  result := ~Holds(t, a, NestDepth, true);
+  return result
+end Transferable;
+
 (*@ purpose: Совпадение типов a и b с ограничением глубины сравнения: один и тот же тип, открытые
       массивы с совпадающими элементами или процедурные типы с совпадающими сигнатурами
       (закрытые массивы, записи и указатели совпадают только сами с собой, как в obc).
@@ -196,7 +294,8 @@ begin
   return result
 end Same;
 
-(*@ purpose: Значение типа src можно присвоить переменной типа dst.
+(*@ purpose: Значение типа src можно присвоить переменной типа dst; линейные запись и массив не
+      присваиваются (X-4).
     pre 20: t # nil
     pre 21: (dst >= 1) & (dst < Types.Count(t)) & (src >= 1) & (src < Types.Count(t))
     modifies: -
@@ -208,7 +307,8 @@ begin
   assert(t # nil, 20);
   assert((dst >= 1) & (dst < Types.Count(t)) & (src >= 1) & (src < Types.Count(t)), 21);
   kd := Types.Kind(t, dst); ks := Types.Kind(t, src);
-  if Same(t, dst, src) then result := true
+  if IsLinearAggregate(t, dst) then result := false (* X-4 *)
+  elsif Same(t, dst, src) then result := true
   elsif (Rank(t, dst) > 0) & (Rank(t, src) > 0) then result := Rank(t, src) <= Rank(t, dst)
   elsif ks = Types.TNil then result := (kd = Types.KPointer) or (kd = Types.KProc)
   elsif ks # Types.TString then result := false
@@ -221,7 +321,7 @@ end Assignable;
 (*@ purpose: Фактический аргумент типа actual подходит формальному параметру типа formal;
       isVar -- параметр var. Открытый массив принимает любой массив с тем же элементом
       (многомерный -- массив с тем же числом начальных размерностей), а параметр-значение типа
-      array of char -- ещё и строку.
+      array of char -- ещё и строку. Линейные запись и массив значением не передаются (X-4).
     pre 20: t # nil
     pre 21: (formal >= 1) & (formal < Types.Count(t)) & (actual >= 1) & (actual < Types.Count(t))
     modifies: -
@@ -233,7 +333,8 @@ begin
   assert(t # nil, 20);
   assert((formal >= 1) & (formal < Types.Count(t)) & (actual >= 1)
     & (actual < Types.Count(t)), 21);
-  if (Types.Kind(t, formal) = Types.KArray) & (Types.Len(t, formal) = Types.Open) then
+  if ~isVar & IsLinearAggregate(t, formal) then result := false (* X-4 *)
+  elsif (Types.Kind(t, formal) = Types.KArray) & (Types.Len(t, formal) = Types.Open) then
     if Types.Kind(t, actual) = Types.KArray then
       f := formal; a := actual;
       (*@ invariant -: открытые размерности f сопоставлены размерностям a
@@ -254,7 +355,8 @@ begin
 end ArgOK;
 
 (*@ purpose: Значения типов a и b можно сравнить: на равенство (ordered = false) или на порядок;
-      записи и массивы (кроме массивов знаков) не сравниваются.
+      записи и массивы (кроме массивов знаков) не сравниваются, линейный указатель -- только
+      с nil.
     pre 20: t # nil
     pre 21: (a >= 1) & (a < Types.Count(t)) & (b >= 1) & (b < Types.Count(t))
     modifies: -
@@ -279,6 +381,7 @@ begin
     result := Same(t, a, b)
   elsif (Types.Kind(t, a) = Types.TNil) or (Types.Kind(t, b) = Types.TNil) then
     result := Assignable(t, a, b) or Assignable(t, b, a)
+  elsif IsLinearPtr(t, a) then result := false (* X-5: только с nil *)
   elsif (Types.Kind(t, a) = Types.KPointer) or (Types.Kind(t, a) = Types.KProc) then
     result := Same(t, a, b)
   else result := false (* записи и массивы не сравниваются *)

@@ -13,6 +13,7 @@ const
 var
   t: Types.Table;
   a8, a8b, a9, open, openInt, open2, m34, rec, ptr, p1, p2, p3, p4, str1, str3, str9: integer;
+  lrec, lin, lpair, larr, lopen, prec: integer;
 
 begin
   t := Types.New();
@@ -98,6 +99,33 @@ begin
   assert(TypeRel.Comparable(t, ptr, Nil, false) & TypeRel.Comparable(t, Nil, ptr, false));
   assert(~TypeRel.Comparable(t, ptr, Int, false) & ~TypeRel.Comparable(t, ptr, ptr, true));
   assert(TypeRel.Comparable(t, ptr, ptr, false));
+
+  (* линейные типы (PROCESSES.md, раздел 3) *)
+  lrec := Types.Make(t, Types.KRecord, Types.NoType, 0);
+  lin := Types.Make(t, Types.KPointer, lrec, Types.Linear);
+  Types.AddMember(t, lrec, 1, Int, 0); Types.AddMember(t, lrec, 2, lin, 0);
+  lpair := Types.Make(t, Types.KRecord, Types.NoType, 0);
+  Types.AddMember(t, lpair, 1, a8, 0); Types.AddMember(t, lpair, 2, lin, 0);
+  larr := Types.Make(t, Types.KArray, lin, 4);
+  lopen := Types.Make(t, Types.KArray, lin, Types.Open);
+  prec := Types.Make(t, Types.KRecord, Types.NoType, 0);
+  Types.AddMember(t, prec, 1, ptr, 0);
+  assert(TypeRel.IsLinearPtr(t, lin) & ~TypeRel.IsLinearPtr(t, ptr));
+  assert(TypeRel.IsLinear(t, lin) & TypeRel.IsLinear(t, lrec) & TypeRel.IsLinear(t, larr));
+  assert(TypeRel.IsLinear(t, lpair) & ~TypeRel.IsLinear(t, ptr) & ~TypeRel.IsLinear(t, a8));
+  assert(~TypeRel.IsLinearAggregate(t, lin) & TypeRel.IsLinearAggregate(t, lpair));
+  assert(TypeRel.Transferable(t, lrec) & TypeRel.Transferable(t, lpair));
+  assert(TypeRel.Transferable(t, m34) & TypeRel.Transferable(t, lin));
+  assert(~TypeRel.Transferable(t, ptr) & ~TypeRel.Transferable(t, prec));
+  assert(~TypeRel.Transferable(t, p1));
+  assert(TypeRel.Assignable(t, lin, lin) & TypeRel.Assignable(t, lin, Nil));
+  assert(~TypeRel.Assignable(t, lpair, lpair) & ~TypeRel.Assignable(t, larr, larr));
+  assert(~TypeRel.Assignable(t, ptr, lin) & ~TypeRel.Assignable(t, lin, ptr));
+  assert(TypeRel.ArgOK(t, lin, lin, false) & TypeRel.ArgOK(t, lpair, lpair, true));
+  assert(~TypeRel.ArgOK(t, lpair, lpair, false) & ~TypeRel.ArgOK(t, lopen, larr, false));
+  assert(TypeRel.ArgOK(t, lopen, larr, true));
+  assert(TypeRel.Comparable(t, lin, Nil, false) & TypeRel.Comparable(t, Nil, lin, false));
+  assert(~TypeRel.Comparable(t, lin, lin, false));
 
   Out.String("TypeRelTest: OK"); Out.Ln
 end TypeRelTest.

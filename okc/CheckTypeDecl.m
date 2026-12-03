@@ -5,12 +5,13 @@
     note: Проход 1 объявляет все имена: запись сразу получает пустой тип, остальные -- отметку
       CheckType.Pending. Проход 2 разрешает указатели (их основа -- уже созданная запись или
       массив). Проход 3 по порядку заполняет записи и разрешает остальные описания; имя с
-      отметкой Pending здесь -- использование до описания. Затем запись, содержащая себя по
-      значению (прямо, через массив или вложенную запись, до глубины MaxDepth), -- ошибка.
+      отметкой Pending здесь -- использование до описания. Проход 4: запись, содержащая себя по
+      значению (прямо, через массив или вложенную запись, до глубины MaxDepth), -- ошибка;
+      основа указателя проверяется на переносимость (X-1 .. X-3).
 *)
 module CheckTypeDecl;
 
-import Ast, CheckCtx, CheckType, Sem, Symbols, Types;
+import Ast, CheckCtx, CheckType, Sem, Symbols, TypeRel, Types;
 
 const
   MaxDepth = 16;   (* глубина поиска записи внутри самой себя *)
@@ -123,6 +124,30 @@ begin
   return result
 end SelfContained;
 
+(*@ purpose: Основа указателя ptr допустима: у линейного -- переносимая (X-1, X-2), у обычного --
+      не линейная (X-3).
+    pre 20: c # nil
+    pre 21: (ptr >= 1) & (ptr < Types.Count(c.types))
+    pre 22: Types.Kind(c.types, ptr) = Types.KPointer
+    modifies: c.diag^
+    example: для pointer to record l: Line end -- ошибка
+*)
+procedure PointerBase(c: CheckCtx.Ctx; d, ptr: integer);
+  var base: integer;
+begin
+  assert(c # nil, 20);
+  assert((ptr >= 1) & (ptr < Types.Count(c.types)), 21);
+  assert(Types.Kind(c.types, ptr) = Types.KPointer, 22);
+  base := Types.Base(c.types, ptr);
+  if TypeRel.IsLinearPtr(c.types, ptr) then
+    if ~TypeRel.Transferable(c.types, base) then
+      CheckCtx.Fail(c, d, "linear pointer base must be transferable")
+    end
+  elsif TypeRel.IsLinear(c.types, base) then
+    CheckCtx.Fail(c, d, "linear type under an ordinary pointer")
+  end
+end PointerBase;
+
 (*@ purpose: Выполнить проход pass (1 .. 4) для описания типа d.
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, d) & (Ast.Kind(c.tree, d) = Ast.NTypeDecl)
@@ -143,6 +168,7 @@ begin
   elsif (pass = 2) & isPtr or (pass = 3) & ~isPtr then Complete(c, d)
   elsif (pass = 4) & (t # Types.NoType) & (Ast.Kind(c.tree, tn) = Ast.NRecordType) then
     if SelfContained(c, t) then CheckCtx.Fail(c, d, "recursive record type") end
+  elsif (pass = 4) & (t # Types.NoType) & isPtr then PointerBase(c, d, t)
   end
 end Pass;
 

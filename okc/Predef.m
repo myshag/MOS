@@ -3,9 +3,9 @@
     purpose: Заполнить Universe предописанными типами, константами и встроенными процедурами.
     note: Типы: boolean char integer longint real longreal set. Константы true и false (тип
       boolean, значения 1 и 0, Aux = 1 -- значение известно). Встроенные процедуры и функции --
-      объекты вида OBuiltin, номер встроенной в поле Aux: BAssert ... BAsh. Типы встроенных не
-      задаются: проверка их вызовов -- в проверяющих модулях. Таблицы n и s должны быть новыми,
-      а s -- без объектов.
+      объекты вида OBuiltin, номер встроенной в поле Aux: процедуры BAssert ... BDispose,
+      функции BAbs ... BAsh. Типы встроенных не задаются: проверка их вызовов -- в проверяющих
+      модулях. Таблицы n и s должны быть новыми, а s -- без объектов.
 *)
 module Predef;
 
@@ -13,9 +13,10 @@ import Names, Symbols, Types;
 
 const
   BAssert* = 1; BCopy* = 2; BDec* = 3; BHalt* = 4; BInc* = 5; BIncl* = 6; BExcl* = 7;
-  BNew* = 8; BAbs* = 9; BCap* = 10; BChr* = 11; BEntier* = 12; BLen* = 13; BLong* = 14;
-  BMax* = 15; BMin* = 16; BOdd* = 17; BOrd* = 18; BShort* = 19; BAsh* = 20;
-  MaxBuiltin* = 20;
+  BNew* = 8; BDispose* = 9;
+  BAbs* = 10; BCap* = 11; BChr* = 12; BEntier* = 13; BLen* = 14; BLong* = 15;
+  BMax* = 16; BMin* = 17; BOdd* = 18; BOrd* = 19; BShort* = 20; BAsh* = 21;
+  MaxBuiltin* = 21;
 
 (*@ purpose: Добавить в Universe объект вида kind с именем text, типом ty и значением v.
     pre 20: (n # nil) & (s # nil)
@@ -72,6 +73,7 @@ begin
   Add(n, s, "dec", B, 0, BDec); Add(n, s, "halt", B, 0, BHalt);
   Add(n, s, "inc", B, 0, BInc); Add(n, s, "incl", B, 0, BIncl);
   Add(n, s, "excl", B, 0, BExcl); Add(n, s, "new", B, 0, BNew);
+  Add(n, s, "dispose", B, 0, BDispose);
   Add(n, s, "abs", B, 0, BAbs); Add(n, s, "cap", B, 0, BCap);
   Add(n, s, "chr", B, 0, BChr); Add(n, s, "entier", B, 0, BEntier);
   Add(n, s, "len", B, 0, BLen); Add(n, s, "long", B, 0, BLong);

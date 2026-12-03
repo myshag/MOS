@@ -144,6 +144,34 @@ begin
   Put("module M; procedure Rec(n: integer): integer; var r: integer;");
   Add("begin r := 0; if n > 0 then r := Rec(n - 1) end; return r end Rec; end M.");
   Ok(buf);
+  (* линейные указатели (PROCESSES.md, раздел 3) *)
+  Put("module M; type Line = linear pointer to LineDesc;");
+  Add("LineDesc = record len: integer; text: array 8 of char; next: Line end;");
+  Add("Bytes = linear pointer to array of char; Box = record l: Line end;");
+  Add("var l: Line; b: Bytes; x: integer;");
+  Add("begin new(l); x := l.len; if l # nil then dispose(l) end; new(b, 4); dispose(b) end M.");
+  Ok(buf);
+  Put("module M; type P = pointer to R; R = record x: integer end;");
+  Add("L = linear pointer to LD; LD = record p: P end; end M.");
+  Bad(buf, "linear pointer base must be transferable");
+  Put("module M; type L = linear pointer to LD; LD = record x: integer end;");
+  Add("P = pointer to R; R = record l: L end; end M.");
+  Bad(buf, "linear type under an ordinary pointer");
+  Put("module M; type L = linear pointer to LD; LD = record f: procedure end; end M.");
+  Bad(buf, "linear pointer base must be transferable");
+  Put("module M; type P = pointer to R; R = record x: integer end; var p: P;");
+  Add("begin new(p); dispose(p) end M.");
+  Bad(buf, "linear pointer expected");
+  Put("module M; type L = linear pointer to LD; LD = record x: integer end; var a, b: L;");
+  Add("c: boolean; begin c := a = b end M.");
+  Bad(buf, "operands of wrong type");
+  Put("module M; type L = linear pointer to LD; LD = record x: integer end;");
+  Add("Box = record l: L end; var a, b: Box; begin a := b end M.");
+  Bad(buf, "incompatible assignment");
+  Put("module M; type L = linear pointer to LD; LD = record x: integer end;");
+  Add("Box = record l: L end; procedure P(b: Box); begin end P; var a: Box; begin P(a) end M.");
+  Bad(buf, "argument does not match the parameter");
+
 
   (* импорт *)
   Bad("module M; import Nope; end M.", "unknown module");

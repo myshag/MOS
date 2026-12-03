@@ -307,7 +307,8 @@ begin
   return result
 end Signature;
 
-(*@ purpose: Разрешить указатель n: основа -- запись или массив.
+(*@ purpose: Разрешить указатель n (линейный, если у узла val = 1): основа -- запись или массив.
+      Переносимость основы проверяет CheckTypeDecl, когда записи заполнены.
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NPointerType)
     variant: n
@@ -327,6 +328,8 @@ begin
       & (Types.Kind(c.types, base) # Types.KArray) then
     CheckCtx.Fail(c, n, "pointer base must be a record or an array")
   elsif ~Types.CanMake(c.types, 0) then CheckCtx.Fail(c, n, "too many types")
+  elsif Ast.Val(c.tree, n) = 1 then
+    result := Types.Make(c.types, Types.KPointer, base, Types.Linear)
   else result := Types.Make(c.types, Types.KPointer, base, 0)
   end;
   assert((result >= 0) & (result < Types.Count(c.types)), 60);
