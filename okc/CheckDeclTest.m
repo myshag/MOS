@@ -14,7 +14,7 @@ var
   d: Diag.List;
   c: CheckCtx.Ctx;
   reg, bad: integer;
-  buf, lib: array 2048 of char;
+  buf, lib, lin: array 2048 of char;
 
 (*@ purpose: Начать текст в buf.
     modifies: buf
@@ -89,6 +89,38 @@ begin
     Out.String(m); Out.Ln; inc(bad)
   end
 end Bad;
+
+(*@ purpose: Начать модуль проверки владения: общее начало lin и текст text.
+    modifies: state
+*)
+procedure Linear(text: array of char);
+begin
+  copy(lin, buf); Add(text)
+end Linear;
+
+(*@ purpose: Продолжить модуль проверки владения текстом text.
+    modifies: state
+*)
+procedure Lin(text: array of char);
+begin
+  Add(text)
+end Lin;
+
+(*@ purpose: Закончить модуль проверки владения текстом text; ошибок нет.
+    modifies: state
+*)
+procedure LinOk(text: array of char);
+begin
+  Add(text); Ok(buf)
+end LinOk;
+
+(*@ purpose: Модуль проверки владения даёт одну ошибку msg.
+    modifies: state
+*)
+procedure LinBad(msg: array of char);
+begin
+  Bad(buf, msg)
+end LinBad;
 
 begin
   bad := 0;
@@ -219,6 +251,37 @@ begin
     "variable expected for a var parameter");
   Bad("module M; procedure P; var y: integer; begin end P; begin y := 1 end M.",
     "undeclared identifier");
+  (* владение (PROCESSES.md, раздел 3.3) *)
+  copy("module M; type Line = linear pointer to LineDesc; ", lin);
+  Strings.Append("LineDesc = record len: integer; next: Line end; var g: Line; ", lin);
+  Linear("procedure P(l: Line); begin dispose(l) end P;");
+  Lin("procedure F(n: integer): Line; var result, node: Line; i: integer; begin result := nil;");
+  Lin("for i := n to 1 by -1 do new(node); node.len := i;");
+  Lin("node.next := result; result := node end;");
+  Lin("return result end F;");
+  Lin("procedure G(var l: Line); var k: Line; begin k := l; l := k end G;");
+  Lin("procedure H(l: Line); begin if l # nil then g := l end; dispose(l) end H;");
+  Lin("procedure Q(l: Line); var k: Line; begin k := l; P(k) end Q;");
+  Lin("procedure R; var k: Line; begin G(k); dispose(k); while g = nil do new(k); P(k) end end R;");
+  Lin("procedure S(l: Line): Line; var result: Line;");
+  Lin("begin result := nil; case l.len of 1: result := l | 2: dispose(l) else P(l) end;");
+  Lin("return result end S;");
+  LinOk("begin new(g); P(g); g := F(3); dispose(g) end M.");
+  Linear("procedure P(l: Line); begin end P; end M.");
+  LinBad("linear variable may own an object at the end");
+  Linear("procedure P(l: Line); var k: Line; begin new(k); k := l; dispose(k) end P; end M.");
+  LinBad("linear variable is not empty");
+  Linear("procedure P(l: Line); begin new(l); dispose(l) end P; end M.");
+  LinBad("linear variable is not empty");
+  Linear("procedure P(l: Line); begin if l.len > 0 then dispose(l) end end P; end M.");
+  LinBad("linear variable may own an object at the end");
+  Linear("procedure P; var k: Line; begin while g = nil do new(k) end; dispose(k) end P; end M.");
+  LinBad("linear variable is not empty");
+  Linear("procedure F(): Line; var result: Line; begin new(result); return result end F;");
+  Lin("begin if F() # nil then end end M.");
+  LinBad("linear result is lost");
+  Linear("procedure P(var l: Line); var k: Line; begin P(k) end P; end M.");
+  LinBad("linear variable may own an object at the end");
   assert(bad = 0);
   Out.String("CheckDeclTest: OK"); Out.Ln
 end CheckDeclTest.

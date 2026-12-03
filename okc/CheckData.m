@@ -90,6 +90,33 @@ begin
   o := CheckCtx.Declare(c, n, Symbols.OVar, t, Ast.Val(c.tree, n) = 1)
 end Var;
 
+(*@ purpose: Объявить в текущей области параметр из узла p по сигнатуре sig.
+    pre 20: c # nil
+    pre 21: Ast.IsNode(c.tree, p) & (Ast.Kind(c.tree, p) = Ast.NParam)
+    pre 22: (sig >= 1) & (sig < Types.Count(c.types)) & (Types.Kind(c.types, sig) = Types.KProc)
+    modifies: c.names^, c.syms^, c.sem^
+    example: параметр var b: char становится объектом вида OVarParam
+*)
+procedure Param*(c: CheckCtx.Ctx; p, sig: integer);
+  var id, k, kind, ty, o: integer;
+begin
+  assert(c # nil, 20);
+  assert(Ast.IsNode(c.tree, p) & (Ast.Kind(c.tree, p) = Ast.NParam), 21);
+  assert((sig >= 1) & (sig < Types.Count(c.types)) & (Types.Kind(c.types, sig) = Types.KProc), 22);
+  id := CheckCtx.NameId(c, p);
+  k := -1;
+  if id >= 0 then k := Types.FindMember(c.types, sig, id) end;
+  if (k >= 0) & (Symbols.ObjCount(c.syms) < Symbols.MaxObjects) then
+    if Symbols.Find(c.syms, c.scope, id) = Symbols.NoObj then
+      kind := Symbols.OParam;
+      if Types.MemberFlag(c.types, sig, k) = 1 then kind := Symbols.OVarParam end;
+      ty := Types.MemberType(c.types, sig, k);
+      o := Symbols.Add(c.syms, c.scope, kind, id, ty);
+      Sem.Set(c.sem, p, ty, o)
+    end
+  end
+end Param;
+
 (*@ purpose: Проверить импорт n: модуль есть в реестре registry; объявить его имя в c.scope.
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NImport)

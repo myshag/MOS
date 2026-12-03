@@ -8,7 +8,7 @@
 *)
 module CheckDecl;
 
-import Ast, CheckBody, CheckCtx, CheckData, CheckProcDecl, CheckStmt, CheckTypeDecl;
+import Ast, CheckBody, CheckCtx, CheckData, CheckProcDecl, CheckTypeDecl;
 
 (*@ purpose: Проверить описание d списка описаний модуля first; types -- раздел типов уже
       проверен (обновляется).
@@ -64,7 +64,7 @@ begin
     Decl(c, n, Ast.Child(c.tree, root, 1), types); n := Ast.Next(c.tree, n)
   end;
   CheckProcDecl.Unfinished(c, Ast.Child(c.tree, root, 1));
-  CheckStmt.Seq(c, root, Ast.Child(c.tree, root, 2));
+  CheckBody.Module(c, root);
   CheckData.Register(c, root, registry)
 end Module;
 
