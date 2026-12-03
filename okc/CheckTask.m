@@ -8,24 +8,28 @@ module CheckTask;
 
 import Ast, CheckCtx, CheckExpr, Predef, Sem, Symbols, Types;
 
-(*@ purpose: У процедурного типа sig есть var-параметр.
+(*@ purpose: У процедурного типа sig есть var-параметр или параметр -- массив или запись
+      (аргументы задачи копируются в её окружение по 8 байт).
     pre 20: c # nil
     pre 21: (sig >= 1) & (sig < Types.Count(c.types)) & (Types.Kind(c.types, sig) = Types.KProc)
     modifies: -
-    example: для procedure (var x: integer) результат true
+    example: для procedure (var x: integer) и для procedure (a: array of char) -- true
 *)
 procedure HasVar(c: CheckCtx.Ctx; sig: integer): boolean;
-  var result: boolean; k: integer;
+  var result: boolean; k, t: integer;
 begin
   assert(c # nil, 20);
   assert((sig >= 1) & (sig < Types.Count(c.types)) & (Types.Kind(c.types, sig) = Types.KProc),
     21);
   result := false; k := 0;
-  (*@ invariant -: result -- среди параметров 0 .. k - 1 есть var
+  (*@ invariant -: result -- среди параметров 0 .. k - 1 есть var, массив или запись
       variant: Types.MemberCount(c.types, sig) - k
   *)
   while ~result & (k < Types.MemberCount(c.types, sig)) do
-    result := Types.MemberFlag(c.types, sig, k) = 1; inc(k)
+    t := Types.MemberType(c.types, sig, k);
+    result := (Types.MemberFlag(c.types, sig, k) = 1) or (Types.Kind(c.types, t) = Types.KArray)
+      or (Types.Kind(c.types, t) = Types.KRecord);
+    inc(k)
   end;
   return result
 end HasVar;
@@ -51,7 +55,7 @@ begin
   else
     sig := Sem.TypeOf(c.sem, Ast.Child(c.tree, n, 0));
     if (sig > Types.NoType) & (Types.Kind(c.types, sig) = Types.KProc) & HasVar(c, sig) then
-      CheckCtx.Fail(c, n, "task procedure must not have var parameters")
+      CheckCtx.Fail(c, n, "task parameters must be scalar values")
     end
   end
 end Spawn;

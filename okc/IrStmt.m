@@ -1,6 +1,7 @@
 (*@ module: IrStmt
     kind: lib
-    purpose: Операторы в IR: присваивание, вызов, if, while, repeat, for, case, return.
+    purpose: Операторы в IR: списки операторов, if, while, repeat, for, case (остальные --
+      IrSimple).
     note: Обход спускается только в узлы с номером меньше узла-владельца списка (дерево
       строится снизу вверх), поэтому номер владельца n -- вариант рекурсии. Аннотации в
       списках пропускаются. Ветви case: широкие диапазоны меток -- сравнениями, остальные
@@ -8,50 +9,12 @@
 *)
 module IrStmt;
 
-import Ast, IrCtx, IrExpr, IrLinear, IrLoc, IrNode, IrOps;
+import Ast, IrCtx, IrExpr, IrLoc, IrNode, IrOps, IrSimple;
 
 const
   MaxSpread = 64;   (* диапазон меток case шире этого проверяется сравнениями *)
 
-(*@ purpose: Присваивание n: скаляр -- с приведением типа, массив, запись и строка --
-      копированием (в открытый массив -- с проверкой размера), линейный указатель --
-      переносом (источник становится nil, проверяемое место-приёмник должно быть пусто).
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NAssign)
-    modifies: g^, g.out^, g.entry^, g.glob^, g.c.names^
-    example: x := i + 1; s := "abc"
-*)
-procedure Assign(g: IrCtx.Gen; n: integer);
-  var rhs, count, room, ok, v: integer; l, r: IrLoc.Loc;
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert(Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NAssign), 21);
-  rhs := Ast.Child(g.c.tree, n, 1);
-  if IrNode.IsLinear(g, IrCtx.TypeOf(g, Ast.Child(g.c.tree, n, 0))) then
-    v := IrExpr.Take(g, rhs);   (* источник пуст до вычисления места: p.next := p -- ловушка *)
-    IrExpr.Loc(g, Ast.Child(g.c.tree, n, 0), l);
-    IrLinear.Put(g, l, v, ~IrLinear.Tracked(g, Ast.Child(g.c.tree, n, 0)), IrCtx.Line(g, n))
-  else IrExpr.Loc(g, Ast.Child(g.c.tree, n, 0), l)
-  end;
-  if IrNode.IsLinear(g, l.ty) then (* записано *)
-  elsif IrNode.IsScalar(g, l.ty) then IrLoc.Store(g, l, IrExpr.Scalar(g, rhs, l.ty))
-  else
-    IrExpr.Loc(g, rhs, r);
-    if IrNode.IsString(g, r.ty) then count := IrLoc.Len(g, r, 0)
-    else count := IrLoc.Bytes(g, r)
-    end;
-    if l.dims > 0 then
-      room := IrLoc.Bytes(g, l); ok := IrCtx.Temp(g);
-      IrCtx.Def(g, ok); IrCtx.S(g, "icmp ule i64 "); IrCtx.T(g, count); IrCtx.S(g, ", ");
-      IrCtx.T(g, room); IrCtx.Ln(g);
-      IrCtx.Check(g, ok, IrCtx.TrapIndex, IrCtx.Line(g, n))
-    end;
-    IrLoc.Copy(g, l.addr, r.addr, count)
-  end
-end Assign;
-
-(*@ purpose: Выйти из процедуры без результата: проверить локальные линейные записи и
-      массивы (IrLinear.Leave), затем ret void; дальше -- новый блок.
+(*@ purpose: Выйти из процедуры без результата (IrSimple.Exit).
     pre 20: (g # nil) & (g.c # nil)
     modifies: g^, g.out^, g.entry^
     example: конец тела процедуры P
@@ -59,49 +22,8 @@ end Assign;
 procedure Exit*(g: IrCtx.Gen);
 begin
   assert((g # nil) & (g.c # nil), 20);
-  IrLinear.Leave(g);
-  IrCtx.Ins(g, "ret void"); IrCtx.Ln(g); IrCtx.Term(g)
+  IrSimple.Exit(g)
 end Exit;
-
-(*@ purpose: return n: возврат значения (приведённого к типу результата) или из процедуры.
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NReturn)
-    modifies: g^, g.out^, g.entry^, g.glob^, g.c.names^
-    example: return result -- ret i32 %t.k
-*)
-procedure Return(g: IrCtx.Gen; n: integer);
-  var e, v: integer;
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert(Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NReturn), 21);
-  e := Ast.Child(g.c.tree, n, 0);
-  if (e # Ast.NoNode) & (g.resType # 0) then
-    if IrNode.IsLinear(g, g.resType) then v := IrExpr.Take(g, e)
-    else v := IrExpr.Scalar(g, e, g.resType)
-    end;
-    IrLinear.Leave(g);
-    IrCtx.Ins(g, "ret "); IrCtx.V(g, g.resType); IrCtx.S(g, " "); IrCtx.T(g, v);
-    IrCtx.Ln(g); IrCtx.Term(g)
-  else Exit(g)
-  end
-end Return;
-
-(*@ purpose: Временное i1 -- значение условия e.
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: Ast.IsNode(g.c.tree, e)
-    post 60: (result >= 1) & (result <= g.temps)
-    modifies: g^, g.out^, g.entry^, g.glob^, g.c.names^
-    example: Cond(g, узел i < n)
-*)
-procedure Cond(g: IrCtx.Gen; e: integer): integer;
-  var result: integer;
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert(Ast.IsNode(g.c.tree, e), 21);
-  result := IrExpr.Scalar(g, e, IrNode.TBool);
-  assert((result >= 1) & (result <= g.temps), 60);
-  return result
-end Cond;
 
 (*@ purpose: Список операторов first узла-владельца n; узлы с номером не меньше n
       пропускаются.
@@ -279,7 +201,7 @@ begin
   assert((g # nil) & (g.c # nil), 20);
   assert(Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NIf), 21);
   yes := IrCtx.Label(g); no := IrCtx.Label(g); done := IrCtx.Label(g);
-  IrCtx.CondBr(g, Cond(g, Ast.Child(g.c.tree, n, 0)), yes, no);
+  IrCtx.CondBr(g, IrSimple.Cond(g, Ast.Child(g.c.tree, n, 0)), yes, no);
   IrCtx.Place(g, yes); Seq(g, n, Ast.Child(g.c.tree, n, 1)); IrCtx.Br(g, done);
   IrCtx.Place(g, no); Seq(g, n, Ast.Child(g.c.tree, n, 2));
   IrCtx.Place(g, done)
@@ -302,17 +224,17 @@ begin
   head := IrCtx.Label(g); body := IrCtx.Label(g); out := IrCtx.Label(g);
   IrCtx.Place(g, head);
   if Ast.Kind(g.c.tree, n) = Ast.NWhile then
-    IrCtx.CondBr(g, Cond(g, Ast.Child(g.c.tree, n, 0)), body, out);
+    IrCtx.CondBr(g, IrSimple.Cond(g, Ast.Child(g.c.tree, n, 0)), body, out);
     IrCtx.Place(g, body); Seq(g, n, Ast.Child(g.c.tree, n, 1)); IrCtx.Br(g, head)
   else
     Seq(g, n, Ast.Child(g.c.tree, n, 0));
-    IrCtx.CondBr(g, Cond(g, Ast.Child(g.c.tree, n, 1)), out, head)
+    IrCtx.CondBr(g, IrSimple.Cond(g, Ast.Child(g.c.tree, n, 1)), out, head)
   end;
   IrCtx.Place(g, out)
 end Loop;
 
 procedure Seq*(g: IrCtx.Gen; n, first: integer);
-  var s, k, v: integer;
+  var s, k: integer;
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert(Ast.IsNode(g.c.tree, n), 21);
@@ -322,9 +244,7 @@ begin
   *)
   while (s # Ast.NoNode) & (s < n) do
     k := Ast.Kind(g.c.tree, s);
-    if k = Ast.NAssign then Assign(g, s)
-    elsif k = Ast.NCallStmt then v := IrExpr.Call(g, s)
-    elsif k = Ast.NReturn then Return(g, s)
+    if IrSimple.Stmt(g, s, Seq) then (* простой оператор, spawn или select *)
     elsif k = Ast.NIf then If(g, s)
     elsif (k = Ast.NWhile) or (k = Ast.NRepeat) then Loop(g, s)
     elsif k = Ast.NFor then For(g, s)

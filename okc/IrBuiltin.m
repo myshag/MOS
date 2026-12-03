@@ -8,7 +8,7 @@
 *)
 module IrBuiltin;
 
-import Ast, IrCtx, IrLinear, IrLoc, IrOps, Predef, Types;
+import Ast, IrChan, IrCtx, IrLoc, IrOps, Predef, Types;
 
 const
   MaxReal = "0x47EFFFFFE0000000";        (* наибольшее real в записи double *)
@@ -16,16 +16,29 @@ const
 
 (*@ purpose: Аргумент k встроенной id передаётся местом (переменная), а не значением.
     modifies: -
-    example: IsPlace(Predef.BInc, 0) = true; IsPlace(Predef.BInc, 1) = false
+    example: IsPlace(Predef.BInc, 0) = true; IsPlace(Predef.BInc, 1) = false; у channel,
+      connect, accept -- все аргументы, у receive -- второй
 *)
 procedure IsPlace*(id, k: integer): boolean;
   var result: boolean;
 begin
-  result := (id = Predef.BCopy) or (k = 0) & ((id = Predef.BNew) or (id = Predef.BDispose)
-    or (id = Predef.BInc)
+  result := (id = Predef.BCopy) or (id = Predef.BChannel) or (id = Predef.BConnect)
+    or (id = Predef.BAccept) or (k = 1) & (id = Predef.BReceive)
+    or (k = 0) & ((id = Predef.BNew) or (id = Predef.BDispose) or (id = Predef.BInc)
     or (id = Predef.BDec) or (id = Predef.BIncl) or (id = Predef.BExcl) or (id = Predef.BLen));
   return result
 end IsPlace;
+
+(*@ purpose: Аргумент k встроенной id переносится (линейное значение, источник становится nil).
+    modifies: -
+    example: IsMoved(Predef.BSend, 1) = true
+*)
+procedure IsMoved*(id, k: integer): boolean;
+  var result: boolean;
+begin
+  result := (id = Predef.BSend) & (k = 1);
+  return result
+end IsMoved;
 
 (*@ purpose: Аргументы встроенной id -- имена типов (у них нет значения).
     modifies: -
@@ -122,7 +135,7 @@ begin
     IrCtx.Def(g, bytes); IrCtx.S(g, "add i64 "); IrCtx.T(g, prev); IrCtx.S(g, ", ");
     IrCtx.I(g, 8 * (count - 1)); IrCtx.Ln(g)
   end;
-  p := IrCtx.Temp(g); isLinear := IrLinear.IsPtr(g, args[0].ty);
+  p := IrCtx.Temp(g); isLinear := IrChan.IsLinear(g, args[0].ty);
   IrCtx.Def(g, p);
   if isLinear then IrCtx.S(g, "call ptr @okc_xnew(i64 ") else IrCtx.S(g, "call ptr @okc_new(i64 ")
   end;
@@ -134,25 +147,8 @@ begin
     IrCtx.Ins(g, "store i64 "); IrCtx.T(g, data.lens[k - 1]); IrCtx.S(g, ", ptr ");
     IrCtx.T(g, q); IrCtx.Ln(g)
   end;
-  if isLinear then
-    IrLinear.Put(g, args[0], p, ~IrLinear.Tracked(g, Ast.Child(g.c.tree, n, 1)), IrCtx.Line(g, n))
-  else IrLoc.Store(g, args[0], p)
-  end
+  if isLinear then IrChan.Fill(g, n, args[0], p) else IrLoc.Store(g, args[0], p) end
 end New;
-
-(*@ purpose: dispose(p): освободить объект места args[0] со всем, чем он владеет, записать nil.
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: (count = 1) & (count <= len(args)) & IrLinear.IsPtr(g, args[0].ty)
-    modifies: g^, g.out^
-    example: dispose(l) -- call @okc.free.T, store null
-*)
-procedure Dispose(g: IrCtx.Gen; var args: array of IrLoc.Loc; count: integer);
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert((count = 1) & (count <= len(args)) & IrLinear.IsPtr(g, args[0].ty), 21);
-  IrLinear.Free(g, IrLoc.Load(g, args[0]), args[0].ty, false);
-  IrLoc.Store(g, args[0], IrCtx.Const(g, args[0].ty, 0))
-end Dispose;
 
 (*@ purpose: inc или dec (isDec) места args[0] на args[1] (или на 1).
     pre 20: (g # nil) & (g.c # nil)
@@ -361,7 +357,6 @@ end Unary;
     pre 20: (g # nil) & (g.c # nil)
     pre 21: Ast.IsNode(g.c.tree, n) & (id >= 1) & (id <= Predef.MaxBuiltin)
     pre 22: (count >= 0) & (count <= len(args))
-    pre 23: (id # Predef.BChannel) & (id # Predef.BSend) & (id < Predef.BReceive)
     modifies: g^, g.out^
     example: Emit(g, Predef.BInc, n, args, 1) -- inc(i)
 *)
@@ -372,14 +367,15 @@ begin
   assert((g # nil) & (g.c # nil), 20);
   assert(Ast.IsNode(g.c.tree, n) & (id >= 1) & (id <= Predef.MaxBuiltin), 21);
   assert((count >= 0) & (count <= len(args)), 22);
-  assert((id # Predef.BChannel) & (id # Predef.BSend) & (id < Predef.BReceive), 23);
   result := 0; rt := IrCtx.TypeOf(g, n);
   if id = Predef.BAssert then Assert(g, n, args[0].val)
   elsif id = Predef.BHalt then
     IrCtx.Ins(g, "call void @okc_halt(i32 "); IrCtx.I(g, ConstArg(g, n, 0, 0)); IrCtx.S(g, ")");
     IrCtx.Ln(g); IrCtx.Ins(g, "unreachable"); IrCtx.Ln(g); IrCtx.Term(g)
   elsif id = Predef.BNew then New(g, n, args, count)
-  elsif id = Predef.BDispose then Dispose(g, args, count)
+  elsif (id = Predef.BDispose) or (id = Predef.BChannel) or (id = Predef.BSend)
+      or (id >= Predef.BReceive) then
+    result := IrChan.Emit(g, id, n, args, count)
   elsif (id = Predef.BInc) or (id = Predef.BDec) then IncDec(g, args, count, id = Predef.BDec)
   elsif (id = Predef.BIncl) or (id = Predef.BExcl) then InclExcl(g, args, count, id = Predef.BExcl)
   elsif id = Predef.BCopy then Copy(g, n, args, count)

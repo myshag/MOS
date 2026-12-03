@@ -23,6 +23,7 @@ const
   TrapAssert* = 1; TrapIndex* = 2; TrapNil* = 3; TrapDiv* = 4; TrapCase* = 5;
   TrapNoReturn* = 9; TrapSlot* = 10; TrapLost* = 11;
   MaxFrees* = 1024;    (* наибольшее число функций освобождения линейных указателей *)
+  MaxContracts* = 256; (* наибольшее число контрактов с описателем в программе *)
 
 type
   Gen* = pointer to GenDesc;
@@ -41,7 +42,10 @@ type
     modNames*: array MaxMods of array NameLen of char;
     proc*: integer;        (* узел текущей процедуры; 0 -- тело модуля или служебная функция *)
     nfrees*, defined*: integer;   (* функции освобождения: нужные и уже выведенные *)
-    frees*: array MaxFrees of integer   (* их линейные указатели (IrLinear) *)
+    frees*: array MaxFrees of integer;  (* их линейные указатели (IrLinear) *)
+    ncontracts*: integer;               (* контракты с выведенным описателем (IrChan) *)
+    contracts*: array MaxContracts of integer;
+    held*: IrBuf.Buf                    (* основной вывод на время Divert; иначе nil *)
   end;
 
 (*@ purpose: Новое состояние без модуля.
@@ -58,6 +62,7 @@ begin
   result.modName[0] := 0X;
   result.temps := 0; result.labels := 0; result.strings := 0; result.resType := Types.NoType;
   result.nmods := 0; result.proc := 0; result.nfrees := 0; result.defined := 0;
+  result.ncontracts := 0; result.held := nil;
   assert((result # nil) & (result.c = nil) & (result.temps = 0), 60);
   return result
 end New;
@@ -394,6 +399,27 @@ begin
   return result
 end Slot;
 
+(*@ purpose: Ячейка в стеке из bytes байт с выравниванием 8 (alloca в начале функции);
+      результат -- временное значение-адрес.
+    pre 20: g # nil
+    pre 21: bytes >= 1
+    post 60: result = g.temps
+    modifies: g^, g.entry^
+    example: Space(g, 16) дописывает в entry %t.k = alloca i8, i64 16, align 8
+*)
+procedure Space*(g: Gen; bytes: integer): integer;
+  var result: integer;
+begin
+  assert(g # nil, 20);
+  assert(bytes >= 1, 21);
+  result := Temp(g);
+  IrBuf.Str(g.entry, "  %t."); IrBuf.Int(g.entry, result);
+  IrBuf.Str(g.entry, " = alloca i8, i64 "); IrBuf.Int(g.entry, bytes);
+  IrBuf.Str(g.entry, ", align 8"); IrBuf.Ln(g.entry);
+  assert(result = g.temps, 60);
+  return result
+end Space;
+
 (*@ purpose: Место %v.o в стеке для переменной или параметра o типа t (alloca в начале
       функции).
     pre 20: (g # nil) & (g.c # nil)
@@ -441,7 +467,8 @@ begin
   Def(g, result); S(g, "bitcast "); V(g, t); S(g, " ");
   if k = Types.TBool then
     if v # 0 then S(g, "true") else S(g, "false") end
-  elsif (k = Types.TNil) or (k = Types.KPointer) or (k = Types.KProc) then S(g, "null")
+  elsif (k = Types.TNil) or (k = Types.KPointer) or (k = Types.KProc)
+      or (k = Types.KEndpoint) then S(g, "null")
   elsif k = Types.TChar then I(g, v mod 256)
   elsif k = Types.TSet then I(g, v - (v div 2147483648) * 4294967296)
   else I(g, v)
@@ -470,5 +497,32 @@ begin
   end;
   return result
 end Wide;
+
+(*@ purpose: Направить вывод в новый буфер (служебная функция посреди функции процедуры);
+      Restore переносит его в g.glob и возвращает основной вывод.
+    pre 20: (g # nil) & (g.held = nil)
+    post 60: (g.held # nil) & (IrBuf.Length(g.out) = 0)
+    modifies: g^
+    example: Divert(g); ... define internal void @okc.task.12 ...; Restore(g)
+*)
+procedure Divert*(g: Gen);
+begin
+  assert((g # nil) & (g.held = nil), 20);
+  g.held := g.out; g.out := IrBuf.New();
+  assert((g.held # nil) & (IrBuf.Length(g.out) = 0), 60)
+end Divert;
+
+(*@ purpose: Перенести отведённый вывод в g.glob и вернуть основной вывод (после Divert).
+    pre 20: (g # nil) & (g.held # nil)
+    post 60: g.held = nil
+    modifies: g^, g.glob^
+    example: Restore(g) после Divert(g)
+*)
+procedure Restore*(g: Gen);
+begin
+  assert((g # nil) & (g.held # nil), 20);
+  IrBuf.Move(g.glob, g.out); g.out := g.held; g.held := nil;
+  assert(g.held = nil, 60)
+end Restore;
 
 end IrCtx.

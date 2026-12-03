@@ -3,7 +3,8 @@
     purpose: Обменная куча в IR (PROCESSES.md, раздел 3): запись в проверяемое место,
       освобождение (dispose) и проверка потерянных объектов при выходе из процедуры.
     note: Объект обменной кучи создаёт @okc_xnew и освобождает @okc_xfree. Для каждого
-      линейного указателя T, который освобождается, строится функция @okc.free.T(ptr):
+      линейного указателя или конца канала T, который освобождается, строится функция
+      @okc.free.T(ptr) (конец канала она закрывает: @okc_close):
       она освобождает всё, чем объект владеет через линейные поля и элементы, затем сам
       объект. Функции регистрируются в g.frees при первом обращении и выводятся Pending
       после модуля (по одной на тип на всю программу). Последнее линейное поле записи
@@ -88,14 +89,14 @@ begin
   IrLoc.Store(g, l, v)
 end Put;
 
-(*@ purpose: Номер функции освобождения для линейного указателя t (зарегистрировать, если
-      её ещё нет).
+(*@ purpose: Зарегистрировать функцию освобождения @okc.free.t для линейного указателя или
+      конца канала t, если её ещё нет (выводит Pending).
     pre 20: (g # nil) & (g.c # nil)
     pre 21: IsPtr(g, t)
     pre 22: g.nfrees < IrCtx.MaxFrees
     modifies: g^
 *)
-procedure Register(g: IrCtx.Gen; t: integer);
+procedure Register*(g: IrCtx.Gen; t: integer);
   var k: integer; found: boolean;
 begin
   assert((g # nil) & (g.c # nil), 20);
@@ -235,14 +236,14 @@ end Leave;
 (*@ purpose: Тело функции освобождения объекта p (не nil) линейного указателя t: всё, чем он
       владеет, затем сам объект; последнее линейное поле записи -- хвостовым вызовом после.
     pre 20: (g # nil) & (g.c # nil)
-    pre 21: IsPtr(g, t) & (p >= 1)
+    pre 21: IsPtr(g, t) & (Types.Kind(g.c.types, t) = Types.KPointer) & (p >= 1)
     modifies: g^, g.out^, g.entry^
 *)
-procedure FreeBody(g: IrCtx.Gen; t, p: integer);
+procedure FreeObject(g: IrCtx.Gen; t, p: integer);
   var slot, k, last, v: integer; l, f: IrLoc.Loc;
 begin
   assert((g # nil) & (g.c # nil), 20);
-  assert(IsPtr(g, t) & (p >= 1), 21);
+  assert(IsPtr(g, t) & (Types.Kind(g.c.types, t) = Types.KPointer) & (p >= 1), 21);
   slot := IrCtx.Slot(g, t);
   IrCtx.Ins(g, "store ptr "); IrCtx.T(g, p); IrCtx.S(g, ", ptr "); IrCtx.T(g, slot); IrCtx.Ln(g);
   IrLoc.Clear(l); l.addr := slot; l.ty := t; IrLoc.Deref(g, l, 0);
@@ -266,6 +267,22 @@ begin
   IrCtx.Ins(g, "call void @okc_xfree(ptr "); IrCtx.T(g, p); IrCtx.S(g, ")"); IrCtx.Ln(g);
   if last >= 0 then
     f := l; IrLoc.Field(g, f, last); Free(g, v, f.ty, true)
+  end
+end FreeObject;
+
+(*@ purpose: Тело функции освобождения значения p (не nil) типа t: конец канала закрывается
+      (@okc_close), объект линейного указателя освобождается FreeObject.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: IsPtr(g, t) & (p >= 1)
+    modifies: g^, g.out^, g.entry^
+*)
+procedure FreeBody(g: IrCtx.Gen; t, p: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert(IsPtr(g, t) & (p >= 1), 21);
+  if Types.Kind(g.c.types, t) = Types.KEndpoint then
+    IrCtx.Ins(g, "call void @okc_close(ptr "); IrCtx.T(g, p); IrCtx.S(g, ")"); IrCtx.Ln(g)
+  else FreeObject(g, t, p)
   end
 end FreeBody;
 

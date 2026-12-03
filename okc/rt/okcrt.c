@@ -9,11 +9,20 @@
 #include <string.h>
 #include <math.h>
 #include <time.h>
+#include <ucontext.h>
+#include <sys/mman.h>
 
 #define EXPORT(name) __asm__(name)
 
 void *GC_malloc(size_t);
+void *GC_malloc_uncollectable(size_t);
+void GC_free(void *);
 void GC_init(void);
+void GC_add_roots(void *, void *);
+void GC_remove_roots(void *, void *);
+struct GC_stack_base { void *mem_base; };
+int GC_get_stack_base(struct GC_stack_base *);
+void GC_set_stackbottom(void *, const struct GC_stack_base *);
 
 /* ---------- ошибки времени выполнения ---------- */
 
@@ -31,9 +40,13 @@ void okc_trap(int kind, int code, const char *mod, int line) {
   case 9: fprintf(stderr, "Runtime error: function failed to return a result"); break;
   case 10: fprintf(stderr, "Runtime error: linear slot is not empty"); break;
   case 11: fprintf(stderr, "Runtime error: linear value is lost"); break;
+  case 12: fprintf(stderr, "Runtime error: message is not allowed by the contract"); break;
+  case 13: fprintf(stderr, "Runtime error: unexpected message"); break;
+  case 14: fprintf(stderr, "Runtime error: deadlock"); break;
   default: fprintf(stderr, "Runtime error: file is not open\n"); exit(2);
   }
-  fprintf(stderr, " on line %d in module %s\n", line, mod);
+  if (mod[0]) fprintf(stderr, " on line %d in module %s", line, mod);
+  fprintf(stderr, "\n");
   exit(2);
 }
 
@@ -345,6 +358,308 @@ void Random_Randomize(void) {
 int Timer_Now(void) EXPORT("Timer.Now");
 int Timer_Now(void) { return (int) (clock() / (CLOCKS_PER_SEC / 1000)); }
 
+/* ---------- задачи и каналы (PROCESSES.md, раздел 4) ----------
+   Задача -- контекст ucontext со своим стеком (mmap). Задачи переключаются только в
+   блокирующих операциях (K-2). Сборщик мусора просматривает стек текущей задачи (дно
+   сообщается GC_set_stackbottom), а стеки остальных задач -- как корни: при уходе с задачи
+   её занятая часть стека регистрируется GC_add_roots, при возвращении снимается.
+   Структуры задач -- в несобираемой памяти сборщика: так видны сохранённые регистры.
+   Канал -- два конца end[0] (клиент) и end[1] (сервер); значение конца -- адрес end[k].
+   q[k] -- очередь сообщений, посланных стороной k. Состояние автомата контракта (K-15)
+   меняет send. Канал освобождается, когда закрыты оба конца; оставшиеся в очередях
+   сообщения освобождаются функциями контракта. */
+
+#define TASK_STACK (8L << 20)
+#define QUEUE_CAP 16
+#define RED_ZONE 256
+
+typedef struct Contract {
+  int nstates, nmsgs;
+  void (**frees)(void *);     /* освобождение сообщения номер m */
+  const int *next;            /* next[s * nmsgs + m]: целевое состояние + 1 или 0 */
+} Contract;
+
+typedef struct Task {
+  ucontext_t ctx;
+  char *lo, *hi;              /* занятая часть стека задачи, когда она не выполняется */
+  char *stack;                /* NULL у главной задачи */
+  void (*fn)(void *);
+  void *env;
+  struct Task *next;          /* в очереди готовых */
+  struct Task *all;           /* в списке всех незакончившихся задач */
+  const char *mod;            /* где задача ждёт (для сообщения о взаимной блокировке) */
+  int line;
+  int ready;
+} Task;
+
+struct Chan;
+typedef struct End { struct Chan *ch; int side, open; Task *waiter; } End;
+typedef struct Msg { int idx; void *p; } Msg;
+typedef struct Chan {
+  const Contract *c;
+  int state;
+  End end[2];
+  Msg q[2][QUEUE_CAP];
+  int head[2], count[2];
+} Chan;
+
+static Task *task_cur, *task_ready, *task_last, *task_dead, *task_main, *task_all;
+static int task_live;          /* задачи, кроме главной, которые ещё не закончились */
+static int main_joining;
+
+static void ready_push(Task *t) {
+  if (t->ready) return;
+  t->ready = 1; t->next = NULL;
+  if (task_last) task_last->next = t; else task_ready = t;
+  task_last = t;
+}
+
+static Task *ready_pop(void) {
+  Task *t = task_ready;
+  if (t) { task_ready = t->next; if (!task_ready) task_last = NULL; t->ready = 0; }
+  return t;
+}
+
+/* Освободить закончившуюся задачу (уже не на её стеке). */
+static void task_reap(void) {
+  if (task_dead && task_dead != task_cur) {
+    munmap(task_dead->stack, TASK_STACK); GC_free(task_dead); task_dead = NULL;
+  }
+}
+
+/* Переключиться с текущей задачи на n; текущая продолжится, когда на неё переключатся. */
+static void task_switch(Task *n) {
+  Task *p = task_cur;
+  char here;
+  struct GC_stack_base sb;
+  if (n == p) return;
+  if (p != task_dead) { p->lo = &here - RED_ZONE; GC_add_roots(p->lo, p->hi); }
+  if (n->lo) { GC_remove_roots(n->lo, n->hi); n->lo = NULL; }
+  sb.mem_base = n->hi;
+  GC_set_stackbottom(NULL, &sb);
+  task_cur = n;
+  swapcontext(&p->ctx, &n->ctx);
+  task_reap();
+}
+
+/* Текущая задача ждёт: выполнить следующую готовую; нет готовых -- взаимная блокировка. */
+static void task_block(const char *mod, int line) {
+  Task *n = ready_pop(), *t;
+  task_cur->mod = mod; task_cur->line = line;
+  if (n == NULL) {   /* место ожидания: первая ждущая в операции задача */
+    for (t = task_all; t && !t->mod[0]; t = t->all) ;
+    if (t) okc_trap(14, 0, t->mod, t->line);
+    okc_trap(14, 0, mod, line);
+  }
+  task_switch(n);
+}
+
+static void task_wake(Task *t) { if (t) ready_push(t); }
+
+static void task_start(void) {
+  Task *t = task_cur;
+  task_reap();
+  t->fn(t->env);
+  t->env = NULL;
+  task_live--;
+  if (task_live == 0 && main_joining) task_wake(task_main);
+  for (Task **p = &task_all; *p; p = &(*p)->all)
+    if (*p == t) { *p = t->all; break; }
+  task_dead = t;
+  task_block("", 0);
+}
+
+void okc_spawn(void (*fn)(void *), void *env) {
+  Task *t = GC_malloc_uncollectable(sizeof(Task));
+  if (t == NULL) okc_trap(7, 0, "", 0);
+  memset(t, 0, sizeof(Task));
+  t->stack = mmap(NULL, TASK_STACK, PROT_READ | PROT_WRITE,
+    MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  if (t->stack == MAP_FAILED) okc_trap(7, 0, "", 0);
+  mprotect(t->stack, 4096, PROT_NONE);   /* переполнение стека -- отказ, а не порча */
+  t->hi = t->stack + TASK_STACK;
+  t->fn = fn; t->env = env;
+  getcontext(&t->ctx);
+  t->ctx.uc_stack.ss_sp = t->stack; t->ctx.uc_stack.ss_size = TASK_STACK;
+  t->ctx.uc_link = NULL;
+  makecontext(&t->ctx, task_start, 0);
+  task_live++;
+  t->mod = ""; t->all = task_all; task_all = t;
+  ready_push(t);
+}
+
+static void tasks_init(void) {
+  struct GC_stack_base sb;
+  task_main = GC_malloc_uncollectable(sizeof(Task));
+  memset(task_main, 0, sizeof(Task));
+  GC_get_stack_base(&sb);
+  task_main->hi = sb.mem_base;
+  task_main->mod = ""; task_main->all = NULL; task_all = task_main;
+  task_cur = task_main;
+}
+
+/* K-4: процесс заканчивается, когда закончились все задачи. */
+static void tasks_join(void) {
+  main_joining = 1;
+  while (task_live > 0) task_block("", 0);
+}
+
+void *okc_channel(const Contract *c) {
+  Chan *ch = calloc(1, sizeof(Chan));
+  if (ch == NULL) okc_trap(7, 0, "", 0);
+  ch->c = c;
+  ch->end[0].ch = ch; ch->end[0].side = 0; ch->end[0].open = 1;
+  ch->end[1].ch = ch; ch->end[1].side = 1; ch->end[1].open = 1;
+  return &ch->end[0];
+}
+
+void *okc_peer(void *e) {
+  End *x = e;
+  return &x->ch->end[1 - x->side];
+}
+
+void okc_close(void *e) {
+  End *x = e;
+  Chan *ch;
+  if (x == NULL) return;
+  ch = x->ch;
+  x->open = 0;
+  task_wake(ch->end[1 - x->side].waiter);
+  if (!ch->end[1 - x->side].open) {
+    for (int d = 0; d < 2; d++)
+      for (int k = 0; k < ch->count[d]; k++) {
+        Msg *m = &ch->q[d][(ch->head[d] + k) % QUEUE_CAP];
+        ch->c->frees[m->idx](m->p);
+      }
+    free(ch);
+  }
+}
+
+static void null_end(void *e, const char *mod, int line) { if (e == NULL) okc_trap(3, 0, mod, line); }
+
+/* K-11: отправить сообщение номер idx; ждать, пока в очереди нет места. */
+void okc_send(void *e, int idx, void *p, const char *mod, int line) {
+  End *x = e;
+  Chan *ch;
+  int s, d;
+  null_end(e, mod, line);
+  ch = x->ch; s = x->side;
+  d = ch->c->next[ch->state * ch->c->nmsgs + idx];
+  if (d == 0) okc_trap(12, 0, mod, line);
+  ch->state = d - 1;
+  while (ch->count[s] == QUEUE_CAP && ch->end[1 - s].open) {
+    x->waiter = task_cur; task_block(mod, line); x->waiter = NULL;
+  }
+  if (!ch->end[1 - s].open) { ch->c->frees[idx](p); return; }   /* получателя нет */
+  ch->q[s][(ch->head[s] + ch->count[s]) % QUEUE_CAP].idx = idx;
+  ch->q[s][(ch->head[s] + ch->count[s]) % QUEUE_CAP].p = p;
+  ch->count[s]++;
+  task_wake(ch->end[1 - s].waiter);
+}
+
+/* K-12: принять сообщение номер idx; NULL -- собеседник закрыл канал и очередь пуста. */
+void *okc_receive(void *e, int idx, const char *mod, int line) {
+  End *x = e;
+  Chan *ch;
+  int d;
+  Msg *m;
+  null_end(e, mod, line);
+  ch = x->ch; d = 1 - x->side;
+  while (ch->count[d] == 0) {
+    if (!ch->end[d].open) return NULL;
+    x->waiter = task_cur; task_block(mod, line); x->waiter = NULL;
+  }
+  m = &ch->q[d][ch->head[d]];
+  if (m->idx != idx) okc_trap(13, 0, mod, line);
+  ch->head[d] = (ch->head[d] + 1) % QUEUE_CAP; ch->count[d]--;
+  task_wake(ch->end[d].waiter);   /* отправитель мог ждать места */
+  return m->p;
+}
+
+/* K-13 */
+int okc_closed(void *e, const char *mod, int line) {
+  End *x = e;
+  null_end(e, mod, line);
+  return !x->ch->end[1 - x->side].open && x->ch->count[1 - x->side] == 0;
+}
+
+/* K-14: номер готовой альтернативы или -1, если ни одна уже не станет готова. Альтернатива
+   k -- receive сообщения idx[k] из ends[k] (idx[k] >= 0) или closed(ends[k]). */
+int okc_select(int n, void **ends, const int *idx, const char *mod, int line) {
+  for (;;) {
+    int alive = 0;
+    for (int k = 0; k < n; k++) {
+      End *x = ends[k];
+      Chan *ch;
+      int d;
+      null_end(x, mod, line);
+      ch = x->ch; d = 1 - x->side;
+      if (idx[k] < 0) {
+        if (!ch->end[d].open && ch->count[d] == 0) return k;
+        alive = 1;
+      } else if (ch->count[d] > 0) {
+        int ok = 0;
+        if (ch->q[d][ch->head[d]].idx == idx[k]) return k;
+        for (int j = 0; j < n; j++)
+          if (ends[j] == x && idx[j] == ch->q[d][ch->head[d]].idx) ok = 1;
+        if (!ok) okc_trap(13, 0, mod, line);
+        alive = 1;
+      } else if (ch->end[d].open) alive = 1;
+    }
+    if (!alive) return -1;
+    for (int k = 0; k < n; k++) ((End *) ends[k])->waiter = task_cur;
+    task_block(mod, line);
+    for (int k = 0; k < n; k++) ((End *) ends[k])->waiter = NULL;
+  }
+}
+
+/* K-9, K-10: пространство имён процесса. Имя, которое обслуживает accept, хранит очередь
+   серверных концов, ещё не принятых. */
+typedef struct Name {
+  char *text;
+  const Contract *c;
+  Task *waiter;
+  void *pending[QUEUE_CAP];
+  int count;
+  struct Name *next;
+} Name;
+
+static Name *names;
+
+static Name *name_find(const char *s, long n, int make) {
+  long k = olen(s, n);
+  Name *x;
+  for (x = names; x; x = x->next)
+    if ((long) strlen(x->text) == k && memcmp(x->text, s, k) == 0) return x;
+  if (!make) return NULL;
+  x = calloc(1, sizeof(Name));
+  x->text = calloc(1, k + 1); memcpy(x->text, s, k);
+  x->next = names; names = x;
+  return x;
+}
+
+void *okc_connect(const Contract *c, const char *s, long n, const char *mod, int line) {
+  Name *x = name_find(s, n, 0);
+  void *cl;
+  if (x == NULL || x->c != c) return NULL;
+  while (x->count == QUEUE_CAP) { ready_push(task_cur); task_block(mod, line); }
+  cl = okc_channel(c);
+  x->pending[x->count++] = okc_peer(cl);
+  task_wake(x->waiter);
+  return cl;
+}
+
+void *okc_accept(const Contract *c, const char *s, long n, const char *mod, int line) {
+  Name *x = name_find(s, n, 1);
+  void *sv;
+  x->c = c;
+  while (x->count == 0) { x->waiter = task_cur; task_block(mod, line); x->waiter = NULL; }
+  sv = x->pending[0];
+  memmove(x->pending, x->pending + 1, (x->count - 1) * sizeof(void *));
+  x->count--;
+  return sv;
+}
+
 /* ---------- запуск ---------- */
 
 void okc_main(void);   /* тела модулей программы в порядке импорта (из IR) */
@@ -353,7 +668,9 @@ int main(int argc, char **argv) {
   GC_init();
   saved_argc = argc; saved_argv = argv; Args_argc = argc;
   files_stdin = wrap(stdin); files_stdout = wrap(stdout); files_stderr = wrap(stderr);
+  tasks_init();
   okc_main();
+  tasks_join();
   fflush(stdout);
   return 0;
 }

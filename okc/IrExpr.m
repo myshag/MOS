@@ -287,35 +287,6 @@ begin
   return result
 end SetValue;
 
-(*@ purpose: Вызов встроенной id (узел вызова n): аргументы-места и аргументы-значения.
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: (n >= 1) & (id >= 1)
-    variant: n
-    modifies: g^, g.out^, g.entry^, g.glob^, g.c.names^
-    example: для inc(a[i], 2) -- место a[i] и значение 2
-*)
-procedure Builtin(g: IrCtx.Gen; n, id: integer): integer;
-  var result, a, k: integer; args: array MaxBArgs of IrLoc.Loc;
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert((n >= 1) & (id >= 1), 21);
-  k := 0; a := IrNode.Child(g, n, 1);
-  (*@ invariant -: args[0..k) -- аргументы до a
-      variant: n - a
-  *)
-  while (a # 0) & (k < MaxBArgs) do
-    if IrBuiltin.IsPlace(id, k) then Loc(g, a, args[k])
-    else
-      IrLoc.Clear(args[k]); args[k].ty := IrCtx.TypeOf(g, a);
-      if ~IrBuiltin.IsTypeArg(id) then args[k].val := Value(g, a) end;
-      if IrNode.IsString(g, args[k].ty) then args[k].ty := IrNode.TChar end
-    end;
-    inc(k); a := IrNode.Next(g, a)
-  end;
-  result := IrBuiltin.Emit(g, id, n, args, k);
-  return result
-end Builtin;
-
 (*@ purpose: Копия строки места l в обнулённой ячейке типа ft (массив знаков фиксированной
       длины), чтобы передать её параметру-значению этого типа.
     pre 20: (g # nil) & (g.c # nil)
@@ -362,6 +333,37 @@ begin
   assert((result >= 1) & (result <= g.temps), 60);
   return result
 end Take;
+
+(*@ purpose: Вызов встроенной id (узел вызова n): аргументы-места и аргументы-значения.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (n >= 1) & (id >= 1)
+    variant: n
+    modifies: g^, g.out^, g.entry^, g.glob^, g.c.names^
+    example: для inc(a[i], 2) -- место a[i] и значение 2
+*)
+procedure Builtin(g: IrCtx.Gen; n, id: integer): integer;
+  var result, a, k: integer; args: array MaxBArgs of IrLoc.Loc;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((n >= 1) & (id >= 1), 21);
+  k := 0; a := IrNode.Child(g, n, 1);
+  (*@ invariant -: args[0..k) -- аргументы до a
+      variant: n - a
+  *)
+  while (a # 0) & (k < MaxBArgs) do
+    if IrBuiltin.IsPlace(id, k) then Loc(g, a, args[k])
+    else
+      IrLoc.Clear(args[k]); args[k].ty := IrCtx.TypeOf(g, a);
+      if IrBuiltin.IsMoved(id, k) then args[k].val := Take(g, a)
+      elsif ~IrBuiltin.IsTypeArg(id) then args[k].val := Value(g, a)
+      end;
+      if IrNode.IsString(g, args[k].ty) then args[k].ty := IrNode.TChar end
+    end;
+    inc(k); a := IrNode.Next(g, a)
+  end;
+  result := IrBuiltin.Emit(g, id, n, args, k);
+  return result
+end Builtin;
 
 (*@ purpose: Добавить к args аргумент n для параметра типа ft (isVar -- var): адрес и
       длины открытых размерностей или значение.

@@ -350,7 +350,12 @@ begin
   Chan("procedure F(): integer; begin return 1 end F; begin spawn F() end M.");
   LinBad("task procedure must not return a result");
   Chan("procedure T(var x: integer); begin end T; var y: integer; begin spawn T(y) end M.");
-  LinBad("task procedure must not have var parameters");
+  LinBad("task parameters must be scalar values");
+  Chan("procedure T(s: array of char); begin end T; begin spawn T('ab') end M.");
+  LinBad("task parameters must be scalar values");
+  Chan("procedure T(c: server of P; x: real; b: boolean); begin dispose(c) end T;");
+  Lin("var c: client of P; s: server of P; begin channel(c, s); spawn T(s, 1.0, true);");
+  LinOk(" dispose(c) end M.");
   Chan("var t: procedure; begin spawn t() end M.");
   LinBad("procedure name expected");
   Chan("procedure X(c: client of P; q: Req);");

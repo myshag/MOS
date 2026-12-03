@@ -37,6 +37,16 @@ begin
   L(b, "declare ptr @okc_new(i64)");
   L(b, "declare ptr @okc_xnew(i64)");
   L(b, "declare void @okc_xfree(ptr)");
+  L(b, "declare void @okc_spawn(ptr, ptr)");
+  L(b, "declare ptr @okc_channel(ptr)");
+  L(b, "declare ptr @okc_peer(ptr)");
+  L(b, "declare void @okc_close(ptr)");
+  L(b, "declare void @okc_send(ptr, i32, ptr, ptr, i32)");
+  L(b, "declare ptr @okc_receive(ptr, i32, ptr, i32)");
+  L(b, "declare i32 @okc_closed(ptr, ptr, i32)");
+  L(b, "declare i32 @okc_select(i32, ptr, ptr, ptr, i32)");
+  L(b, "declare ptr @okc_connect(ptr, ptr, i64, ptr, i32)");
+  L(b, "declare ptr @okc_accept(ptr, ptr, i64, ptr, i32)");
   L(b, "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)");
   L(b, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)");
   L(b, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)");
