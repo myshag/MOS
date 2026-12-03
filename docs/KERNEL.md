@@ -1,6 +1,7 @@
 # Ядро MOS на Обероне-К (x86-64)
 
-Версия 0.2: шаг 1 сделан (раздел 6), дальше — проект. Дополняет SPEC (язык), PROCESSES.md (процессы, каналы, сервисы) и
+Версия 0.3: шаг 1 сделан, шаг 2 собирается, но ещё не запускался в QEMU (раздел 6); дальше —
+проект. Дополняет SPEC (язык), PROCESSES.md (процессы, каналы, сервисы) и
 docs/IR.md (генерация кода).
 
 ## 1. Цель и правило
@@ -85,12 +86,12 @@ IR, их выводит `IrSystem`; проверок у них нет.
 
 | Модуль | Вид | Что делает |
 |--------|-----|-----------|
-| `boot.asm` | — | заголовок Multiboot, страницы 0–1 ГиБ, 64-битный режим, стек, `okc_main` |
-| `KMem` | `system` | физическая память по карте загрузчика; куча `okc_new` (без сборщика — на первом шаге только выделение) |
-| `KTrap` | `system` | `okc_trap`, `okc_halt`: сообщение в последовательный порт, остановка |
-| `KCopy` | `system` | `memcpy`, `memmove`, `memset` |
-| `Serial` | `system` | COM1 (порт 3F8h): вывод знаков |
-| `Out`, `Err` | `io` | те же интерфейсы, что у `Out`/`Err` `obc`, поверх `Serial` (заменяют интерфейс из `StdText`, как `std/Strings.m`) |
+| `boot.asm` | — | заголовок Multiboot, блок загрузки, страницы 0–1 ГиБ, SSE, 64-битный режим, стек, `okc_main`, выход |
+| `KMem` | `system` | куча `okc_new` от конца образа до конца памяти (сведения Multiboot); без сборщика — только выделение |
+| `KTrap` | `system` | `okc_trap`, `okc_halt`: сообщение тем же текстом, что на Linux, в COM2, выход из QEMU |
+| `KCopy` | `system` | `memcpy`, `memmove`, `memset` (по 8 байтов, хвост — по байту) |
+| `Serial` | `system` | COM1 (3F8h) и COM2 (2F8h): вывод знаков, строк и чисел |
+| `Out`, `Err` | `io` | интерфейсы `Out`/`Err` `obc` поверх COM1 и COM2 (заменяют интерфейс из `StdText`, как `std/Strings.m`); `Real`, `LongReal`, `Fixed` — позже |
 | `KIdt`, `KPic`, `KTimer` | `system` | прерывания, контроллер, таймер |
 | `KTask` | `system` | задачи ядра: стеки и `Machine.Switch`; на нём — планировщик, каналы, `select` (перенос `rt/okcproc.c` на Оберон-К) |
 | `KXHeap` | `system` | обменная куча и владение блоками (перенос `rt/okcx.c`) |
@@ -101,17 +102,32 @@ IR, их выводит `IrSystem`; проверок у них нет.
 
 ## 5. Сборка и проверка
 
+Каталог `kernel/` (`make test` там же; сценарий — `ktest.sh`):
+
 ```
-okc build kernel.ll <модули ядра> <программа>
-clang -c --target=x86_64-elf -ffreestanding -mno-red-zone -mcmodel=kernel kernel.ll
+okc build p.ll KCopy.m Serial.m KTrap.m KMem.m Out.m Err.m <std> <программа>
+clang -O2 -c --target=x86_64-unknown-none-elf -march=x86-64-v2 -fno-pic p.ll
 nasm -f elf64 boot.asm
-ld.lld -T kernel.ld boot.o kernel.o -o mos.elf
-qemu-system-x86_64 -kernel mos.elf -serial stdio -display none
+ld.lld -T kernel.ld -static -nostdlib boot.o p.o -o p.elf
+llvm-objcopy -O binary p.elf p.bin
+qemu-system-x86_64 -cpu max -kernel p.bin -m 1024 -display none -serial file:out \
+  -serial file:err -device isa-debug-exit,iobase=0xf4,iosize=0x04
 ```
 
-- Проверка — как `xtest`: вывод в последовательный порт сравнивается с ожидаемым, выход —
-  через устройство `isa-debug-exit` QEMU (код возврата).
-- Для этого нужен `qemu-system-x86_64` (пакет `qemu-system-x86`).
+- Образ — плоский, с адреса 1 МиБ; заголовок Multiboot с адресами загрузки (флаг 16), поэтому
+  QEMU грузит его без ELF и 64-битность не мешает. Первый 1 ГиБ отображён сам на себя
+  (страницы 2 МиБ), код собран в обычной модели памяти. Блок загрузки (адрес сведений
+  Multiboot, конец образа) — по адресу 100020h сразу за заголовком: его читает `KMem`.
+- `x86-64-v2` нужен ради SSE4.1: иначе LLVM заменяет `llvm.floor` вызовом `floor` из libm.
+- Выход — запись кода в порт `isa-debug-exit` (F4h): QEMU кончается с кодом `2 * код + 1`.
+  Конец `okc_main` — код 0, `halt(n)` — n, ловушка — 2, как на Linux.
+- Проверка: программы `kernel/test/X.m` сверяются с `X.exp` (COM1) и первой строкой `X.err`
+  (COM2); модульные тесты `okc` (все из `TESTS` в `okc/Makefile`) собираются и для Linux, и
+  для ядра, и их вывод, ошибки и код должны совпасть.
+- Для запуска нужен `qemu-system-x86_64` (пакет `qemu-system-x86`); без него `ktest.sh`
+  только собирает образы.
+- Обработчиков прерываний пока нет, поэтому `-mno-red-zone` не нужен; он понадобится на
+  шаге 3 (атрибут `noredzone` у функций).
 
 ## 6. Порядок реализации
 
@@ -119,8 +135,10 @@ qemu-system-x86_64 -kernel mos.elf -serial stdio -display none
    (Y-2, Y-3: `CheckSystem`, `RtSym`, `IrSystem`), встроенный модуль `Machine` (`StdText`,
    `IrSystem`); тесты на Linux (`xtest/low`). `Switch` — на шаге 4, клауза `interrupt` и
    адреса процедур — на шаге 3.
-2. **Первая загрузка.** `boot.asm`, `kernel.ld`, `KTrap`, `KCopy`, `KMem`, `Serial`, `Out`:
-   программа «привет» и тесты `Strings`/`Conv` в QEMU.
+2. **Первая загрузка.** `boot.asm`, `kernel.ld`, `KTrap`, `KCopy`, `KMem`, `Serial`, `Out`,
+   `Err`: программы `kernel/test` и модульные тесты `okc` (среди них `StdLibTest` —
+   `Strings`, `Bit`, `Conv`) в QEMU. Сделано: все образы собираются и линкуются без
+   внешних символов. Не сделано: запуск — в окружении нет QEMU.
 3. **Прерывания.** Клауза `interrupt`, адрес процедуры; IDT, исключения процессора как
    ловушки, PIC/APIC, таймер, клавиатура.
 4. **Задачи и каналы в ядре.** `Machine.Switch`, `KTask`, `KXHeap`; тесты `xtest/*.m` (каналы, `select`,
