@@ -2,14 +2,14 @@
     kind: lib
     purpose: Проверка правил уровня модуля по дереву: M-1, M-3, M-6, M-7, L-9, L-10, L-11;
       K-16 и K-17 -- в LintTask.
-    note: M-1: заголовок с module, kind (lib adt state io main test task service deploy) и
+    note: M-1: заголовок с module, kind (lib adt state io main test task service deploy system) и
       purpose; имя в module совпадает с именем модуля. M-3: в lib, adt, task и deploy нет var
       уровня модуля. M-6: стандартные модули по виду -- чистые Math MathL Strings Conv Bit;
       внешние In Out Err Files Args Random Timer; lib adt state deploy берут только чистые,
-      test -- чистые и Out, io main task service -- любые; SYSTEM
-      запрещён везде. Модули программы здесь не проверяются, их виды известны только программе.
-      M-7: не более 7 импортов, кроме модулей test. L-9: экспортированная переменная. L-10:
-      shortint и size.
+      test -- чистые и Out, io main task service system -- любые; Machine -- только system
+      (Y-1, docs/KERNEL.md); SYSTEM запрещён везде. Модули программы здесь не проверяются,
+      их виды известны только программе. M-7: не более 7 импортов, кроме модулей test.
+      L-9: экспортированная переменная. L-10: shortint и size.
       L-11: halt вне main. Каждое нарушение -- одна ошибка, текст начинается с номера правила.
 *)
 module LintModule;
@@ -20,7 +20,7 @@ const
   Buf = Scan.MaxLexeme;   (* размер буфера текста аннотации *)
   NameBuf = 64;           (* размер буфера имени *)
   MaxImports = 7;
-  ClassProgram = 0; ClassPure = 1; ClassExternal = 2; ClassForbidden = 3;
+  ClassProgram = 0; ClassPure = 1; ClassExternal = 2; ClassForbidden = 3; ClassMachine = 4;
 
 (*@ purpose: Сравнить имя узла n (его строку) со строкой s.
     pre 20: t # nil
@@ -43,7 +43,7 @@ begin
 end NameIs;
 
 (*@ purpose: Класс стандартного модуля name: чистый, внешний, запрещённый или модуль программы.
-    post 60: (result >= ClassProgram) & (result <= ClassForbidden)
+    post 60: (result >= ClassProgram) & (result <= ClassMachine)
     modifies: -
     example: Strings -- ClassPure, Out -- ClassExternal, SYSTEM -- ClassForbidden
 *)
@@ -59,8 +59,10 @@ begin
     result := ClassExternal
   elsif name = "SYSTEM" then
     result := ClassForbidden
+  elsif name = "Machine" then
+    result := ClassMachine
   end;
-  assert((result >= ClassProgram) & (result <= ClassForbidden), 60);
+  assert((result >= ClassProgram) & (result <= ClassMachine), 60);
   return result
 end StdClass;
 
@@ -98,7 +100,7 @@ begin
       Annot.GetText(a, i, text);
       if (text = "lib") or (text = "adt") or (text = "state") or (text = "io")
           or (text = "main") or (text = "test") or (text = "task") or (text = "service")
-          or (text = "deploy") then
+          or (text = "deploy") or (text = "system") then
         copy(text, kind)
       else
         Diag.Add(d, Diag.Error, Annot.Line(a, i), Annot.Col(a, i), "M-1: unknown module kind")
@@ -146,9 +148,10 @@ procedure Allowed(kind, name: array of char): boolean;
 begin
   c := StdClass(name);
   if c = ClassForbidden then result := false
+  elsif c = ClassMachine then result := kind = "system"
   elsif c = ClassProgram then result := true
-  elsif (kind = "io") or (kind = "main") or (kind = "task") or (kind = "service") or (kind = "")
-      then
+  elsif (kind = "io") or (kind = "main") or (kind = "task") or (kind = "service")
+      or (kind = "system") or (kind = "") then
     result := true
   elsif kind = "test" then result := (c = ClassPure) or (name = "Out")
   else result := c = ClassPure

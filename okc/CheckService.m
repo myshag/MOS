@@ -9,7 +9,7 @@
 *)
 module CheckService;
 
-import Ast, CheckCtx, ModKind, Sem, TypeRel, Types;
+import Ast, CheckCtx, CheckSystem, ModKind, Sem, TypeRel, Types;
 
 (*@ purpose: Значение типа t можно передать через сервис копией.
     pre 20: c # nil
@@ -132,7 +132,7 @@ begin
 end Deploy;
 
 (*@ purpose: Если модуль root -- сервис, проверить его интерфейс (V-1); если манифест --
-      процедуру Build (D-1).
+      процедуру Build (D-1); клаузы symbol процедур (Y-2, CheckSystem).
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, root) & (Ast.Kind(c.tree, root) = Ast.NModule)
     modifies: c.diag^
@@ -157,7 +157,8 @@ begin
       n := Ast.Next(c.tree, n)
     end
   elsif ModKind.IsDeploy(c.tree, root) then Deploy(c, root)
-  end
+  end;
+  CheckSystem.Module(c, root)
 end Module;
 
 end CheckService.

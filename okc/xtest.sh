@@ -47,6 +47,16 @@ for src in xtest/*.m; do
   verdict xtest/$name $name $?
 done
 
+# Модули вида system на Linux (docs/KERNEL.md): xtest/low/X.exp -- программа с корнем
+# xtest/low/X.m и остальными модулями xtest/low.
+for exp in xtest/low/*.exp; do
+  name=$(basename $exp .exp)
+  build "$(ls xtest/low/*.m | grep -v /$name.m) xtest/low/$name.m" low-$name ||
+    { status=1; continue; }
+  $OUT/low-$name > $OUT/$name.got 2> $OUT/$name.goterr < /dev/null
+  verdict xtest/low/$name $name $?
+done
+
 # Манифест xtest/deploy/M.m с ожидаемым планом M.exp: программа печатает план (раздел 8).
 for exp in xtest/deploy/*.exp; do
   name=$(basename $exp .exp)

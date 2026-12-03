@@ -1,7 +1,8 @@
 (*@ module: StdText
     kind: lib
     purpose: Тексты интерфейсов стандартных модулей obc на Обероне-К: экспортируемые константы,
-      типы, переменные и процедуры с пустыми телами -- для проверки импорта.
+      типы, переменные и процедуры с пустыми телами -- для проверки импорта; и встроенного
+      модуля Machine (docs/KERNEL.md).
     note: Сигнатуры взяты из исходников библиотеки obc; параметры CONST записаны как параметры-
       значения. Files.Read и Files.Write (SYSTEM.BYTE) и модуль XYplane не описаны.
       Экспортируемые переменные (Args.argc, In.Done, Files.stdin ...) доступны только для чтения:
@@ -12,7 +13,7 @@ module StdText;
 import Strings;
 
 const
-  Count* = 12;      (* число стандартных модулей *)
+  Count* = 13;      (* число стандартных модулей *)
   MaxText* = 4096;  (* наибольшая длина текста интерфейса с завершающим 0X *)
 
 (*@ purpose: Дописать к buf строку text и пробел.
@@ -204,6 +205,47 @@ begin
   end
 end Small;
 
+(*@ purpose: Интерфейс Machine -- низкий уровень для модулей вида system (docs/KERNEL.md,
+      раздел 3): адреса, память, порты, команды процессора. Тела процедур даёт okc (IrSystem).
+    pre 20: len(buf) >= MaxText
+    modifies: buf
+    example: Machine(buf) даёт текст модуля Machine
+*)
+procedure Machine(var buf: array of char);
+begin
+  assert(len(buf) >= MaxText, 20);
+  copy("module Machine;", buf);
+  Add("procedure Adr*(var x: integer): longint; begin return 0 end Adr;", buf);
+  Add("procedure Get8*(a: longint): longint; begin return 0 end Get8;", buf);
+  Add("procedure Get16*(a: longint): longint; begin return 0 end Get16;", buf);
+  Add("procedure Get32*(a: longint): longint; begin return 0 end Get32;", buf);
+  Add("procedure Get64*(a: longint): longint; begin return 0 end Get64;", buf);
+  Add("procedure Put8*(a, v: longint); begin end Put8;", buf);
+  Add("procedure Put16*(a, v: longint); begin end Put16;", buf);
+  Add("procedure Put32*(a, v: longint); begin end Put32;", buf);
+  Add("procedure Put64*(a, v: longint); begin end Put64;", buf);
+  Add("procedure Copy*(src, dst, n: longint); begin end Copy;", buf);
+  Add("procedure Fill*(dst, n, b: longint); begin end Fill;", buf);
+  Add("procedure In8*(port: integer): integer; begin return 0 end In8;", buf);
+  Add("procedure In16*(port: integer): integer; begin return 0 end In16;", buf);
+  Add("procedure In32*(port: integer): integer; begin return 0 end In32;", buf);
+  Add("procedure Out8*(port, v: integer); begin end Out8;", buf);
+  Add("procedure Out16*(port, v: integer); begin end Out16;", buf);
+  Add("procedure Out32*(port, v: integer); begin end Out32;", buf);
+  Add("procedure Cli*; begin end Cli; procedure Sti*; begin end Sti;", buf);
+  Add("procedure Hlt*; begin end Hlt; procedure Pause*; begin end Pause;", buf);
+  Add("procedure ReadCR*(n: integer): longint; begin return 0 end ReadCR;", buf);
+  Add("procedure WriteCR*(n: integer; v: longint); begin end WriteCR;", buf);
+  Add("procedure Lgdt*(a: longint); begin end Lgdt; procedure Lidt*(a: longint); begin end Lidt;",
+    buf);
+  Add("procedure Invlpg*(a: longint); begin end Invlpg; procedure Ltr*(s: integer); begin end Ltr;",
+    buf);
+  Add("procedure RdMsr*(n: longint): longint; begin return 0 end RdMsr;", buf);
+  Add("procedure WrMsr*(n, v: longint); begin end WrMsr;", buf);
+  Add("procedure Rdtsc*(): longint; begin return 0 end Rdtsc;", buf);
+  Add("end Machine.", buf)
+end Machine;
+
 (*@ purpose: Записать в buf текст интерфейса стандартного модуля номер i.
     pre 20: (i >= 0) & (i < Count)
     pre 21: len(buf) >= MaxText
@@ -219,7 +261,8 @@ begin
   elsif i = 3 then Str(buf)
   elsif i = 4 then Files(buf)
   elsif i <= 6 then Math(i = 6, buf)
-  else Small(i - 7, buf)
+  elsif i <= 11 then Small(i - 7, buf)
+  else Machine(buf)
   end
 end Get;
 

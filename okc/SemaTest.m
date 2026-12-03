@@ -130,7 +130,7 @@ begin
     if s # "Strings" then Out.String("import 1: "); Out.String(s); Out.Ln; inc(bad) end
   end;
   assert(Unit.Failed(Unit.Parse("module")));
-  assert(StdText.Count = 12)
+  assert(StdText.Count = 13)
 end Units;
 
 begin

@@ -80,7 +80,7 @@ $(BUILD)/PredefTest: Names.m Types.m Symbols.m Predef.m PredefTest.m | $(BUILD)
 $(BUILD)/CheckOpsTest: Types.m TypeRel.m Diag.m Scan.m CheckOps.m CheckOpsTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o CheckOpsTest $(addprefix ../,$^)
 
-$(BUILD)/SemaTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckChan.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckContract.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckTask.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckLinear.m CheckBody.m ModKind.m CheckService.m CheckDecl.m StdText.m Unit.m Sema.m SemaTest.m | $(BUILD)
+$(BUILD)/SemaTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckChan.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckContract.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckTask.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckLinear.m CheckBody.m RtSym.m ModKind.m CheckSystem.m CheckService.m CheckDecl.m StdText.m Unit.m Sema.m SemaTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o SemaTest $(addprefix ../,$^)
 
 $(BUILD)/IrBufTest: IrBuf.m IrBufTest.m | $(BUILD)
@@ -92,7 +92,7 @@ $(BUILD)/IrTypeTest: Types.m IrBuf.m IrType.m IrTypeTest.m | $(BUILD)
 $(BUILD)/IrPreludeTest: Types.m IrBuf.m IrType.m IrPrelude.m IrPreludeTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o IrPreludeTest $(addprefix ../,$^)
 
-OKC_SRC = Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckChan.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckContract.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckTask.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckLinear.m CheckBody.m ModKind.m CheckService.m CheckDecl.m StdText.m Unit.m Sema.m AstShow.m LintContract.m LintTask.m LintService.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m IrBuf.m IrType.m IrPrelude.m IrCtx.m IrLoc.m IrOps.m IrLit.m IrShare.m IrCall.m IrNode.m IrLinear.m IrLayout.m IrChan.m IrBuiltin.m IrExpr.m IrTask.m IrSimple.m IrStmt.m IrProc.m IrModule.m IrService.m IrProgram.m OkcIo.m Okc.m
+OKC_SRC = Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckChan.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckContract.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckTask.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckLinear.m CheckBody.m RtSym.m ModKind.m CheckSystem.m CheckService.m CheckDecl.m StdText.m Unit.m Sema.m AstShow.m LintContract.m LintTask.m LintService.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m IrBuf.m IrType.m IrPrelude.m IrCtx.m IrLoc.m IrOps.m IrLit.m IrShare.m IrCall.m IrNode.m IrLinear.m IrLayout.m IrChan.m IrBuiltin.m IrExpr.m IrTask.m IrSimple.m IrStmt.m IrProc.m IrModule.m IrService.m IrSystem.m IrProgram.m OkcIo.m Okc.m
 
 # Чистые стандартные модули на Обероне-К: заменяют реализации рантайма C.
 STD = std/Strings.m std/Bit.m std/Conv.m
@@ -127,6 +127,7 @@ lint: $(BUILD)/okc
 	$(BUILD)/okc check *.m $(STD) xtest/*.m xtest/sys/*.m ../examples/*.m
 	$(BUILD)/okc check xtest/sys/v2/*.m
 	$(BUILD)/okc check std/Strings.m std/Deploy.m xtest/deploy/*.m
+	$(BUILD)/okc check xtest/low/*.m
 
 # Каждый тест запускается отдельно, чтобы был виден результат всех.
 test: $(addprefix $(BUILD)/,$(TESTS))
@@ -142,7 +143,7 @@ $(BUILD)/CheckTypeTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m 
 	cd $(BUILD) && $(OBC) -o CheckTypeTest $(addprefix ../,$^)
 $(BUILD)/CheckStmtTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckChan.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckSimple.m CheckCase.m CheckFor.m CheckTask.m CheckStmt.m CheckStmtTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o CheckStmtTest $(addprefix ../,$^)
-$(BUILD)/CheckDeclTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckChan.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckContract.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckTask.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckLinear.m CheckBody.m ModKind.m CheckService.m CheckDecl.m CheckDeclTest.m | $(BUILD)
+$(BUILD)/CheckDeclTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckChan.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckContract.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckTask.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckLinear.m CheckBody.m RtSym.m ModKind.m CheckSystem.m CheckService.m CheckDecl.m CheckDeclTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o CheckDeclTest $(addprefix ../,$^)
 
 $(BUILD)/StdLibTest: StdLibTest.m | $(BUILD)

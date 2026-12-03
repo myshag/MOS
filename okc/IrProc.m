@@ -163,6 +163,9 @@ begin
   if isDecl then count := 0; IrCtx.S(g, "declare ") else IrCtx.S(g, "define internal ") end;
   IrCall.Result(g, IrCtx.TypeOf(g, n)); IrCtx.S(g, " "); IrLoc.Global(g, IrCtx.ObjOf(g, n));
   IrCall.Params(g, IrCtx.TypeOf(g, n), objs, count);
+  if g.system & ~isDecl then (* Y-3 *)
+    IrCtx.S(g, " "); IrCtx.S(g, 22X); IrCtx.S(g, "no-builtins"); IrCtx.S(g, 22X)
+  end;
   if ~isDecl then IrCtx.S(g, " {") end;
   IrCtx.Ln(g)
 end Header;

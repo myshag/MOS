@@ -399,6 +399,28 @@ begin
   Put("(*@ module: D`kind: deploy`purpose: x`*) module D; ");
   Add("procedure Build*(d: integer); begin end Build; end D.");
   Bad(buf, "D-1: deploy module has no procedure Build*(d: Deploy.Plan)");
+  (* Y-2: клауза symbol -- в модуле system, имя из RtSym, та же сигнатура *)
+  Put("(*@ module: K`kind: system`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`symbol: okc_halt`*) procedure H(c: integer); begin end H; ");
+  Add("(*@ purpose: x`symbol: okc_new`*) procedure N(n: longint): longint; ");
+  Add("begin return n end N; end K.");
+  Ok(buf);
+  Put("(*@ module: K`kind: io`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`symbol: okc_halt`*) procedure H(c: integer); begin end H; end K.");
+  Bad(buf, "Y-2: symbol clause outside a system module");
+  Put("(*@ module: K`kind: system`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`symbol: printf`*) procedure H(c: integer); begin end H; end K.");
+  Bad(buf, "Y-2: unknown symbol");
+  Put("(*@ module: K`kind: system`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`symbol: okc_halt`*) procedure H(c: longint); begin end H; end K.");
+  Bad(buf, "Y-2: signature does not match the symbol");
+  Put("(*@ module: K`kind: system`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`symbol: okc_halt`*) procedure H(var c: integer); begin end H; end K.");
+  Bad(buf, "Y-2: signature does not match the symbol");
+  Put("(*@ module: K`kind: system`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`symbol: okc_dispose`*) procedure D(p: longint): longint; ");
+  Add("begin return p end D; end K.");
+  Bad(buf, "Y-2: signature does not match the symbol");
   assert(bad = 0);
   Out.String("CheckDeclTest: OK"); Out.Ln
 end CheckDeclTest.

@@ -6,11 +6,12 @@
       Sema (импортируемые раньше), @okc_main вызывает их тела в том же порядке. Корень --
       последний модуль. Сервис, который не корень, -- заглушка (IrService.Client); корень-сервис
       -- сервер: после тел модулей @okc_main вызывает okc_svc_serve (PROCESSES.md, раздел 6.2),
-      а @okc_state сохраняет и восстанавливает переменные всех модулей (V-11).
+      а @okc_state сохраняет и восстанавливает переменные всех модулей (V-11). Функции
+      встроенного модуля Machine и внешние функции клауз symbol выводит IrSystem.
 *)
 module IrProgram;
 
-import IrBuf, IrCtx, IrModule, IrPrelude, IrService, Sema, Unit;
+import IrBuf, IrCtx, IrModule, IrService, IrSystem, Sema, Unit;
 
 const
   Prime = 2147483647;   (* модуль свёртки отпечатков состояния модулей *)
@@ -35,6 +36,25 @@ begin
   assert(g.nmods = Sema.OrderCount(s), 60)
 end Modules;
 
+(*@ purpose: Функции рантайма, которые определяют модули system программы s (Y-2).
+    pre 20: (g # nil) & (s # nil) & (g.nmods = Sema.OrderCount(s))
+    modifies: g^
+    example: для программы без модулей system -- {}
+*)
+procedure Defined(g: IrCtx.Gen; s: Sema.Sema): set;
+  var result: set; k: integer; u: Unit.Unit;
+begin
+  assert((g # nil) & (s # nil) & (g.nmods = Sema.OrderCount(s)), 20);
+  result := {};
+  for k := 0 to g.nmods - 1 do
+    u := Sema.Ordered(s, k);
+    if ~Sema.IsStd(s, k) then
+      g.c := Unit.Ctx(u); result := result + IrSystem.Defined(g, Unit.Root(u))
+    end
+  end;
+  return result
+end Defined;
+
 (*@ purpose: Вывести модули программы s в prog; у программы-сервера (svc: корень -- сервис) --
       и функции состояния модулей (stated[k] -- у модуля k она есть). Результат -- отпечаток
       состояния программы (V-11): 0, если сохранить его копией нельзя.
@@ -52,14 +72,17 @@ begin
   for k := 0 to g.nmods - 1 do
     u := Sema.Ordered(s, k); stated[k] := false;
     g.c := Unit.Ctx(u); copy(g.modNames[k], g.modName);
-    if Sema.IsStd(s, k) then IrModule.Module(g, Unit.Root(u), IrModule.Std, prog)
+    if Sema.IsStd(s, k) & (g.modName = "Machine") then
+      IrModule.Module(g, Unit.Root(u), IrModule.Builtin, prog); IrSystem.Machine(prog)
+    elsif Sema.IsStd(s, k) then IrModule.Module(g, Unit.Root(u), IrModule.Std, prog)
     elsif Sema.IsService(s, k) & (k < g.nmods - 1) then
       IrModule.Module(g, Unit.Root(u), IrModule.Stub, prog); IrService.Client(g, Unit.Root(u), prog)
     else
-      g.serving := Sema.IsService(s, k);
+      g.serving := Sema.IsService(s, k); IrSystem.Mark(g, Unit.Root(u));
       IrModule.Module(g, Unit.Root(u), IrModule.Plain, prog);
       if g.serving then IrService.Server(g, Unit.Root(u), prog) end;
-      g.serving := false; stated[k] := svc
+      IrSystem.Symbols(g, Unit.Root(u), prog);
+      g.serving := false; g.system := false; stated[k] := svc
     end;
     if stated[k] then
       f := IrService.State(g, Unit.Root(u), prog);
@@ -138,7 +161,7 @@ begin
   assert((Sema.OrderCount(s) >= 1) & (Sema.OrderCount(s) <= IrCtx.MaxMods), 21);
   g := IrCtx.New();
   Modules(g, s);
-  IrPrelude.Write(prog, g.c.types);
+  IrSystem.Prelude(g, Defined(g, s), prog);
   svc := Sema.IsService(s, g.nmods - 1);
   fp := Bodies(g, s, svc, prog, stated);
   if svc then State(g, fp, stated, prog) end;

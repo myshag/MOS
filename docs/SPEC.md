@@ -167,7 +167,8 @@ module IntStack;
 | `main` | точка входа, связывает остальные модули | допустимы | нет |
 | `test` | тесты одного модуля | допустимы | нет |
 
-Виды `task`, `service` и `deploy` описаны в `PROCESSES.md`, раздел 5.
+Виды `task`, `service` и `deploy` описаны в `PROCESSES.md`, раздел 5, вид `system` (низкий
+уровень ядра, встроенный модуль `Machine`) — в `docs/KERNEL.md`, раздел 2.
 
 - **M-3 [Л]** В модулях `lib` и `adt` нет раздела `var` уровня модуля.
 - **M-4 [Л]** Модуль `adt` экспортирует ровно один основной тип. Поля его записи не
@@ -665,7 +666,7 @@ Annotation   = "(*@" Clause {Clause} "*)".
 Clause       = ModuleClause | ProcClause | LoopClause | "note" ":" Text.
 ModuleClause = "module" ":" ident
              | "kind" ":" ("lib" | "adt" | "state" | "io" | "main" | "test"
-                          | "task" | "service" | "deploy")
+                          | "task" | "service" | "deploy" | "system")
              | "scale" ":" ("single" | "any" | "shard" ident)
              | "purpose" ":" Text
              | "invariant" Code ":" "Valid".
@@ -676,6 +677,7 @@ ProcClause   = "purpose" ":" Text
              | "modifies" ":" ("-" | Target {"," Target})
              | "example" ":" Text
              | "variant" ":" Expr
+             | "symbol" ":" ident
              | "idempotent" | "stale".
 LoopClause   = "invariant" CodeOrDash ":" Text
              | "variant" ":" Expr.

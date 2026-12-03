@@ -8,14 +8,15 @@
       Вещественные константы -- глобальные переменные @.c.o, которые получают значение в
       начале @"M.%init" (их выражения -- литерал, знак и имя другой константы). У
       стандартного модуля процедуры только объявляются, а переменные -- внешние: их
-      определяет рантайм.
+      определяет рантайм. Builtin -- встроенный модуль Machine: его функции выводит
+      IrSystem, здесь их нет.
 *)
 module IrModule;
 
 import Ast, IrBuf, IrCtx, IrExpr, IrLit, IrNode, IrProc;
 
 const
-  Plain* = 0; Std* = 1; Stub* = 2;   (* вид вывода модуля *)
+  Plain* = 0; Std* = 1; Stub* = 2; Builtin* = 3;   (* вид вывода модуля *)
 
 (*@ purpose: Дописать в g.out имя глобального объекта описания d модуля: @"M.имя".
     pre 20: (g # nil) & (g.c # nil)
@@ -117,10 +118,10 @@ begin
   end
 end Data;
 
-(*@ purpose: Весь модуль с корнем root в prog; mode -- вид вывода (Plain, Std, Stub).
+(*@ purpose: Весь модуль с корнем root в prog; mode -- вид вывода (Plain, Std, Stub, Builtin).
     pre 20: (g # nil) & (g.c # nil) & (prog # nil)
     pre 21: Ast.IsNode(g.c.tree, root) & (Ast.Kind(g.c.tree, root) = Ast.NModule)
-    pre 22: (mode >= Plain) & (mode <= Stub)
+    pre 22: (mode >= Plain) & (mode <= Builtin)
     modifies: g^, g.out^, g.entry^, g.glob^, g.c.names^, prog^
     example: Module(g, root, Plain, prog) для модуля программы
 *)
@@ -129,7 +130,7 @@ procedure Module*(g: IrCtx.Gen; root, mode: integer; prog: IrBuf.Buf);
 begin
   assert((g # nil) & (g.c # nil) & (prog # nil), 20);
   assert(Ast.IsNode(g.c.tree, root) & (Ast.Kind(g.c.tree, root) = Ast.NModule), 21);
-  assert((mode >= Plain) & (mode <= Stub), 22);
+  assert((mode >= Plain) & (mode <= Builtin), 22);
   IrProc.Begin(g, 0);
   k := 0;
   (*@ invariant -: g.modName[0..k) не содержит 0X
@@ -147,7 +148,7 @@ begin
   *)
   while (d # Ast.NoNode) & (d < root) do
     k := Ast.Kind(g.c.tree, d);
-    if (k # Ast.NProcDecl) or (IrCtx.ObjOf(g, d) = 0) or (mode = Stub) then (* нет функции *)
+    if (k # Ast.NProcDecl) or (IrCtx.ObjOf(g, d) = 0) or (mode >= Stub) then (* нет функции *)
     elsif mode = Std then IrProc.Declare(g, d, prog)
     else IrProc.Proc(g, d, prog)
     end;

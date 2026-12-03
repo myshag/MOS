@@ -116,6 +116,13 @@ begin
   Only("M-6");
   Put("(*@ module: M`kind: main`purpose: x`*) module M; import SYSTEM; end M.");
   Only("M-6");
+  Put("(*@ module: M`kind: main`purpose: x`*) module M; import Machine; end M.");
+  Only("M-6");
+  Put("(*@ module: M`kind: io`purpose: x`*) module M; import Machine; end M.");
+  Only("M-6");
+  Put("(*@ module: M`kind: system`purpose: x`*) module M; import Machine, Out, Files; ");
+  Add("end M.");
+  Clean;
   Put("(*@ module: M`kind: main`purpose: x`*) module M; import A, B, C, D, E, F, G, ");
   Add("H; end M.");
   Only("M-7");

@@ -48,6 +48,7 @@ type
     contracts*: array MaxContracts of integer;
     held*: IrBuf.Buf;                   (* основной вывод на время Divert; иначе nil *)
     serving*: boolean;                  (* модуль -- корень-сервис (сервер) *)
+    system*: boolean;                   (* модуль вида system: функции без замен на memcpy (Y-3) *)
     preKind*: integer                   (* временное с видом ловушки предусловий; 0 -- нет *)
   end;
 
@@ -66,6 +67,7 @@ begin
   result.temps := 0; result.labels := 0; result.strings := 0; result.resType := Types.NoType;
   result.nmods := 0; result.proc := 0; result.nlayouts := 0;
   result.ncontracts := 0; result.held := nil; result.serving := false; result.preKind := 0;
+  result.system := false;
   assert((result # nil) & (result.c = nil) & (result.temps = 0), 60);
   return result
 end New;

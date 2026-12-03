@@ -25,18 +25,20 @@ begin
   IrBuf.Str(b, text); IrBuf.Ln(b)
 end L;
 
-(*@ purpose: Дописать объявления функций рантайма и встроенных функций LLVM.
+(*@ purpose: Дописать объявления функций рантайма и встроенных функций LLVM; функции
+      okc_trap, okc_halt, okc_new, okc_xnew, okc_dispose (номера 0..4 RtSym), номера которых в
+      skip, определяет сама программа (Y-2) -- их объявления не пишутся.
     pre 20: b # nil
     modifies: b^
 *)
-procedure Decls(b: IrBuf.Buf);
+procedure Decls(b: IrBuf.Buf; skip: set);
 begin
   assert(b # nil, 20);
-  L(b, "declare void @okc_trap(i32, i32, ptr, i32) noreturn cold");
-  L(b, "declare void @okc_halt(i32) noreturn");
-  L(b, "declare ptr @okc_new(i64)");
-  L(b, "declare ptr @okc_xnew(i64, ptr)");
-  L(b, "declare void @okc_dispose(ptr)");
+  if ~(0 in skip) then L(b, "declare void @okc_trap(i32, i32, ptr, i32) noreturn cold") end;
+  if ~(1 in skip) then L(b, "declare void @okc_halt(i32) noreturn") end;
+  if ~(2 in skip) then L(b, "declare ptr @okc_new(i64)") end;
+  if ~(3 in skip) then L(b, "declare ptr @okc_xnew(i64, ptr)") end;
+  if ~(4 in skip) then L(b, "declare void @okc_dispose(ptr)") end;
   L(b, "declare void @okc_spawn(ptr, ptr)");
   L(b, "declare ptr @okc_channel(ptr)");
   L(b, "declare ptr @okc_peer(ptr)");
@@ -269,20 +271,20 @@ begin
   L(b, "}");
 end Copy;
 
-(*@ purpose: Дописать начало файла IR: объявления, вспомогательные функции и, если t # nil,
-      описания типов записей из t.
+(*@ purpose: Дописать начало файла IR: объявления (кроме функций рантайма с номерами из skip,
+      см. Decls), вспомогательные функции и, если t # nil, описания типов записей из t.
     pre 20: b # nil
     post 60: IrBuf.Length(b) > oldLen
     old oldLen: IrBuf.Length(b)
     modifies: b^
-    example: Write(b, nil) дописывает объявление @okc_trap и определение @okc.div.i32
+    example: Write(b, nil, {}) дописывает объявление @okc_trap и определение @okc.div.i32
 *)
-procedure Write*(b: IrBuf.Buf; t: Types.Table);
+procedure Write*(b: IrBuf.Buf; t: Types.Table; skip: set);
   var oldLen: integer;
 begin
   assert(b # nil, 20);
   oldLen := IrBuf.Length(b);
-  Decls(b); Div32(b); Div64(b); Bits(b); Strs(b); Copy(b);
+  Decls(b, skip); Div32(b); Div64(b); Bits(b); Strs(b); Copy(b);
   if t # nil then IrType.DefineAll(b, t, 1) end;
   assert(IrBuf.Length(b) > oldLen, 60)
 end Write;
