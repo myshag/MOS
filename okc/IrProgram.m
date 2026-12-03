@@ -5,11 +5,15 @@
     note: Вызывается только для программы без ошибок. Модули выводятся в порядке проверки
       Sema (импортируемые раньше), @okc_main вызывает их тела в том же порядке. Корень --
       последний модуль. Сервис, который не корень, -- заглушка (IrService.Client); корень-сервис
-      -- сервер: после тел модулей @okc_main вызывает okc_svc_serve (PROCESSES.md, раздел 6.2).
+      -- сервер: после тел модулей @okc_main вызывает okc_svc_serve (PROCESSES.md, раздел 6.2),
+      а @okc_state сохраняет и восстанавливает переменные всех модулей (V-11).
 *)
 module IrProgram;
 
 import IrBuf, IrCtx, IrModule, IrPrelude, IrService, Sema, Unit;
+
+const
+  Prime = 2147483647;   (* модуль свёртки отпечатков состояния модулей *)
 
 (*@ purpose: Записать в g таблицу модулей программы (области и имена) из s.
     pre 20: (g # nil) & (s # nil)
@@ -31,22 +35,22 @@ begin
   assert(g.nmods = Sema.OrderCount(s), 60)
 end Modules;
 
-(*@ purpose: Дописать в prog текст IR программы, проверенной в s.
-    pre 20: (s # nil) & (prog # nil)
-    pre 21: (Sema.OrderCount(s) >= 1) & (Sema.OrderCount(s) <= IrCtx.MaxMods)
-    modifies: prog^, s^
-    example: Generate(s, prog) для программы из одного модуля
+(*@ purpose: Вывести модули программы s в prog; у программы-сервера (svc: корень -- сервис) --
+      и функции состояния модулей (stated[k] -- у модуля k она есть). Результат -- отпечаток
+      состояния программы (V-11): 0, если сохранить его копией нельзя.
+    pre 20: (g # nil) & (s # nil) & (prog # nil) & (g.nmods = Sema.OrderCount(s))
+    post 60: result >= 0
+    modifies: g^, prog^, s^, stated
+    example: для программы без сервиса -- 1 (функций состояния нет)
 *)
-procedure Generate*(s: Sema.Sema; prog: IrBuf.Buf);
-  var g: IrCtx.Gen; k: integer; u: Unit.Unit;
+procedure Bodies(g: IrCtx.Gen; s: Sema.Sema; svc: boolean; prog: IrBuf.Buf;
+    var stated: array of boolean): longint;
+  var result, f: longint; k: integer; u: Unit.Unit;
 begin
-  assert((s # nil) & (prog # nil), 20);
-  assert((Sema.OrderCount(s) >= 1) & (Sema.OrderCount(s) <= IrCtx.MaxMods), 21);
-  g := IrCtx.New();
-  Modules(g, s);
-  IrPrelude.Write(prog, g.c.types);
+  assert((g # nil) & (s # nil) & (prog # nil) & (g.nmods = Sema.OrderCount(s)), 20);
+  result := 1;
   for k := 0 to g.nmods - 1 do
-    u := Sema.Ordered(s, k);
+    u := Sema.Ordered(s, k); stated[k] := false;
     g.c := Unit.Ctx(u); copy(g.modNames[k], g.modName);
     if Sema.IsStd(s, k) then IrModule.Module(g, Unit.Root(u), IrModule.Std, prog)
     elsif Sema.IsService(s, k) & (k < g.nmods - 1) then
@@ -55,17 +59,78 @@ begin
       g.serving := Sema.IsService(s, k);
       IrModule.Module(g, Unit.Root(u), IrModule.Plain, prog);
       if g.serving then IrService.Server(g, Unit.Root(u), prog) end;
-      g.serving := false
+      g.serving := false; stated[k] := svc
+    end;
+    if stated[k] then
+      f := IrService.State(g, Unit.Root(u), prog);
+      if (f < 0) or (result = 0) then result := 0 else result := (result * 1000003 + f) mod Prime
+      end
     end
   end;
+  assert(result >= 0, 60);
+  return result
+end Bodies;
+
+(*@ purpose: Дописать в prog имя служебной функции модуля k: @"M.%suffix".
+    pre 20: (g # nil) & (prog # nil) & (k >= 0) & (k < g.nmods)
+    modifies: prog^
+    example: @"Store.%state"
+*)
+procedure Sym(g: IrCtx.Gen; k: integer; suffix: array of char; prog: IrBuf.Buf);
+begin
+  assert((g # nil) & (prog # nil) & (k >= 0) & (k < g.nmods), 20);
+  IrBuf.Str(prog, "@"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, g.modNames[k]);
+  IrBuf.Str(prog, ".%"); IrBuf.Str(prog, suffix); IrBuf.Char(prog, 22X)
+end Sym;
+
+(*@ purpose: Дописать в prog состояние программы-сервера (V-11): @okc_state(буфер, op) --
+      функции состояния модулей stated по порядку, @okc_state_fp -- отпечаток fp.
+    pre 20: (g # nil) & (prog # nil) & (fp >= 0)
+    modifies: prog^
+    example: define internal ptr @okc_state(ptr %s.0, i32 %op) { ... }
+*)
+procedure State(g: IrCtx.Gen; fp: longint; var stated: array of boolean; prog: IrBuf.Buf);
+  var k, n: integer;
+begin
+  assert((g # nil) & (prog # nil) & (fp >= 0), 20);
+  IrBuf.Str(prog, "@okc_state_fp = internal constant i64 "); IrBuf.Int(prog, fp); IrBuf.Ln(prog);
+  IrBuf.Str(prog, "define internal ptr @okc_state(ptr %s.0, i32 %op) {"); IrBuf.Ln(prog);
+  n := 0;
+  for k := 0 to g.nmods - 1 do
+    if stated[k] then
+      IrBuf.Str(prog, "  %s."); IrBuf.Int(prog, n + 1); IrBuf.Str(prog, " = call ptr ");
+      Sym(g, k, "state", prog); IrBuf.Str(prog, "(ptr %s."); IrBuf.Int(prog, n);
+      IrBuf.Str(prog, ", i32 %op)"); IrBuf.Ln(prog); inc(n)
+    end
+  end;
+  IrBuf.Str(prog, "  ret ptr %s."); IrBuf.Int(prog, n); IrBuf.Ln(prog);
+  IrBuf.Str(prog, "}"); IrBuf.Ln(prog)
+end State;
+
+(*@ purpose: Дописать в prog текст IR программы, проверенной в s.
+    pre 20: (s # nil) & (prog # nil)
+    pre 21: (Sema.OrderCount(s) >= 1) & (Sema.OrderCount(s) <= IrCtx.MaxMods)
+    modifies: prog^, s^
+    example: Generate(s, prog) для программы из одного модуля
+*)
+procedure Generate*(s: Sema.Sema; prog: IrBuf.Buf);
+  var g: IrCtx.Gen; k: integer; svc: boolean; fp: longint;
+    stated: array IrCtx.MaxMods of boolean;
+begin
+  assert((s # nil) & (prog # nil), 20);
+  assert((Sema.OrderCount(s) >= 1) & (Sema.OrderCount(s) <= IrCtx.MaxMods), 21);
+  g := IrCtx.New();
+  Modules(g, s);
+  IrPrelude.Write(prog, g.c.types);
+  svc := Sema.IsService(s, g.nmods - 1);
+  fp := Bodies(g, s, svc, prog, stated);
+  if svc then State(g, fp, stated, prog) end;
   IrBuf.Str(prog, "define void @okc_main() {"); IrBuf.Ln(prog);
   for k := 0 to g.nmods - 1 do
-    IrBuf.Str(prog, "  call void @"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, g.modNames[k]);
-    IrBuf.Str(prog, ".%init"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, "()"); IrBuf.Ln(prog)
+    IrBuf.Str(prog, "  call void "); Sym(g, k, "init", prog); IrBuf.Str(prog, "()"); IrBuf.Ln(prog)
   end;
-  if Sema.IsService(s, g.nmods - 1) then
-    IrBuf.Str(prog, "  call void @okc_svc_serve(ptr @"); IrBuf.Char(prog, 22X);
-    IrBuf.Str(prog, g.modNames[g.nmods - 1]); IrBuf.Str(prog, ".%svc"); IrBuf.Char(prog, 22X);
+  if svc then
+    IrBuf.Str(prog, "  call void @okc_svc_serve(ptr "); Sym(g, g.nmods - 1, "svc", prog);
     IrBuf.Str(prog, ")"); IrBuf.Ln(prog)
   end;
   IrBuf.Str(prog, "  ret void"); IrBuf.Ln(prog); IrBuf.Str(prog, "}"); IrBuf.Ln(prog)

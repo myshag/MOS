@@ -1,0 +1,5 @@
+Store /svc/Store
+Store,PersistPut
+--
+Store /svc/Store
+Store,PersistGet

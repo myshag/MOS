@@ -424,7 +424,52 @@ typedef struct Service {
   int nprocs;
   void (*dispatch)(int, void *);
   void *conn;                  /* у клиента: конец канала к сервису или NULL */
+  void *(*state)(void *, int); /* у сервера: копия переменных программы (V-11) */
+  const long *statefp;         /* отпечаток их типов; 0 -- сохранять нельзя */
 } Service;
+
+/* Файл состояния сервиса (V-11): $OKC_STATE_DIR/Имя.state; 0 -- состояние не хранится. */
+static int svc_state_path(Service *sv, char *buf, size_t n) {
+  const char *dir = getenv("OKC_STATE_DIR"), *b = strrchr(sv->path, '/');
+  if (dir == NULL || sv->state == NULL || *sv->statefp == 0) return 0;
+  snprintf(buf, n, "%s/%s.state", dir, b ? b + 1 : sv->path);
+  return 1;
+}
+
+/* Restore: переменные программы из файла, если он записан программой того же отпечатка. */
+static void svc_restore(Service *sv) {
+  char path[512];
+  long hdr[2], sz;
+  FILE *f;
+  if (!svc_state_path(sv, path, sizeof path) || (f = fopen(path, "rb")) == NULL) return;
+  sz = (char *) sv->state(NULL, 2) - (char *) NULL;
+  if (fread(hdr, sizeof hdr, 1, f) == 1 && hdr[0] == *sv->statefp && hdr[1] == sz) {
+    char *buf = malloc(sz ? sz : 1);
+    if (buf && fread(buf, 1, sz, f) == (size_t) sz) sv->state(buf, 0);
+    free(buf);
+  }
+  fclose(f);
+}
+
+/* Snapshot: переменные программы в файл (через временный, чтобы не оставить половину). */
+static void svc_snapshot(Service *sv) {
+  char path[512], tmp[520];
+  long hdr[2];
+  char *buf;
+  FILE *f;
+  if (!svc_state_path(sv, path, sizeof path)) return;
+  hdr[0] = *sv->statefp; hdr[1] = (char *) sv->state(NULL, 2) - (char *) NULL;
+  buf = malloc(hdr[1] ? hdr[1] : 1);
+  if (buf == NULL) return;
+  sv->state(buf, 1);
+  snprintf(tmp, sizeof tmp, "%s.tmp", path);
+  f = fopen(tmp, "wb");
+  if (f != NULL) {
+    int ok = fwrite(hdr, sizeof hdr, 1, f) == 1 && fwrite(buf, 1, hdr[1], f) == (size_t) hdr[1];
+    if (fclose(f) == 0 && ok) rename(tmp, path); else remove(tmp);
+  }
+  free(buf);
+}
 
 /* Заглушка клиента: послать запрос i (блок m) и вернуть ответ; NULL -- сервис недоступен
    (V-7), блок m тогда освобождён. */
@@ -454,10 +499,13 @@ void okc_svc_serve(Service *sv) {
   End **cl = NULL;
   int ncl = 0, cap = 0, next = 0;
   Name *x;
+  int owner;
   x_lock();
   x = x_name(sv->path, strlen(sv->path), 1);
   if (x->server == 0) x->server = me;
   if (x->server == me && x->fp == 0) { x->fp = sv->c.fp; x_name_room(x); }
+  owner = x->server == me && x->fp == sv->c.fp;
+  if (owner) { x_unlock(); svc_restore(sv); x_lock(); }
   while (x->server == me && x->fp == sv->c.fp && !xs->procs[me].stop) {
     int found = -1;
     while (x->count > 0) {                       /* новые клиенты */
@@ -522,4 +570,5 @@ void okc_svc_serve(Service *sv) {
   for (int k = 0; k < ncl; k++) x_close(cl[k]);
   free(cl);
   x_unlock();
+  if (owner) svc_snapshot(sv);
 }

@@ -10,7 +10,9 @@
       (okc_svc_serve) вызывает @"M.%dispatch"(i, блок): процедура получает значения из блока,
       а var-параметры -- адресами полей блока, и блок уходит ответом. Описатель
       @"M.%svc" = { контракт (как @okc.contract), путь /svc/M, N, dispatch или null, кэш
-      соединения }; раскладки блоков @"M.%lay.i" без ссылок.
+      соединения, @okc_state, @okc_state_fp (у сервера) }; раскладки блоков @"M.%lay.i" без
+      ссылок. Состояние (V-11): @"M.%state"(буфер, op) копирует переменные модуля в буфер
+      (op = 1), из буфера (op = 0) или только считает байты (op = 2) и возвращает конец.
 *)
 module IrService;
 
@@ -232,12 +234,16 @@ begin
     IrCtx.S(g, ", ptr null, i64 1) to i32), i32 0, i32 0, i32 0, [0 x i32] zeroinitializer }");
     IrCtx.Ln(g)
   end;
-  Sym(g, "svc"); IrCtx.S(g, " = internal global { i32, i32, ptr, i64, ptr, i32, ptr, ptr } { i32 ");
+  Sym(g, "svc");
+  IrCtx.S(g, " = internal global { i32, i32, ptr, i64, ptr, i32, ptr, ptr, ptr, ptr } { i32 ");
   IrCtx.I(g, n + 1); IrCtx.S(g, ", i32 "); IrCtx.I(g, 2 * n); IrCtx.S(g, ", ptr "); Sym(g, "next");
   IrCtx.S(g, ", i64 "); IrCtx.I(g, Print(g, procs, n)); IrCtx.S(g, ", ptr "); Sym(g, "path");
   IrCtx.S(g, ", i32 "); IrCtx.I(g, n); IrCtx.S(g, ", ptr ");
-  if serving then Sym(g, "dispatch") else IrCtx.S(g, "null") end;
-  IrCtx.S(g, ", ptr null }"); IrCtx.Ln(g);
+  if serving then
+    Sym(g, "dispatch"); IrCtx.S(g, ", ptr null, ptr @okc_state, ptr @okc_state_fp }")
+  else IrCtx.S(g, "null, ptr null, ptr null, ptr null }")
+  end;
+  IrCtx.Ln(g);
   IrBuf.Move(prog, g.out)
 end Describe;
 
@@ -469,5 +475,101 @@ begin
   IrCtx.Place(g, other);
   IrProc.Finish(g, prog, 0)
 end Server;
+
+(*@ purpose: Значение типа t можно сохранить копией байтов (нет указателей, процедур, концов
+      каналов; глубина вложенности до depth).
+    pre 20: (g # nil) & (g.c # nil) & (depth >= 0)
+    variant: depth
+    modifies: -
+    example: для array 4 of record x: integer end -- true
+*)
+procedure Flat(g: IrCtx.Gen; t, depth: integer): boolean;
+  var result: boolean; k, f: integer;
+begin
+  assert((g # nil) & (g.c # nil) & (depth >= 0), 20);
+  k := Types.Kind(g.c.types, t);
+  result := (t >= 1) & (k # Types.KPointer) & (k # Types.KProc) & (k # Types.KEndpoint)
+    & (k # Types.KContract) & (depth > 0);
+  if result & (k = Types.KArray) then result := Flat(g, Types.Base(g.c.types, t), depth - 1)
+  elsif result & (k = Types.KRecord) then
+    result := (Types.Base(g.c.types, t) = Types.NoType)
+      or Flat(g, Types.Base(g.c.types, t), depth - 1);
+    f := 0;
+    (*@ invariant -: поля 0 .. f - 1 учтены в result
+        variant: Types.MemberCount(g.c.types, t) - f
+    *)
+    while result & (f < Types.MemberCount(g.c.types, t)) do
+      result := Flat(g, Types.MemberType(g.c.types, t, f), depth - 1); inc(f)
+    end
+  end;
+  return result
+end Flat;
+
+(*@ purpose: Скопировать переменную модуля d (тип t) между буфером %b.k и её местом по op
+      и продвинуть буфер: %b.(k + 1).
+    pre 20: (g # nil) & (g.c # nil) & (k >= 0) & (t >= 1)
+    modifies: g^, g.out^
+    example: call void @llvm.memmove.p0.p0.i64(ptr %t.4, ptr %t.5, i64 %t.6, i1 false)
+*)
+procedure Var(g: IrCtx.Gen; d, t, k: integer);
+  var dst, src, n: integer;
+begin
+  assert((g # nil) & (g.c # nil) & (k >= 0) & (t >= 1), 20);
+  dst := IrCtx.Temp(g);
+  IrCtx.Def(g, dst); IrCtx.S(g, "select i1 %save, ptr %b."); IrCtx.I(g, k); IrCtx.S(g, ", ptr ");
+  IrLoc.Global(g, IrCtx.ObjOf(g, d)); IrCtx.Ln(g);
+  src := IrCtx.Temp(g);
+  IrCtx.Def(g, src); IrCtx.S(g, "select i1 %save, ptr "); IrLoc.Global(g, IrCtx.ObjOf(g, d));
+  IrCtx.S(g, ", ptr %b."); IrCtx.I(g, k); IrCtx.Ln(g);
+  n := IrCtx.Temp(g);
+  IrCtx.Def(g, n); IrCtx.S(g, "select i1 %count, i64 0, i64 ptrtoint (ptr getelementptr (");
+  IrCtx.M(g, t); IrCtx.S(g, ", ptr null, i64 1) to i64)"); IrCtx.Ln(g);
+  IrCtx.Ins(g, "call void @llvm.memmove.p0.p0.i64(ptr "); IrCtx.T(g, dst); IrCtx.S(g, ", ptr ");
+  IrCtx.T(g, src); IrCtx.S(g, ", i64 "); IrCtx.T(g, n); IrCtx.S(g, ", i1 false)"); IrCtx.Ln(g);
+  IrCtx.Ins(g, "%b."); IrCtx.I(g, k + 1); IrCtx.S(g, " = getelementptr i8, ptr %b.");
+  IrCtx.I(g, k); IrCtx.S(g, ", i64 ptrtoint (ptr getelementptr ("); IrCtx.M(g, t);
+  IrCtx.S(g, ", ptr null, i64 1) to i64)"); IrCtx.Ln(g)
+end Var;
+
+(*@ purpose: Функция состояния модуля root в программе сервера (V-11): @"M.%state"(%b.0, op)
+      копирует переменные модуля; результат -- отпечаток их типов или -1, если какую-то
+      переменную нельзя сохранить копией байтов.
+    pre 20: (g # nil) & (g.c # nil) & (prog # nil)
+    pre 21: Ast.IsNode(g.c.tree, root) & (Ast.Kind(g.c.tree, root) = Ast.NModule)
+    post 60: result >= -1
+    modifies: g^, g.out^, g.entry^, g.glob^, prog^
+    example: State(g, root, prog) для модуля Store -- отпечаток keys, vals, n
+*)
+procedure State*(g: IrCtx.Gen; root: integer; prog: IrBuf.Buf): longint;
+  var result: longint; d, t, k: integer; h: IrLayout.Print; flat: boolean;
+begin
+  assert((g # nil) & (g.c # nil) & (prog # nil), 20);
+  assert(Ast.IsNode(g.c.tree, root) & (Ast.Kind(g.c.tree, root) = Ast.NModule), 21);
+  IrProc.Begin(g, 0);
+  IrCtx.S(g, "define internal ptr "); Sym(g, "state"); IrCtx.S(g, "(ptr %b.0, i32 %op) {");
+  IrCtx.Ln(g); IrBuf.Move(prog, g.out);
+  IrCtx.Ins(g, "%save = icmp eq i32 %op, 1"); IrCtx.Ln(g);
+  IrCtx.Ins(g, "%count = icmp eq i32 %op, 2"); IrCtx.Ln(g);
+  IrLayout.Init(h); flat := true; k := 0; d := Ast.Child(g.c.tree, root, 1);
+  (*@ invariant -: переменные до d (k штук) скопированы и учтены в h
+      variant: root - d
+  *)
+  while (d # Ast.NoNode) & (d < root) do
+    t := IrCtx.TypeOf(g, d);
+    if (Ast.Kind(g.c.tree, d) = Ast.NVarDecl) & (t >= 1) then
+      flat := flat & Flat(g, t, 16); IrLayout.Sig(g, t, h, IrLayout.SigDepth);
+      Var(g, d, t, k); inc(k)
+    end;
+    d := Ast.Next(g.c.tree, d)
+  end;
+  IrCtx.Ins(g, "ret ptr %b."); IrCtx.I(g, k); IrCtx.Ln(g); IrCtx.Term(g);
+  IrCtx.Ins(g, "unreachable"); IrCtx.Ln(g);
+  IrBuf.Str(prog, "entry:"); IrBuf.Ln(prog);
+  IrBuf.Move(prog, g.entry); IrBuf.Move(prog, g.out);
+  IrBuf.Str(prog, "}"); IrBuf.Ln(prog);
+  if flat then result := IrLayout.Seal(h) else result := -1 end;
+  assert(result >= -1, 60);
+  return result
+end State;
 
 end IrService.
