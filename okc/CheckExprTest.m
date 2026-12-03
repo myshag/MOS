@@ -266,6 +266,7 @@ begin
   E("abs(i, i)", "wrong number of arguments");
   E("abs(b)", "numeric argument expected");
   E("chr(r)", "integer argument expected");
+  E("odd(l)", "integer argument expected"); E("chr(l)", "integer argument expected");
   E("chr(300)", "character code out of range");
   E("ord(1)", "character expected");
   E("len(i)", "array expected");

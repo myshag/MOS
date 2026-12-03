@@ -6,7 +6,7 @@ BUILD = build
 
 TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest LintNamesTest LintFrameTest LintSizeTest LintTextTest NamesTest TypesTest TypeRelTest SymbolsTest SemTest PredefTest CheckOpsTest CheckExprTest CheckTypeTest CheckStmtTest CheckDeclTest SemaTest IrBufTest IrTypeTest IrPreludeTest
 
-.PHONY: test clean lint all
+.PHONY: test clean lint all e2e bootstrap
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -92,8 +92,22 @@ $(BUILD)/IrTypeTest: Types.m IrBuf.m IrType.m IrTypeTest.m | $(BUILD)
 $(BUILD)/IrPreludeTest: IrBuf.m IrPrelude.m IrPreludeTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o IrPreludeTest $(addprefix ../,$^)
 
-$(BUILD)/okc: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckBody.m CheckDecl.m StdText.m Unit.m Sema.m AstShow.m LintContract.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m Okc.m | $(BUILD)
+OKC_SRC = Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckBody.m CheckDecl.m StdText.m Unit.m Sema.m AstShow.m LintContract.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m IrBuf.m IrType.m IrPrelude.m IrCtx.m IrLoc.m IrOps.m IrLit.m IrCall.m IrBuiltin.m IrNode.m IrExpr.m IrStmt.m IrProc.m IrModule.m IrProgram.m OkcIo.m Okc.m
+
+$(BUILD)/okc: $(OKC_SRC) | $(BUILD)
 	cd $(BUILD) && $(OBC) -o okc $(addprefix ../,$^)
+
+# Сквозная проверка генератора: тесты, собранные obc и okc + clang, ведут себя одинаково.
+e2e: $(BUILD)/okc
+	sh e2e.sh
+
+# Раскрутка: okc, собранный okc, даёт тот же IR, что okc, собранный obc.
+bootstrap: $(BUILD)/okc
+	$(BUILD)/okc build $(BUILD)/okc1.ll $(OKC_SRC)
+	clang -O2 -w $(BUILD)/okc1.ll rt/okcrt.c -l:libgc.so.1 -lm -o $(BUILD)/okc1
+	$(BUILD)/okc1 build $(BUILD)/okc2.ll $(OKC_SRC)
+	cmp $(BUILD)/okc1.ll $(BUILD)/okc2.ll
+	@echo "bootstrap: okc1.ll = okc2.ll"
 
 # Линтер проверяет сам проект.
 lint: $(BUILD)/okc

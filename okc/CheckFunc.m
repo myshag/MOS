@@ -25,7 +25,8 @@ begin
   end
 end ChrConst;
 
-(*@ purpose: Проверить chr(i): знак с кодом i; константа от константы.
+(*@ purpose: Проверить chr(i): знак с кодом i типа integer (longint, как в obc, -- ошибка);
+      константа от константы.
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n)
     post 60: (result = Types.NoType) or (result = Types.TChar)
@@ -40,7 +41,9 @@ begin
   result := Types.NoType;
   if CheckArg.Arity(c, n, 1, 1) then
     a := CheckArg.Arg(c, n, 0);
-    if CheckArg.WantInt(c, a) then
+    if ~CheckArg.WantInt(c, a) then (* ошибка уже сообщена *)
+    elsif CheckArg.TypeAt(c, a) # Types.TInt then CheckCtx.Fail(c, a, "integer argument expected")
+    else
       result := Types.TChar;
       if CheckArg.IsConst(c, a) then ChrConst(c, n, a) end
     end
@@ -369,7 +372,8 @@ begin
   return result
 end FnAsh;
 
-(*@ purpose: Проверить abs, cap, entier и odd -- функции с одним аргументом.
+(*@ purpose: Проверить abs, cap, entier и odd -- функции с одним аргументом (odd, как в obc,
+      только от integer).
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n)
     pre 22: (id = Predef.BAbs) or (id = Predef.BCap) or (id = Predef.BEntier) or (id = Predef.BOdd)
@@ -390,7 +394,10 @@ begin
     if id = Predef.BAbs then result := FnAbs(c, n, a)
     elsif id = Predef.BCap then result := FnCap(c, n, a)
     elsif id = Predef.BOdd then
-      if CheckArg.WantInt(c, a) then result := Types.TBool end;
+      if ~CheckArg.WantInt(c, a) then (* ошибка уже сообщена *)
+      elsif CheckArg.TypeAt(c, a) # Types.TInt then CheckCtx.Fail(c, a, "integer argument expected")
+      else result := Types.TBool
+      end;
       if (result # Types.NoType) & CheckArg.IsConst(c, a) then
         Sem.SetConst(c.sem, n, Sem.Value(c.sem, a) mod 2)
       end
