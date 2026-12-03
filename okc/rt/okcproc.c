@@ -492,6 +492,48 @@ void *okc_svc_call(Service *sv, int i, void *m, const char *mod, int line) {
   return r;
 }
 
+/* D-5: то, что сервер передаёт наследнику, -- концы разговоров и копия состояния. */
+typedef struct Hand { long fp, size; int ncl; End *cl[]; } Hand;
+
+/* Отдать имя x наследнику в точке покоя: все разговоры между запросами (V-8), запросы в
+   очередях каналов уходят вместе с каналами. Блокировка взята. */
+static void svc_handoff(Service *sv, Name *x, End **cl, int ncl) {
+  long fp = 0, sz = 0;
+  Hand *h;
+  if (sv->state != NULL && *sv->statefp != 0) {
+    fp = *sv->statefp; sz = (char *) sv->state(NULL, 2) - (char *) NULL;
+  }
+  h = (Hand *) (x_alloc(sizeof(Hand) + ncl * sizeof(End *) + sz, XMETA) + 1);
+  h->fp = fp; h->size = sz; h->ncl = ncl;
+  for (int k = 0; k < ncl; k++) { h->cl[k] = cl[k]; cl[k]->owner = x->heir; cl[k]->wtask = NULL; }
+  if (sz > 0) sv->state(h->cl + ncl, 1);
+  x->hand = h; x->server = x->heir; x->heir = 0;
+  if (x->wproc == me) x->wtask = NULL;
+  x_wake_proc(x->server);
+}
+
+/* Наследник: ждать, пока сервер отдаст имя x (или кончится), и принять разговоры и
+   состояние. Результат -- число принятых концов в *cl. Блокировка взята. */
+static int svc_inherit(Service *sv, Name *x, End ***cl, int *cap) {
+  Hand *h;
+  int n = 0;
+  xs->procs[me].idle = 1;
+  while (x->server != me && x->server != 0) task_block("", 0, 1);   /* будит svc_handoff */
+  xs->procs[me].idle = 0;
+  if (x->server == 0) { x->server = me; x->heir = 0; }
+  h = x->hand; x->hand = NULL;
+  if (h == NULL) return 0;
+  *cap = h->ncl > 16 ? h->ncl : 16;
+  *cl = malloc(*cap * sizeof(End *));
+  if (*cl == NULL) { x_unlock(); okc_trap(7, 0, "", 0); }
+  for (n = 0; n < h->ncl; n++) (*cl)[n] = h->cl[n];
+  if (h->fp != 0 && sv->state != NULL && h->fp == *sv->statefp
+      && h->size == (char *) sv->state(NULL, 2) - (char *) NULL)
+    sv->state(h->cl + h->ncl, 0);
+  x_release((XHead *) h - 1);
+  return n;
+}
+
 /* Сервер: принимать разговоры по имени сервиса и выполнять запросы строго по одному (V-8),
    по кругу между клиентами. Кончается, когда пускач велит (все процессы ждут), а без
    пускача -- когда клиентов больше не будет. */
@@ -499,15 +541,20 @@ void okc_svc_serve(Service *sv) {
   End **cl = NULL;
   int ncl = 0, cap = 0, next = 0;
   Name *x;
-  int owner;
+  int owner, heir = 0;
+  long done = 0;               /* выполненные запросы */
   x_lock();
   x = x_name(sv->path, strlen(sv->path), 1);
+  if (x->heir == me || (x->server == me && x->hand != NULL)) {
+    heir = 1; ncl = svc_inherit(sv, x, &cl, &cap);
+  }
   if (x->server == 0) x->server = me;
   if (x->server == me && x->fp == 0) { x->fp = sv->c.fp; x_name_room(x); }
   owner = x->server == me && x->fp == sv->c.fp;
-  if (owner) { x_unlock(); svc_restore(sv); x_lock(); }
+  if (owner && !heir) { x_unlock(); svc_restore(sv); x_lock(); }
   while (x->server == me && x->fp == sv->c.fp && !xs->procs[me].stop) {
     int found = -1;
+    if (x->heir != 0 && done > 0) { svc_handoff(sv, x, cl, ncl); ncl = 0; owner = 0; break; }
     while (x->count > 0) {                       /* новые клиенты */
       if (ncl == cap) {
         cap = cap ? 2 * cap : 16;
@@ -538,7 +585,7 @@ void okc_svc_serve(Service *sv) {
       ch->head[d] = (ch->head[d] + 1) % QUEUE_CAP; ch->count[d]--;
       x_walk(p, 0, me);
       wake_end(&ch->end[d]);
-      next = found + 1;
+      next = found + 1; done++;
       x_unlock();
       jmp_buf jb;
       if (setjmp(jb) == 0) {
@@ -566,6 +613,9 @@ void okc_svc_serve(Service *sv) {
     xs->procs[me].idle = 0;
     x->wtask = NULL;
     for (int k = 0; k < ncl; k++) cl[k]->wtask = NULL;
+  }
+  if (owner && x->heir != 0 && x->server == me) {   /* конец -- отдать имя наследнику */
+    svc_handoff(sv, x, cl, ncl); ncl = 0; owner = 0;
   }
   for (int k = 0; k < ncl; k++) x_close(cl[k]);
   free(cl);

@@ -87,6 +87,8 @@ typedef struct Name {          /* K-9, K-10: имя пространства и�
   unsigned long cwait;         /* процессы, ждущие места в очереди connect */
   End *pending[QUEUE_CAP];     /* серверные концы новых разговоров */
   int count;
+  int heir;                    /* D-5: процесс, который заберёт имя у сервера; 0 -- нет */
+  void *hand;                  /* переданное наследнику: состояние и концы клиентов */
   char text[XNAMELEN + 1];
 } Name;
 
@@ -303,8 +305,10 @@ static void x_reclaim(int k) {
       Name *x = (Name *) (h + 1);
       x->cwait &= ~(1UL << (k - 1));
       if (x->wproc == k) x->wtask = NULL;
+      if (x->heir == k) x->heir = 0;
       if (x->server == k) {
         x->server = 0;
+        x_wake_proc(x->heir);   /* наследник примет имя без состояния */
         for (int i = 0; i < x->count; i++) x_close(x->pending[i]);
         x->count = 0;
         x_name_room(x);

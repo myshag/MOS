@@ -125,6 +125,7 @@ bootstrap: $(BUILD)/okc
 # Линтер проверяет сам проект.
 lint: $(BUILD)/okc
 	$(BUILD)/okc check *.m $(STD) xtest/*.m xtest/sys/*.m ../examples/*.m
+	$(BUILD)/okc check xtest/sys/v2/*.m
 
 # Каждый тест запускается отдельно, чтобы был виден результат всех.
 test: $(addprefix $(BUILD)/,$(TESTS))

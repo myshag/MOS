@@ -1,6 +1,6 @@
 /* okcsys -- пускач процессов Оберона-К на Linux (PROCESSES.md, раздел 2; docs/IR.md, раздел 8).
 
-   okcsys образ[=имя,имя...] ...
+   okcsys образ[=имя,+имя...] ...
 
    Создаёт общую область обменной кучи (memfd) и отображает её по адресу XBASE, привязывает
    перечисленные имена к процессам (N-1: привязки задаёт окружение, а не программа) и
@@ -10,7 +10,8 @@
    видят закрытый канал. Если все живые процессы спят, это взаимная блокировка (K-19): пускач
    будит первый из них с отметкой deadlock, и тот кончается ловушкой; если ждут только
    сервисы (запросов больше не будет), он велит им закончиться. Код возврата -- код
-   первого процесса, кончившегося неудачно, иначе 0. */
+   первого процесса, кончившегося неудачно, иначе 0. Образ с +имя -- новая версия сервера
+   имени: она забирает имя у работающей в точке покоя, с состоянием и разговорами (D-5). */
 
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -31,10 +32,13 @@ void okc_trap(int kind, int code, const char *mod, int line) {
 
 static void on_child(int sig) { (void) sig; x_event(); }
 
-/* Привязать имена списка s (через запятую) к процессу k. */
+/* Привязать имена списка s (через запятую) к процессу k; +имя -- k станет наследником
+   сервера имени (D-5): заберёт имя вместе с его состоянием и разговорами. */
 static void bind(char *s, int k) {
   char *t;
-  for (t = strtok(s, ","); t; t = strtok(NULL, ",")) x_name(t, strlen(t), 1)->server = k;
+  for (t = strtok(s, ","); t; t = strtok(NULL, ","))
+    if (t[0] == '+') x_name(t + 1, strlen(t + 1), 1)->heir = k;
+    else x_name(t, strlen(t), 1)->server = k;
 }
 
 /* Все живые процессы спят и никто их не будил. */
@@ -66,7 +70,7 @@ int main(int argc, char **argv) {
   struct sigaction sa;
   pid_t pid;
   if (argc < 2 || argc - 1 > XPROCS) {
-    fprintf(stderr, "usage: okcsys image[=name,...] ... (at most %d)\n", XPROCS);
+    fprintf(stderr, "usage: okcsys image[=name,+name,...] ... (at most %d)\n", XPROCS);
     return 2;
   }
   fd = memfd_create("okc-xheap", 0);

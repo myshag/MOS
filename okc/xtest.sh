@@ -3,11 +3,11 @@
 # собирается okc + clang; вывод должен совпасть с xtest/X.exp, первая строка stderr -- с
 # xtest/X.err (если файла нет -- stderr пуст и код возврата 0, иначе код 2).
 # Система процессов xtest/sys/S.sys: в каждой строке -- образ и, через пробел, имена, которые
-# за ним закреплены (через запятую). Образ -- модули xtest/sys/*.m через запятую, корень --
-# последний (Store,StoreClient -- клиент сервиса Store). Образы запускает пускач okcsys, а
-# вывод, stderr и код возврата сверяются с xtest/sys/S.exp и S.err так же. Строка "--" делит
-# систему на запуски один за другим (вывод общий, код -- первый ненулевой); между ними живёт
-# только состояние сервисов в $OUT/state-S (V-11).
+# за ним закреплены (через запятую; +имя -- новая версия сервера имени, D-5). Образ -- модули
+# xtest/sys/*.m через запятую, корень -- последний (Store,StoreClient -- клиент сервиса Store;
+# v2/Counter -- xtest/sys/v2/Counter.m). Образы запускает пускач okcsys, а вывод, stderr и
+# код возврата сверяются с xtest/sys/S.exp и S.err так же. Строка "--" делит систему на
+# запуски один за другим (вывод общий, код -- первый ненулевой); между ними живёт только состояние сервисов в $OUT/state-S (V-11).
 # Использование: sh xtest.sh [okc]
 OKC=${1:-build/okc}
 OUT=build/xtest
@@ -58,7 +58,7 @@ for sys in xtest/sys/*.sys; do
     [ -z "$mods" ] && continue
     if [ "$mods" = "--" ]; then run; continue; fi
     files=""; image=""
-    for m in $(echo $mods | tr ',' ' '); do files="$files xtest/sys/$m.m"; image=$m; done
+    for m in $(echo $mods | tr ',' ' '); do files="$files xtest/sys/$m.m"; image=$(echo $m | tr / -); done
     build "$files" sys-$image || { ok=0; break; }
     if [ -n "$names" ]; then args="$args $OUT/sys-$image=$names"; else args="$args $OUT/sys-$image"; fi
   done < $sys
