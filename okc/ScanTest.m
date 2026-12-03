@@ -138,6 +138,9 @@ begin
   Expect(Scan.Ident); Expect(Scan.LParen); Expect(Scan.Ident); Expect(Scan.RParen);
   Expect(Scan.Leq); Expect(Scan.Ident); Expect(Scan.Upto); Expect(Scan.Ident);
   Expect(Scan.Eof);
+  Start("a->b - >c");
+  Expect(Scan.Ident); Expect(Scan.Arrow); Expect(Scan.Ident); Expect(Scan.Minus);
+  Expect(Scan.Gtr); Expect(Scan.Ident); Expect(Scan.Eof);
 
   (* все ключевые слова по порядку кодов *)
   Start("array begin by case const div do else elsif end exit for if import in is loop mod");

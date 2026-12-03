@@ -266,6 +266,16 @@ begin
   FailsWith("procedure (a: integer", "right parenthesis expected");
   FailsWith("pointer R", "to expected");
   FailsWith("+", "type expected");
+  (* контракты и концы каналов (PROCESSES.md, раздел 4) *)
+  Check("contract client A, B; server C; rest S: A -> T, B -> S; T: C -> S end",
+    "(contract (client A) (client B) (server C) (rest S (-> A T) (-> B S)) (state T (-> C S)))");
+  Check("contract server M.R; client Q; X: Q -> X; end",
+    "(contract (server M.R) (client Q) (state X (-> Q X)))");
+  Check("client of P", "(client-of P)");
+  Check("server of M.P", "(server-of M.P)");
+  FailsWith("contract client A; S: A - T end", "-> expected");
+  FailsWith("contract client A; S A -> T end", "colon expected");
+  FailsWith("server P", "of expected");
   text := "record a";
   for i := 1 to ParseType.MaxNames do Strings.Append(", a", text) end;
   Strings.Append(": integer end", text);

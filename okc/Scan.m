@@ -29,7 +29,7 @@ const
   Dot* = 16; Comma* = 17; Semicolon* = 18; Bar* = 19; LParen* = 20; RParen* = 21;
   LBrack* = 22; RBrack* = 23; LBrace* = 24; RBrace* = 25; Becomes* = 26; Caret* = 27;
   Eql* = 28; Neq* = 29; Lss* = 30; Leq* = 31; Gtr* = 32; Geq* = 33; Upto* = 34;
-  Colon* = 35;
+  Colon* = 35; Arrow* = 36;   (* -> в контрактах (PROCESSES.md) *)
 
   (* ключевые слова *)
   KwArray* = 40; KwBegin* = 41; KwBy* = 42; KwCase* = 43; KwConst* = 44; KwDiv* = 45;
@@ -365,7 +365,7 @@ begin
   Take(s, tooLong);
   case c of
     "+": s.kind := Plus
-  | "-": s.kind := Minus
+  | "-": if n = ">" then Take(s, tooLong); s.kind := Arrow else s.kind := Minus end
   | "*": s.kind := Times
   | "/": s.kind := Slash
   | "~": s.kind := Tilde

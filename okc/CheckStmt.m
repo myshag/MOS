@@ -34,6 +34,8 @@ begin
     if k = Ast.NAssign then CheckSimple.Assign(c, s)
     elsif k = Ast.NCallStmt then CheckSimple.CallStmt(c, s)
     elsif k = Ast.NReturn then CheckSimple.Return(c, s)
+    elsif (k = Ast.NSpawn) or (k = Ast.NSelectStmt) then
+      CheckCtx.Fail(c, s, "tasks and channels are not implemented yet")
     elsif k = Ast.NIf then
       CheckSimple.Cond(c, Ast.Child(c.tree, s, 0));
       Seq(c, s, Ast.Child(c.tree, s, 1)); Seq(c, s, Ast.Child(c.tree, s, 2))

@@ -274,6 +274,163 @@ begin
   return result
 end ProcType;
 
+(*@ purpose: Разобрать сообщения контракта одной стороны: (client | server) имена типов через
+      запятую; каждое имя -- узел NMessage, добавляется в список first .. last.
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.KwClient)
+      or (PState.Kind(p) = Scan.KwServer)
+    old oldPos: PState.Position(p)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    variant: PState.Remaining(p)
+    modifies: p^, PState.Tree(p)^, first, last
+    example: для текста "client A, B": два узла NMessage с val 0
+*)
+procedure Messages(p: PState.Parser; var first, last: integer);
+  var oldPos, side, line, col, m, ty: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwClient)
+    or (PState.Kind(p) = Scan.KwServer), 21);
+  oldPos := PState.Position(p);
+  side := 0;
+  if PState.Kind(p) = Scan.KwServer then side := 1 end;
+  PState.Next(p);
+  (*@ invariant -: first .. last -- разобранные сообщения
+      variant: PState.Remaining(p)
+  *)
+  repeat
+    line := PState.Line(p); col := PState.Col(p);
+    ty := ParseExpr.Qualident(p);
+    m := PState.Mk(p, Ast.NMessage, line, col);
+    if m # Ast.NoNode then
+      Ast.SetVal(PState.Tree(p), m, side); Ast.SetChild(PState.Tree(p), m, 0, ty)
+    end;
+    PState.Link(p, first, last, m)
+  until PState.Failed(p) or ~PState.Accept(p, Scan.Comma);
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60)
+end Messages;
+
+(*@ purpose: Разобрать состояние контракта: [rest] имя ":" переходы "Тип -> Состояние"
+      через запятую.
+    pre 20: p # nil
+    old oldPos: PState.Position(p)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NState)
+    variant: PState.Remaining(p)
+    modifies: p^, PState.Tree(p)^
+    example: для текста "rest Ready: Req -> Busy": NState с val 1 и одним переходом
+*)
+procedure State(p: PState.Parser): integer;
+  var result, oldPos, line, col, name, first, last, tr, ty, target: integer; isRest: boolean;
+begin
+  assert(p # nil, 20);
+  oldPos := PState.Position(p);
+  line := PState.Line(p); col := PState.Col(p);
+  isRest := PState.Accept(p, Scan.KwRest);
+  name := Ast.NoStr;
+  if PState.Kind(p) = Scan.Ident then name := PState.LexemeStr(p) end;
+  PState.Expect(p, Scan.Ident, "state name expected");
+  PState.Expect(p, Scan.Colon, "colon expected");
+  first := Ast.NoNode; last := Ast.NoNode;
+  (*@ invariant -: first .. last -- разобранные переходы
+      variant: PState.Remaining(p)
+  *)
+  repeat
+    ty := ParseExpr.Qualident(p);
+    PState.Expect(p, Scan.Arrow, "-> expected");
+    target := Ast.NoStr;
+    if PState.Kind(p) = Scan.Ident then target := PState.LexemeStr(p) end;
+    PState.Expect(p, Scan.Ident, "state name expected");
+    tr := PState.Mk(p, Ast.NTransition, line, col);
+    if tr # Ast.NoNode then
+      Ast.SetChild(PState.Tree(p), tr, 0, ty); Ast.SetStr(PState.Tree(p), tr, target)
+    end;
+    PState.Link(p, first, last, tr)
+  until PState.Failed(p) or ~PState.Accept(p, Scan.Comma);
+  result := PState.Mk(p, Ast.NState, line, col);
+  if result # Ast.NoNode then
+    Ast.SetStr(PState.Tree(p), result, name); Ast.SetChild(PState.Tree(p), result, 0, first);
+    if isRest then Ast.SetVal(PState.Tree(p), result, 1) end
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NState), 61);
+  return result
+end State;
+
+(*@ purpose: Разобрать контракт: contract сообщения ";" ... состояния через ";" end.
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.KwContract)
+    old oldPos: PState.Position(p)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NContractType)
+    variant: PState.Remaining(p)
+    modifies: p^, PState.Tree(p)^
+    example: для текста "contract client A; server B; rest S: A -> T; T: B -> S end"
+*)
+procedure ContractType(p: PState.Parser): integer;
+  var result, oldPos, line, col, msgs, mlast, states, slast: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwContract), 21);
+  oldPos := PState.Position(p);
+  line := PState.Line(p); col := PState.Col(p);
+  PState.Next(p);
+  msgs := Ast.NoNode; mlast := Ast.NoNode; states := Ast.NoNode; slast := Ast.NoNode;
+  (*@ invariant -: msgs .. mlast -- разобранные сообщения
+      variant: PState.Remaining(p)
+  *)
+  while ~PState.Failed(p)
+      & ((PState.Kind(p) = Scan.KwClient) or (PState.Kind(p) = Scan.KwServer)) do
+    Messages(p, msgs, mlast); PState.Expect(p, Scan.Semicolon, "semicolon expected")
+  end;
+  (*@ invariant -: states .. slast -- разобранные состояния
+      variant: PState.Remaining(p)
+  *)
+  repeat
+    if PState.Kind(p) # Scan.KwEnd then PState.Link(p, states, slast, State(p)) end
+  until PState.Failed(p) or ~PState.Accept(p, Scan.Semicolon);
+  PState.Expect(p, Scan.KwEnd, "end expected");
+  result := PState.Mk(p, Ast.NContractType, line, col);
+  if result # Ast.NoNode then
+    Ast.SetChild(PState.Tree(p), result, 0, msgs); Ast.SetChild(PState.Tree(p), result, 1, states)
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NContractType), 61);
+  return result
+end ContractType;
+
+(*@ purpose: Разобрать тип конца канала: (client | server) of контракт.
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.KwClient)
+      or (PState.Kind(p) = Scan.KwServer)
+    old oldPos: PState.Position(p)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NEndpointType)
+    modifies: p^, PState.Tree(p)^
+    example: для текста "server of Store.Proto": NEndpointType с val 1
+*)
+procedure EndpointType(p: PState.Parser): integer;
+  var result, oldPos, line, col, side, c: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwClient)
+    or (PState.Kind(p) = Scan.KwServer), 21);
+  oldPos := PState.Position(p);
+  line := PState.Line(p); col := PState.Col(p);
+  side := 0;
+  if PState.Kind(p) = Scan.KwServer then side := 1 end;
+  PState.Next(p);
+  PState.Expect(p, Scan.KwOf, "of expected");
+  c := ParseExpr.Qualident(p);
+  result := PState.Mk(p, Ast.NEndpointType, line, col);
+  if result # Ast.NoNode then
+    Ast.SetVal(PState.Tree(p), result, side); Ast.SetChild(PState.Tree(p), result, 0, c)
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NEndpointType), 61);
+  return result
+end EndpointType;
+
 procedure Type*(p: PState.Parser): integer;
   var result, oldPos, k: integer;
 begin
@@ -285,6 +442,8 @@ begin
   elsif k = Scan.KwRecord then result := RecordType(p)
   elsif (k = Scan.KwPointer) or (k = Scan.KwLinear) then result := PointerType(p)
   elsif k = Scan.KwProcedure then result := ProcType(p)
+  elsif k = Scan.KwContract then result := ContractType(p)
+  elsif (k = Scan.KwClient) or (k = Scan.KwServer) then result := EndpointType(p)
   else PState.Fail(p, "type expected")
   end;
   assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);

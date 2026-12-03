@@ -375,6 +375,8 @@ begin
     CheckCtx.Fail(c, n, "record and pointer types must be named")
   elsif k = Ast.NRecordType then result := RecordType(c, n)
   elsif k = Ast.NPointerType then result := PointerType(c, n)
+  elsif (k = Ast.NContractType) or (k = Ast.NEndpointType) then
+    CheckCtx.Fail(c, n, "tasks and channels are not implemented yet")
   else CheckCtx.Fail(c, n, "type expected")
   end;
   if ~Sem.Done(c.sem, n) then

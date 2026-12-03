@@ -58,6 +58,15 @@
      NRepeat: c0 тело; c1 условие.
      NFor: str переменная; c0 начало; c1 конец; c2 шаг или пусто; c3 тело.
      NReturn: c0 выражение или пусто.
+   Процессы и каналы (PROCESSES.md):
+     NContractType: c0 сообщения (список NMessage); c1 состояния (список NState).
+     NMessage: val 0 -- шлёт клиент, 1 -- сервер; c0 тип сообщения (NIdent).
+     NState: str имя; val 1 у состояния покоя (rest); c0 переходы (список NTransition).
+     NTransition: str имя целевого состояния; c0 тип сообщения (NIdent).
+     NEndpointType: val 0 -- client of, 1 -- server of; c0 контракт (NIdent).
+     NSpawn: c0 процедура (обозначение); c1 аргументы (список).
+     NSelectStmt: c0 альтернативы (список NAlt); c1 ветвь else.
+     NAlt: c0 операция (обозначение receive или closed); c1 аргументы; c2 операторы.
 *)
 module Ast;
 
@@ -78,7 +87,9 @@ const
   NUnary* = 27; NBinary* = 28;
   NAssign* = 29; NCallStmt* = 30; NIf* = 31; NCase* = 32; NArm* = 33; NRange* = 34;
   NWhile* = 35; NRepeat* = 36; NFor* = 37; NReturn* = 38;
-  MaxKind* = 38;
+  NContractType* = 39; NMessage* = 40; NState* = 41; NTransition* = 42; NEndpointType* = 43;
+  NSpawn* = 44; NSelectStmt* = 45; NAlt* = 46;
+  MaxKind* = 46;
 
   Children* = 4;               (* число дочерних ссылок узла *)
   InitNodes = 256;

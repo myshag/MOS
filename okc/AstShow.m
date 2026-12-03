@@ -138,6 +138,37 @@ begin
   end
 end PutName;
 
+(*@ purpose: Заголовок узлов процессов и каналов, аннотации и неизвестных видов (продолжение
+      Head).
+    pre 20: t # nil
+    pre 21: Ast.IsNode(t, n)
+    pre 22: Strings.Length(s) < len(s)
+    modifies: s
+*)
+procedure HeadExt(t: Ast.Tree; n, k: integer; var s: array of char);
+  var v: longint;
+begin
+  assert(t # nil, 20);
+  assert(Ast.IsNode(t, n), 21);
+  assert(Strings.Length(s) < len(s), 22);
+  v := Ast.Val(t, n);
+  if k = Ast.NContractType then Open(s, "contract")
+  elsif (k = Ast.NMessage) & (v = 1) then Open(s, "server")
+  elsif k = Ast.NMessage then Open(s, "client")
+  elsif (k = Ast.NState) & (v = 1) then Open(s, "rest"); PutName(t, n, s)
+  elsif k = Ast.NState then Open(s, "state"); PutName(t, n, s)
+  elsif k = Ast.NTransition then Open(s, "->")
+  elsif (k = Ast.NEndpointType) & (v = 1) then Open(s, "server-of")
+  elsif k = Ast.NEndpointType then Open(s, "client-of")
+  elsif k = Ast.NSpawn then Open(s, "spawn")
+  elsif k = Ast.NSelectStmt then Open(s, "select")
+  elsif k = Ast.NAlt then Open(s, "alt")
+  elsif k = Ast.NAnnot then
+    Open(s, "@"); Put(s, ' "'); PutStr(t, Ast.Str(t, n), s); Put(s, '"')
+  else Open(s, "k"); PutInt(s, k)
+  end
+end HeadExt;
+
 (*@ purpose: Дописать открывающую скобку и заголовок составного узла n вида k.
     pre 20: t # nil
     pre 21: Ast.IsNode(t, n)
@@ -182,9 +213,7 @@ begin
   elsif k = Ast.NProcDecl then Open(s, "procdecl"); PutName(t, n, s)
   elsif k = Ast.NForward then Open(s, "forward"); PutName(t, n, s)
   elsif k = Ast.NReturn then Open(s, "return")
-  elsif k = Ast.NAnnot then
-    Open(s, "@"); Put(s, ' "'); PutStr(t, Ast.Str(t, n), s); Put(s, '"')
-  else Open(s, "k"); PutInt(s, k)
+  else HeadExt(t, n, k, s)
   end
 end Head;
 
@@ -233,8 +262,8 @@ begin
   result := 0;
   if ((k = Ast.NIf) & (slot = 1)) or ((k = Ast.NArm) & (slot = 1))
       or ((k = Ast.NWhile) & (slot = 1)) or ((k = Ast.NRepeat) & (slot = 0))
-      or ((k = Ast.NFor) & (slot = 3)) then result := 1
-  elsif (k = Ast.NCase) & (slot = 2) then result := 2
+      or ((k = Ast.NFor) & (slot = 3)) or ((k = Ast.NAlt) & (slot = 2)) then result := 1
+  elsif ((k = Ast.NCase) & (slot = 2)) or ((k = Ast.NSelectStmt) & (slot = 1)) then result := 2
   elsif (k = Ast.NIf) & (slot = 2) then result := 3
   elsif k = Ast.NModule then result := 4 + slot + slot div 2
   elsif (k = Ast.NProcDecl) & (slot = 2) then result := 6
@@ -308,7 +337,8 @@ begin
     else
       Head(t, n, k, s);
       for i := 0 to Ast.Children - 1 do Slot(t, n, k, i, s) end;
-      if k = Ast.NSelect then Put(s, " "); PutStr(t, Ast.Str(t, n), s) end;
+      if (k = Ast.NSelect) or (k = Ast.NTransition) then Put(s, " "); PutStr(t, Ast.Str(t, n), s)
+      end;
       Put(s, ")")
     end
   end

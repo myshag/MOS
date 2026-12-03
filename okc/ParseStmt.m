@@ -381,6 +381,123 @@ begin
   return result
 end ReturnStmt;
 
+(*@ purpose: Разобрать имя процедуры и необязательные фактические параметры в скобках;
+      d -- обозначение, args -- список аргументов.
+    pre 20: p # nil
+    old oldPos: PState.Position(p)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    modifies: p^, PState.Tree(p)^, d, args
+    example: для текста "Worker(c, 2)": обозначение Worker и два аргумента
+*)
+procedure CallParts(p: PState.Parser; var d, args: integer);
+  var oldPos: integer;
+begin
+  assert(p # nil, 20);
+  oldPos := PState.Position(p);
+  d := ParseExpr.Designator(p); args := Ast.NoNode;
+  PState.Expect(p, Scan.LParen, "left parenthesis expected");
+  if PState.Kind(p) # Scan.RParen then args := ParseExpr.ExprList(p) end;
+  PState.Expect(p, Scan.RParen, "right parenthesis expected");
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60)
+end CallParts;
+
+(*@ purpose: Разобрать запуск задачи: spawn процедура(аргументы).
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.KwSpawn)
+    old oldPos: PState.Position(p)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NSpawn)
+    modifies: p^, PState.Tree(p)^
+    example: для текста "spawn Worker(s)": NSpawn
+*)
+procedure SpawnStmt(p: PState.Parser): integer;
+  var result, oldPos, line, col, d, args: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwSpawn), 21);
+  oldPos := PState.Position(p);
+  line := PState.Line(p); col := PState.Col(p);
+  PState.Next(p);
+  CallParts(p, d, args);
+  result := PState.Mk(p, Ast.NSpawn, line, col);
+  if result # Ast.NoNode then
+    Ast.SetChild(PState.Tree(p), result, 0, d); Ast.SetChild(PState.Tree(p), result, 1, args)
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NSpawn), 61);
+  return result
+end SpawnStmt;
+
+(*@ purpose: Разобрать альтернативу select: операция(аргументы) ":" операторы.
+    pre 20: p # nil
+    old oldPos: PState.Position(p)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NAlt)
+    variant: PState.Remaining(p)
+    modifies: p^, PState.Tree(p)^
+    example: для текста "receive(e, m): Serve(m)": NAlt
+*)
+procedure Alt(p: PState.Parser): integer;
+  var result, oldPos, line, col, d, args, body: integer;
+begin
+  assert(p # nil, 20);
+  oldPos := PState.Position(p);
+  line := PState.Line(p); col := PState.Col(p);
+  if PState.Kind(p) # Scan.Ident then PState.Fail(p, "receive or closed expected") end;
+  CallParts(p, d, args);
+  PState.Expect(p, Scan.Colon, "colon expected");
+  body := Seq(p);
+  result := PState.Mk(p, Ast.NAlt, line, col);
+  if result # Ast.NoNode then
+    Ast.SetChild(PState.Tree(p), result, 0, d); Ast.SetChild(PState.Tree(p), result, 1, args);
+    Ast.SetChild(PState.Tree(p), result, 2, body)
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NAlt), 61);
+  return result
+end Alt;
+
+(*@ purpose: Разобрать select: альтернативы через | и обязательная ветвь else.
+    pre 20: p # nil
+    pre 21: PState.Failed(p) or (PState.Kind(p) = Scan.KwSelect)
+    old oldPos: PState.Position(p)
+    post 60: PState.Failed(p) or (PState.Position(p) > oldPos)
+    post 61: PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NSelectStmt)
+    variant: PState.Remaining(p)
+    modifies: p^, PState.Tree(p)^
+    example: для текста "select | closed(e): x := 1 else end": NSelectStmt с одной альтернативой
+*)
+procedure SelectStmt(p: PState.Parser): integer;
+  var result, oldPos, line, col, alts, last, k, elsePart: integer;
+begin
+  assert(p # nil, 20);
+  assert(PState.Failed(p) or (PState.Kind(p) = Scan.KwSelect), 21);
+  oldPos := PState.Position(p);
+  line := PState.Line(p); col := PState.Col(p);
+  PState.Next(p);
+  alts := Ast.NoNode; last := Ast.NoNode;
+  (*@ invariant -: alts и last -- начало и конец списка разобранных альтернатив
+      variant: PState.Remaining(p)
+  *)
+  repeat
+    k := PState.Kind(p);
+    if (k # Scan.Bar) & (k # Scan.KwElse) & (k # Scan.KwEnd) then
+      PState.Link(p, alts, last, Alt(p))
+    end
+  until PState.Failed(p) or ~PState.Accept(p, Scan.Bar);
+  PState.Expect(p, Scan.KwElse, "else expected");
+  elsePart := Seq(p);
+  PState.Expect(p, Scan.KwEnd, "end expected");
+  result := PState.Mk(p, Ast.NSelectStmt, line, col);
+  if result # Ast.NoNode then
+    Ast.SetChild(PState.Tree(p), result, 0, alts);
+    Ast.SetChild(PState.Tree(p), result, 1, elsePart)
+  end;
+  assert(PState.Failed(p) or (PState.Position(p) > oldPos), 60);
+  assert(PState.Failed(p) or (Ast.Kind(PState.Tree(p), result) = Ast.NSelectStmt), 61);
+  return result
+end SelectStmt;
+
 (*@ purpose: Разобрать один оператор; пустой оператор даёт NoNode без потребления лексем.
     pre 20: p # nil
     old oldPos: PState.Position(p)
@@ -403,6 +520,8 @@ begin
   elsif k = Scan.KwRepeat then result := RepeatStmt(p)
   elsif k = Scan.KwFor then result := ForStmt(p)
   elsif k = Scan.KwReturn then result := ReturnStmt(p)
+  elsif k = Scan.KwSpawn then result := SpawnStmt(p)
+  elsif k = Scan.KwSelect then result := SelectStmt(p)
   elsif (k = Scan.KwLoop) or (k = Scan.KwExit) or (k = Scan.KwWith) then
     PState.Fail(p, "loop, exit and with are not supported")
   elsif (k # Scan.Semicolon) & (k # Scan.KwEnd) & (k # Scan.KwElse) & (k # Scan.KwElsif)

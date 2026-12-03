@@ -294,6 +294,14 @@ begin
   FailsWith("loop end", "loop, exit and with are not supported");
   FailsWith("case x 1: y := 1 else end", "of expected");
   FailsWith("f(1", "right parenthesis expected");
+  Check("spawn Worker(s, 2)", "(spawn Worker s 2)");
+  Check("spawn M.Run()", "(spawn (. M Run))");
+  Check("select | receive(e, m): P(m) | closed(a): x := 1 else y := 2 end",
+    "(select (alt receive e m (seq (do() P m))) (alt closed a (seq (:= x 1))) (else (:= y 2)))");
+  Check("select receive(e, m): else end", "(select (alt receive e m (seq)) (else))");
+  FailsWith("spawn Worker", "left parenthesis expected");
+  FailsWith("select receive(e, m) x := 1 else end", "colon expected");
+  FailsWith("select receive(e, m): end", "else expected");
   FailsWith("if x y := 1 end", "then expected");
   FailsWith("for i := 1 2 do end", "to expected");
   FailsWith("repeat y := 1", "until expected");
