@@ -1,0 +1,324 @@
+(*@ module: IrCtx
+    kind: lib
+    purpose: Состояние генерации IR и общие приёмы: временные значения, метки, переходы,
+      проверки времени выполнения.
+    note: Открытая структура данных без инварианта (M-5). c -- контекст проверенного модуля
+      (дерево, семантика, таблицы); out -- текст текущей функции; glob -- отложенные
+      глобальные описания (строковые константы), выводятся после функции. Временные значения
+      %t.k и метки L.k нумеруются в пределах программы. После каждого перехода, возврата и
+      ловушки сразу начинается новый блок с новой меткой, поэтому код после них (даже
+      недостижимый) всегда стоит в блоке. Ловушки вызывают @okc_trap с именем модуля
+      @"M.%name" (его описывает IrModule).
+*)
+module IrCtx;
+
+import Ast, CheckCtx, IrBuf, IrType, Sem, Types;
+
+const
+  NameLen* = 64;
+  (* виды ловушек (docs/IR.md, раздел 6) *)
+  TrapAssert* = 1; TrapIndex* = 2; TrapNil* = 3; TrapDiv* = 4; TrapCase* = 5;
+  TrapNoReturn* = 9;
+
+type
+  Gen* = pointer to GenDesc;
+  GenDesc* = record
+    c*: CheckCtx.Ctx;
+    out*: IrBuf.Buf;
+    glob*: IrBuf.Buf;
+    modName*: array NameLen of char;
+    temps*: integer;       (* выдано временных значений *)
+    labels*: integer;      (* выдано меток *)
+    strings*: integer;     (* выдано строковых констант @.s.k *)
+    resType*: integer      (* тип результата текущей процедуры; 0 -- процедура без результата *)
+  end;
+
+(*@ purpose: Новое состояние без модуля.
+    post 60: (result # nil) & (result.c = nil) & (result.temps = 0)
+    modifies: -
+    example: g := New(); затем g.c := контекст модуля
+*)
+procedure New*(): Gen;
+  var result: Gen;
+begin
+  new(result);
+  result.c := nil; result.out := IrBuf.New(); result.glob := IrBuf.New();
+  result.modName[0] := 0X;
+  result.temps := 0; result.labels := 0; result.strings := 0; result.resType := Types.NoType;
+  assert((result # nil) & (result.c = nil) & (result.temps = 0), 60);
+  return result
+end New;
+
+(*@ purpose: Новый номер временного значения.
+    pre 20: g # nil
+    pre 21: g.temps < max(integer)
+    post 60: result = g.temps
+    modifies: g^
+    example: первый вызов даёт 1
+*)
+procedure Temp*(g: Gen): integer;
+  var result: integer;
+begin
+  assert(g # nil, 20);
+  assert(g.temps < max(integer), 21);
+  inc(g.temps); result := g.temps;
+  assert(result = g.temps, 60);
+  return result
+end Temp;
+
+(*@ purpose: Новый номер метки.
+    pre 20: g # nil
+    pre 21: g.labels < max(integer)
+    post 60: result = g.labels
+    modifies: g^
+    example: первый вызов даёт 1
+*)
+procedure Label*(g: Gen): integer;
+  var result: integer;
+begin
+  assert(g # nil, 20);
+  assert(g.labels < max(integer), 21);
+  inc(g.labels); result := g.labels;
+  assert(result = g.labels, 60);
+  return result
+end Label;
+
+(*@ purpose: Тип узла n по семантике модуля.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: Ast.IsNode(g.c.tree, n)
+    modifies: -
+    example: для литерала 1 -- Types.TInt
+*)
+procedure TypeOf*(g: Gen; n: integer): integer;
+  var result: integer;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert(Ast.IsNode(g.c.tree, n), 21);
+  result := Sem.TypeOf(g.c.sem, n);
+  return result
+end TypeOf;
+
+(*@ purpose: Дописать в out имя временного значения %t.k.
+    pre 20: g # nil
+    pre 21: k >= 1
+    modifies: g.out^
+    example: T(g, 5) дописывает %t.5
+*)
+procedure T*(g: Gen; k: integer);
+begin
+  assert(g # nil, 20);
+  assert(k >= 1, 21);
+  IrBuf.Str(g.out, "%t."); IrBuf.Int(g.out, k)
+end T;
+
+(*@ purpose: Дописать в out начало команды с результатом: "  %t.k = ".
+    pre 20: g # nil
+    pre 21: k >= 1
+    modifies: g.out^
+    example: Def(g, 5) дописывает "  %t.5 = "
+*)
+procedure Def*(g: Gen; k: integer);
+begin
+  assert(g # nil, 20);
+  assert(k >= 1, 21);
+  IrBuf.Str(g.out, "  "); T(g, k); IrBuf.Str(g.out, " = ")
+end Def;
+
+(*@ purpose: Дописать в out начало команды без результата: два пробела и text.
+    pre 20: g # nil
+    modifies: g.out^
+    example: Ins(g, "store i32 ")
+*)
+procedure Ins*(g: Gen; text: array of char);
+begin
+  assert(g # nil, 20);
+  IrBuf.Str(g.out, "  "); IrBuf.Str(g.out, text)
+end Ins;
+
+(*@ purpose: Дописать в out текст text.
+    pre 20: g # nil
+    modifies: g.out^
+    example: S(g, ", ")
+*)
+procedure S*(g: Gen; text: array of char);
+begin
+  assert(g # nil, 20);
+  IrBuf.Str(g.out, text)
+end S;
+
+(*@ purpose: Дописать в out целое v.
+    pre 20: g # nil
+    modifies: g.out^
+    example: I(g, 12)
+*)
+procedure I*(g: Gen; v: longint);
+begin
+  assert(g # nil, 20);
+  IrBuf.Int(g.out, v)
+end I;
+
+(*@ purpose: Закончить строку out.
+    pre 20: g # nil
+    modifies: g.out^
+    example: Ln(g)
+*)
+procedure Ln*(g: Gen);
+begin
+  assert(g # nil, 20);
+  IrBuf.Ln(g.out)
+end Ln;
+
+(*@ purpose: Дописать тип значения t в регистре (IrType.Val).
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (t >= 1) & (t < Types.Count(g.c.types))
+    modifies: g.out^
+    example: V(g, Types.TBool) дописывает i1
+*)
+procedure V*(g: Gen; t: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((t >= 1) & (t < Types.Count(g.c.types)), 21);
+  IrType.Val(g.out, g.c.types, t)
+end V;
+
+(*@ purpose: Дописать тип t в памяти (IrType.Mem).
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (t >= 1) & (t < Types.Count(g.c.types)) & ~IrType.IsOpen(g.c.types, t)
+    modifies: g.out^
+    example: M(g, Types.TBool) дописывает i8
+*)
+procedure M*(g: Gen; t: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((t >= 1) & (t < Types.Count(g.c.types)) & ~IrType.IsOpen(g.c.types, t), 21);
+  IrType.Mem(g.out, g.c.types, t)
+end M;
+
+(*@ purpose: Поставить метку l: начать блок.
+    pre 20: g # nil
+    pre 21: (l >= 1) & (l <= g.labels)
+    modifies: g.out^
+    example: Place(g, 3) дописывает строку L.3:
+*)
+procedure Place*(g: Gen; l: integer);
+begin
+  assert(g # nil, 20);
+  assert((l >= 1) & (l <= g.labels), 21);
+  IrBuf.Str(g.out, "L."); IrBuf.Int(g.out, l); IrBuf.Char(g.out, ":"); IrBuf.Ln(g.out)
+end Place;
+
+(*@ purpose: Закончить блок безусловным переходом на l и начать новый (недостижимый) блок.
+    pre 20: g # nil
+    pre 21: (l >= 1) & (l <= g.labels)
+    modifies: g^, g.out^
+    example: Br(g, 3) дописывает br label %L.3 и новую метку
+*)
+procedure Br*(g: Gen; l: integer);
+begin
+  assert(g # nil, 20);
+  assert((l >= 1) & (l <= g.labels), 21);
+  Ins(g, "br label %L."); I(g, l); Ln(g);
+  Place(g, Label(g))
+end Br;
+
+(*@ purpose: Закончить блок условным переходом по значению i1 cond: на yes или на no.
+    pre 20: g # nil
+    pre 21: (cond >= 1) & (cond <= g.temps)
+    pre 22: (yes >= 1) & (yes <= g.labels) & (no >= 1) & (no <= g.labels)
+    modifies: g.out^
+    example: CondBr(g, 4, 1, 2) дописывает br i1 %t.4, label %L.1, label %L.2
+*)
+procedure CondBr*(g: Gen; cond, yes, no: integer);
+begin
+  assert(g # nil, 20);
+  assert((cond >= 1) & (cond <= g.temps), 21);
+  assert((yes >= 1) & (yes <= g.labels) & (no >= 1) & (no <= g.labels), 22);
+  Ins(g, "br i1 "); T(g, cond); S(g, ", label %L."); I(g, yes); S(g, ", label %L."); I(g, no);
+  Ln(g)
+end CondBr;
+
+(*@ purpose: Вызвать ловушку вида kind с кодом code на строке line; блок заканчивается
+      unreachable, затем начинается новый.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (kind >= 1) & (line >= 0)
+    modifies: g^, g.out^
+    example: Trap(g, TrapCase, 0, 12) -- нет подходящей метки case в строке 12
+*)
+procedure Trap*(g: Gen; kind, code, line: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((kind >= 1) & (line >= 0), 21);
+  Ins(g, "call void @okc_trap(i32 "); I(g, kind); S(g, ", i32 "); I(g, code);
+  S(g, ", ptr @"); IrBuf.Char(g.out, 22X); S(g, g.modName); S(g, ".%name");
+  IrBuf.Char(g.out, 22X); S(g, ", i32 "); I(g, line); S(g, ")"); Ln(g);
+  Ins(g, "unreachable"); Ln(g);
+  Place(g, Label(g))
+end Trap;
+
+(*@ purpose: Проверка времени выполнения: если значение i1 ok ложно -- ловушка kind в строке
+      line; затем продолжение в новом блоке.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (ok >= 1) & (ok <= g.temps)
+    pre 22: (kind >= 1) & (line >= 0)
+    modifies: g^, g.out^
+    example: Check(g, t, TrapIndex, 7) -- проверка индекса в строке 7
+*)
+procedure Check*(g: Gen; ok, kind, line: integer);
+  var yes, no: integer;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((ok >= 1) & (ok <= g.temps), 21);
+  assert((kind >= 1) & (line >= 0), 22);
+  yes := Label(g); no := Label(g);
+  CondBr(g, ok, yes, no);
+  Place(g, no);
+  Ins(g, "call void @okc_trap(i32 "); I(g, kind);
+  S(g, ", i32 0, ptr @"); IrBuf.Char(g.out, 22X); S(g, g.modName); S(g, ".%name");
+  IrBuf.Char(g.out, 22X); S(g, ", i32 "); I(g, line); S(g, ")"); Ln(g);
+  Ins(g, "unreachable"); Ln(g);
+  Place(g, yes)
+end Check;
+
+(*@ purpose: Строка узла n (для ловушек).
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: Ast.IsNode(g.c.tree, n)
+    modifies: -
+    example: для узла в строке 5 результат 5
+*)
+procedure Line*(g: Gen; n: integer): integer;
+  var result: integer;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert(Ast.IsNode(g.c.tree, n), 21);
+  result := Ast.Line(g.c.tree, n);
+  return result
+end Line;
+
+(*@ purpose: Временное значение типа t с константой v (целое, знак, boolean, множество):
+      %t.k = bitcast T v to T.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (t >= 1) & (t < Types.Count(g.c.types)) & IrType.IsScalar(g.c.types, t)
+    post 60: result = g.temps
+    modifies: g^, g.out^
+    example: Const(g, Types.TInt, 42) дописывает %t.1 = bitcast i32 42 to i32
+*)
+procedure Const*(g: Gen; t: integer; v: longint): integer;
+  var result, k: integer;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((t >= 1) & (t < Types.Count(g.c.types)) & IrType.IsScalar(g.c.types, t), 21);
+  result := Temp(g); k := Types.Kind(g.c.types, t);
+  Def(g, result); S(g, "bitcast "); V(g, t); S(g, " ");
+  if k = Types.TBool then
+    if v # 0 then S(g, "true") else S(g, "false") end
+  elsif (k = Types.TNil) or (k = Types.KPointer) or (k = Types.KProc) then S(g, "null")
+  elsif k = Types.TChar then I(g, v mod 256)
+  elsif k = Types.TSet then I(g, v - (v div 2147483648) * 4294967296)
+  else I(g, v)
+  end;
+  S(g, " to "); V(g, t); Ln(g);
+  assert(result = g.temps, 60);
+  return result
+end Const;
+
+end IrCtx.

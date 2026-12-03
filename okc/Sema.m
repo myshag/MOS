@@ -29,6 +29,8 @@ type
     diags: array MaxUnits of Diag.List;
     names: array MaxUnits of Name;
     state: array MaxUnits of integer;
+    order: array MaxUnits of integer;   (* номера проверенных единиц в порядке проверки *)
+    norder: integer;
     std: Diag.List;
     done: boolean
   end;
@@ -66,7 +68,7 @@ procedure New*(): Sema;
   var result: Sema; i: integer; buf: array StdText.MaxText of char;
 begin
   new(result);
-  result.count := 0; result.std := Diag.New(); result.done := false;
+  result.count := 0; result.std := Diag.New(); result.done := false; result.norder := 0;
   for i := 0 to StdText.Count - 1 do
     StdText.Get(i, buf);
     Put(result, Unit.Parse(buf), result.std)
@@ -167,7 +169,8 @@ begin
     if s.state[i] = Pending then st := Status(s, i) else st := Wait end;
     if st = Ready then
       Unit.Check(s.units[i], proto, registry, s.diags[i]);
-      s.state[i] := Checked; progress := true
+      s.state[i] := Checked; progress := true;
+      s.order[s.norder] := i; inc(s.norder)
     elsif st = Skip then s.state[i] := Skipped; progress := true
     end
   end
@@ -214,6 +217,54 @@ begin
   end;
   assert(PendingCount(s) = 0, 60)
 end Run;
+
+(*@ purpose: Число проверенных единиц (вместе со стандартными).
+    pre 20: Valid(s)
+    post 60: (result >= 0) & (result <= s.count)
+    modifies: -
+    example: после Run программы из двух модулей без ошибок -- StdText.Count + 2
+*)
+procedure OrderCount*(s: Sema): integer;
+  var result: integer;
+begin
+  assert(Valid(s), 20);
+  result := s.norder;
+  assert((result >= 0) & (result <= s.count), 60);
+  return result
+end OrderCount;
+
+(*@ purpose: k-я проверенная единица в порядке проверки (импортируемые -- раньше).
+    pre 20: Valid(s)
+    pre 21: (k >= 0) & (k < OrderCount(s))
+    post 60: Unit.Checked(result)
+    modifies: -
+    example: Ordered(s, 0) -- первая проверенная единица
+*)
+procedure Ordered*(s: Sema; k: integer): Unit.Unit;
+  var result: Unit.Unit;
+begin
+  assert(Valid(s), 20);
+  assert((k >= 0) & (k < OrderCount(s)), 21);
+  result := s.units[s.order[k]];
+  assert(Unit.Checked(result), 60);
+  return result
+end Ordered;
+
+(*@ purpose: k-я проверенная единица -- стандартный интерфейс (не генерируется, реализован в
+      рантайме).
+    pre 20: Valid(s)
+    pre 21: (k >= 0) & (k < OrderCount(s))
+    modifies: -
+    example: IsStd(s, k) для модуля Out -- истина
+*)
+procedure IsStd*(s: Sema; k: integer): boolean;
+  var result: boolean;
+begin
+  assert(Valid(s), 20);
+  assert((k >= 0) & (k < OrderCount(s)), 21);
+  result := s.order[k] < StdText.Count;
+  return result
+end IsStd;
 
 (*@ purpose: Число ошибок в стандартных интерфейсах (не 0 -- ошибка okc).
     pre 20: Valid(s)

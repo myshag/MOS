@@ -20,6 +20,7 @@ type
     tree: Ast.Tree;
     root: integer;       (* узел NModule; NoNode при ошибке разбора *)
     name: array NameLen of char;
+    ctx: CheckCtx.Ctx;   (* контекст проверки; nil до Check *)
     failed: boolean
   end;
 
@@ -68,6 +69,7 @@ begin
   d := Diag.New();
   p := PState.New(text, result.tree, d);
   result.root := ParseDecl.Module(p);
+  result.ctx := nil;
   result.failed := PState.Failed(p) or (Diag.Errors(d) > 0)
     or ~Ast.IsNode(result.tree, result.root);
   if result.failed then result.root := Ast.NoNode end;
@@ -180,8 +182,50 @@ begin
   assert(Valid(u) & ~Failed(u), 20);
   assert((proto # nil) & (d # nil) & (registry >= 1), 21);
   c := CheckCtx.Share(proto, u.tree, d);
-  CheckDecl.Module(c, u.root, registry)
+  CheckDecl.Module(c, u.root, registry);
+  u.ctx := c
 end Check;
+
+(*@ purpose: Единица проверена (вызван Check).
+    pre 20: Valid(u)
+    modifies: -
+    example: Checked(Parse("module M; end M.")) = false
+*)
+procedure Checked*(u: Unit): boolean;
+  var result: boolean;
+begin
+  assert(Valid(u), 20);
+  result := u.ctx # nil;
+  return result
+end Checked;
+
+(*@ purpose: Контекст проверки единицы (дерево, семантика, таблицы) для генерации кода.
+    pre 20: Valid(u) & Checked(u)
+    post 60: result # nil
+    modifies: -
+    example: Ctx(u).tree -- дерево модуля
+*)
+procedure Ctx*(u: Unit): CheckCtx.Ctx;
+  var result: CheckCtx.Ctx;
+begin
+  assert(Valid(u) & Checked(u), 20);
+  result := u.ctx;
+  assert(result # nil, 60);
+  return result
+end Ctx;
+
+(*@ purpose: Корневой узел NModule единицы.
+    pre 20: Valid(u) & ~Failed(u)
+    modifies: -
+    example: Ast.Kind(Ctx(u).tree, Root(u)) = Ast.NModule
+*)
+procedure Root*(u: Unit): integer;
+  var result: integer;
+begin
+  assert(Valid(u) & ~Failed(u), 20);
+  result := u.root;
+  return result
+end Root;
 
 (*@ purpose: Сообщить об ошибке msg модуля в d (на позиции имени модуля).
     pre 20: Valid(u) & ~Failed(u)
