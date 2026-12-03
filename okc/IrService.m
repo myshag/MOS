@@ -412,6 +412,7 @@ begin
       args[k] := Load(g, t, args[k])
     end
   end;
+  IrCtx.Ins(g, "store i32 15, ptr @okc_svc_entry"); IrCtx.Ln(g);   (* IrCtx.TrapPre, V-6 *)
   r := 0;
   if rt = Types.NoType then IrCtx.Ins(g, "call void ")
   else r := IrCtx.Temp(g); IrCtx.Def(g, r); IrCtx.S(g, "call "); IrCtx.V(g, rt); IrCtx.S(g, " ")

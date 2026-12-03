@@ -408,6 +408,16 @@ void *okc_accept(const Contract *c, const char *s, long n, const char *mod, int 
    соединения (у клиента). Запрос и ответ -- один и тот же блок обменной кучи с параметрами
    процедуры: сервер выполняет процедуру прямо над ним и посылает его обратно. */
 
+int okc_svc_entry;             /* 15: процедуру сервиса вызывает сервер по запросу (V-6) */
+static jmp_buf *svc_jump;      /* куда вернуться при нарушении предусловия запроса */
+static int svc_code, svc_line;
+static const char *svc_mod;
+
+/* okc_trap: нарушено предусловие процедуры сервиса, вызванной по запросу клиента. */
+static void svc_fault(int code, const char *mod, int line) {
+  if (svc_jump) { svc_code = code; svc_mod = mod; svc_line = line; longjmp(*svc_jump, 1); }
+}
+
 typedef struct Service {
   Contract c;
   const char *path;
@@ -424,7 +434,16 @@ void *okc_svc_call(Service *sv, int i, void *m, const char *mod, int line) {
   if (sv->conn == NULL) { okc_dispose(m); return NULL; }
   okc_send(sv->conn, i, m, mod, line);
   r = okc_receive(sv->conn, sv->nprocs + i, mod, line);
-  if (r == NULL) { okc_close(sv->conn); sv->conn = NULL; }
+  if (r == NULL) {   /* V-6: сервер мог закрыть канал из-за нарушенного предусловия */
+    static char fmod[32];
+    Chan *ch = ((End *) sv->conn)->ch;
+    int code, fline;
+    x_lock();
+    code = ch->fcode; fline = ch->fline; memcpy(fmod, ch->fmod, sizeof fmod);
+    x_unlock();
+    okc_close(sv->conn); sv->conn = NULL;
+    if (code != 0) okc_trap(1, code, fmod, fline);
+  }
   return r;
 }
 
@@ -473,9 +492,22 @@ void okc_svc_serve(Service *sv) {
       wake_end(&ch->end[d]);
       next = found + 1;
       x_unlock();
-      sv->dispatch(i, p);
-      okc_send(e, sv->nprocs + i, p, "", 0);
-      x_lock();
+      jmp_buf jb;
+      if (setjmp(jb) == 0) {
+        svc_jump = &jb;
+        sv->dispatch(i, p);
+        svc_jump = NULL;
+        okc_send(e, sv->nprocs + i, p, "", 0);
+        x_lock();
+      } else {   /* V-6: клиент нарушил предусловие -- закрыть разговор, ловушка у клиента */
+        svc_jump = NULL;
+        x_lock();
+        ch->fcode = svc_code; ch->fline = svc_line;
+        strncpy(ch->fmod, svc_mod, sizeof ch->fmod - 1);
+        x_walk(p, 1, 0);
+        x_close(e);
+        for (int k = 0; k < ncl; k++) if (cl[k] == e) { cl[k] = cl[--ncl]; break; }
+      }
       continue;
     }
     if (!xs->multi && task_live == 0 && ncl == 0) break;   /* клиентов не будет */

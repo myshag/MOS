@@ -182,6 +182,26 @@ begin
   IrBuf.Move(prog, g.out)
 end Declare;
 
+(*@ purpose: Начало процедуры сервиса в программе сервера (V-6): если её вызвал сервер по
+      запросу клиента (@okc_svc_entry = TrapPre), нарушение её предусловий -- ловушка
+      TrapPre, иначе обычная; признак сбрасывается, чтобы вложенные вызовы были обычными.
+    pre 20: (g # nil) & (g.c # nil)
+    post 60: g.preKind >= 1
+    modifies: g^, g.out^
+    example: %t.1 = load i32, ptr @okc_svc_entry; ...; %t.2 = or i32 %t.1, 1
+*)
+procedure Entry(g: IrCtx.Gen);
+  var k: integer;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  k := IrCtx.Temp(g);
+  IrCtx.Def(g, k); IrCtx.S(g, "load i32, ptr @okc_svc_entry"); IrCtx.Ln(g);
+  IrCtx.Ins(g, "store i32 0, ptr @okc_svc_entry"); IrCtx.Ln(g);
+  g.preKind := IrCtx.Temp(g);
+  IrCtx.Def(g, g.preKind); IrCtx.S(g, "or i32 "); IrCtx.T(g, k); IrCtx.S(g, ", 1"); IrCtx.Ln(g);
+  assert(g.preKind >= 1, 60)
+end Entry;
+
 (*@ purpose: Функция процедуры n: параметры, локальные переменные, тело.
     pre 20: (g # nil) & (g.c # nil) & (prog # nil)
     pre 21: Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NProcDecl)
@@ -197,6 +217,7 @@ begin
   assert((IrCtx.ObjOf(g, n) >= 1) & (IrCtx.TypeOf(g, n) >= 1), 22);
   Begin(g, IrNode.ResultOf(g, IrCtx.TypeOf(g, n)));
   Header(g, n, false); IrBuf.Move(prog, g.out);
+  if g.serving & (Ast.Val(g.c.tree, n) = 1) then Entry(g) end;
   p := Ast.Child(g.c.tree, n, 0);
   (*@ invariant -: параметры-значения до p скопированы
       variant: n - p
@@ -222,7 +243,7 @@ begin
   g.proc := n;
   IrStmt.Seq(g, n, Ast.Child(g.c.tree, n, 3));
   Finish(g, prog, IrCtx.Line(g, n));
-  g.proc := 0
+  g.proc := 0; g.preKind := 0
 end Proc;
 
 (*@ purpose: Закончить тело модуля root: операторы тела и конец функции (заголовок и

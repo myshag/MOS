@@ -11,6 +11,7 @@
 #include <time.h>
 #include <ucontext.h>
 #include <sys/mman.h>
+#include <setjmp.h>
 
 #define EXPORT(name) __asm__(name)
 
@@ -27,9 +28,11 @@ void GC_set_stackbottom(void *, const struct GC_stack_base *);
 /* ---------- ошибки времени выполнения ---------- */
 
 static void x_trap_unlock(void);
+static void svc_fault(int code, const char *mod, int line);
 
 void okc_trap(int kind, int code, const char *mod, int line) __attribute__((noreturn));
 void okc_trap(int kind, int code, const char *mod, int line) {
+  if (kind == 15) { svc_fault(code, mod, line); kind = 1; }   /* предусловие сервиса (V-6) */
   x_trap_unlock();
   fflush(stdout);
   switch (kind) {

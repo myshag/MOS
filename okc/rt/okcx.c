@@ -73,6 +73,8 @@ typedef struct Chan {
   End end[2];
   Msg q[2][QUEUE_CAP];
   int head[2], count[2];
+  int fcode, fline;            /* V-6: сервер закрыл канал, потому что клиент нарушил */
+  char fmod[32];               /* предусловие code в строке line модуля mod */
   int next[];
 } Chan;
 

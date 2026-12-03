@@ -52,8 +52,10 @@ begin
     elsif Sema.IsService(s, k) & (k < g.nmods - 1) then
       IrModule.Module(g, Unit.Root(u), IrModule.Stub, prog); IrService.Client(g, Unit.Root(u), prog)
     else
+      g.serving := Sema.IsService(s, k);
       IrModule.Module(g, Unit.Root(u), IrModule.Plain, prog);
-      if Sema.IsService(s, k) then IrService.Server(g, Unit.Root(u), prog) end
+      if g.serving then IrService.Server(g, Unit.Root(u), prog) end;
+      g.serving := false
     end
   end;
   IrBuf.Str(prog, "define void @okc_main() {"); IrBuf.Ln(prog);

@@ -22,6 +22,7 @@ const
   (* виды ловушек (docs/IR.md, раздел 6) *)
   TrapAssert* = 1; TrapIndex* = 2; TrapNil* = 3; TrapDiv* = 4; TrapCase* = 5;
   TrapNoReturn* = 9; TrapSlot* = 10; TrapLost* = 11;
+  TrapPre* = 15;       (* нарушено предусловие процедуры сервиса, вызванной клиентом (V-6) *)
   MaxLayouts* = 1024;  (* наибольшее число раскладок линейных указателей в программе *)
   MaxContracts* = 256; (* наибольшее число контрактов с описателем в программе *)
 
@@ -45,7 +46,9 @@ type
     layouts*: array MaxLayouts of integer;   (* (IrLayout) *)
     ncontracts*: integer;               (* контракты с выведенным описателем (IrLayout) *)
     contracts*: array MaxContracts of integer;
-    held*: IrBuf.Buf                    (* основной вывод на время Divert; иначе nil *)
+    held*: IrBuf.Buf;                   (* основной вывод на время Divert; иначе nil *)
+    serving*: boolean;                  (* модуль -- корень-сервис (сервер) *)
+    preKind*: integer                   (* временное с видом ловушки предусловий; 0 -- нет *)
   end;
 
 (*@ purpose: Новое состояние без модуля.
@@ -62,7 +65,7 @@ begin
   result.modName[0] := 0X;
   result.temps := 0; result.labels := 0; result.strings := 0; result.resType := Types.NoType;
   result.nmods := 0; result.proc := 0; result.nlayouts := 0;
-  result.ncontracts := 0; result.held := nil;
+  result.ncontracts := 0; result.held := nil; result.serving := false; result.preKind := 0;
   assert((result # nil) & (result.c = nil) & (result.temps = 0), 60);
   return result
 end New;
@@ -328,7 +331,8 @@ begin
   Term(g)
 end CondBr;
 
-(*@ purpose: Дописать вызов @okc_trap с видом kind, кодом code и строкой line и unreachable.
+(*@ purpose: Дописать вызов @okc_trap с видом kind, кодом code и строкой line и unreachable;
+      у предусловия процедуры сервера вид -- временное g.preKind (V-6).
     pre 20: (g # nil) & (g.c # nil)
     pre 21: (kind >= 1) & (line >= 0)
     modifies: g.out^
@@ -337,7 +341,11 @@ procedure CallTrap(g: Gen; kind, code, line: integer);
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert((kind >= 1) & (line >= 0), 21);
-  Ins(g, "call void @okc_trap(i32 "); I(g, kind); S(g, ", i32 "); I(g, code);
+  Ins(g, "call void @okc_trap(i32 ");
+  if (kind = TrapAssert) & (code >= 20) & (code < 60) & (g.preKind > 0) then T(g, g.preKind)
+  else I(g, kind)
+  end;
+  S(g, ", i32 "); I(g, code);
   S(g, ", ptr @"); IrBuf.Char(g.out, 22X); S(g, g.modName); S(g, ".%name");
   IrBuf.Char(g.out, 22X); S(g, ", i32 "); I(g, line); S(g, ")"); Ln(g);
   Ins(g, "unreachable"); Ln(g)

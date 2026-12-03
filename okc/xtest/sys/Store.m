@@ -47,6 +47,7 @@ end Find;
 
 (*@ purpose: Запомнить value под ключом key.
     pre 20: Valid()
+    pre 21: value >= 0
     modifies: keys, vals, n, err
     example: Put("a", 1, err) -- err = ok
 *)
@@ -54,6 +55,7 @@ procedure Put*(key: Key; value: integer; var err: integer);
   var i: integer;
 begin
   assert(Valid(), 20);
+  assert(value >= 0, 21);
   i := Find(key); err := ok;
   if i >= 0 then vals[i] := value
   elsif n < Max then keys[n] := key; vals[n] := value; inc(n)
