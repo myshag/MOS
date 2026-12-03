@@ -99,5 +99,5 @@ align 4096
 pml4: resb 4096
 pdpt: resb 4096
 pd:   resb 4096
-stack: resb 262144
+stack: resb 8388608           ; 8 МиБ, как ulimit -s на Linux: тестам okc нужно > 384 КиБ
 stack_top:

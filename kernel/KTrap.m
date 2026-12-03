@@ -84,14 +84,14 @@ end Message;
       строка с 0X по адресу name.
     symbol: okc_trap
     modifies: io
-    example: Runtime error: array bound error on line 12 in name M
+    example: Runtime error: array bound error on line 12 in module M
 *)
 procedure Trap*(kind, code: integer; name: longint; line: integer);
   var c: longint;
 begin
   Message(kind, code);
   if (kind # 6) & (kind # 7) & (kind <= 14) & (Machine.Get8(name) # 0) then
-    Str(" on line "); Num(line); Str(" in name "); c := name;
+    Str(" on line "); Num(line); Str(" in module "); c := name;
     (*@ invariant -: выведены знаки имени до адреса c
         variant: name + 256 - c
     *)
