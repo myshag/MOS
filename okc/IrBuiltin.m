@@ -106,7 +106,8 @@ begin
 end Assert;
 
 (*@ purpose: new(p[, len0, ...]): выделить память и записать адрес в место p; у открытого
-      массива -- заголовок с длинами (отрицательная длина -- ловушка индекса); линейный
+      массива -- заголовок с длинами (отрицательная длина -- ловушка индекса); обычный
+      указатель -- в куче сборщика (@okc_gcnew с описателем типа и корнями @okc.gc); линейный
       указатель -- в обменной куче (IrChan.Make), проверяемое место должно быть пусто.
     pre 20: (g # nil) & (g.c # nil)
     pre 21: Ast.IsNode(g.c.tree, n) & (count >= 1) & (count <= len(args))
@@ -139,8 +140,8 @@ begin
   if isLinear then p := IrChan.Make(g, n, args[0], bytes)
   else
     p := IrCtx.Temp(g);
-    IrCtx.Def(g, p); IrCtx.S(g, "call ptr @okc_new(i64 "); IrCtx.T(g, bytes); IrCtx.S(g, ")");
-    IrCtx.Ln(g)
+    IrCtx.Def(g, p); IrCtx.S(g, "call ptr @okc_gcnew(i64 "); IrCtx.T(g, bytes);
+    IrCtx.S(g, ", ptr "); IrLoc.Desc(g, bt); IrCtx.S(g, ", ptr @okc.gc)"); IrCtx.Ln(g)
   end;
   for k := 1 to count - 1 do
     q := IrCtx.Temp(g);

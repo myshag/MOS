@@ -368,6 +368,7 @@ begin
   if rt # Types.NoType then v := Load(g, rt, Field(g, sig, r, Types.MemberCount(g.c.types, sig)))
   end;
   IrCtx.Ins(g, "call void @okc_dispose(ptr "); IrCtx.T(g, r); IrCtx.S(g, ")"); IrCtx.Ln(g);
+  IrCtx.Pop(g);
   if rt = Types.NoType then IrCtx.Ins(g, "ret void")
   else IrCtx.Ins(g, "ret "); IrCtx.V(g, rt); IrCtx.S(g, " "); IrCtx.T(g, v)
   end;
@@ -376,6 +377,7 @@ begin
     IrCtx.Ins(g, "store i32 "); IrCtx.I(g, unavail); IrCtx.S(g, ", ptr %v."); IrCtx.I(g, err);
     IrCtx.Ln(g)
   end;
+  IrCtx.Pop(g);
   if rt = Types.NoType then IrCtx.Ins(g, "ret void")
   else IrCtx.Ins(g, "ret "); IrCtx.V(g, rt); IrCtx.S(g, " zeroinitializer")
   end;
@@ -469,7 +471,7 @@ begin
   end;
   IrCtx.S(g, " ]"); IrCtx.Ln(g); IrCtx.Term(g);
   for i := 0 to n - 1 do
-    IrCtx.Place(g, labels[i]); Call(g, procs[i]);
+    IrCtx.Place(g, labels[i]); Call(g, procs[i]); IrCtx.Pop(g);
     IrCtx.Ins(g, "ret void"); IrCtx.Ln(g); IrCtx.Term(g)
   end;
   IrCtx.Place(g, other);
@@ -545,7 +547,7 @@ procedure State*(g: IrCtx.Gen; root: integer; prog: IrBuf.Buf): longint;
 begin
   assert((g # nil) & (g.c # nil) & (prog # nil), 20);
   assert(Ast.IsNode(g.c.tree, root) & (Ast.Kind(g.c.tree, root) = Ast.NModule), 21);
-  IrProc.Begin(g, 0);
+  IrProc.Begin(g, 0); g.gcOn := false;   (* без кадра: функция не выделяет память *)
   IrCtx.S(g, "define internal ptr "); Sym(g, "state"); IrCtx.S(g, "(ptr %b.0, i32 %op) {");
   IrCtx.Ln(g); IrBuf.Move(prog, g.out);
   IrCtx.Ins(g, "%save = icmp eq i32 %op, 1"); IrCtx.Ln(g);

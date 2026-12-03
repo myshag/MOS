@@ -7,11 +7,13 @@
       %v.o (alloca или сам аргумент-адрес), длины открытого параметра -- аргументы %v.o.lK.
       Глобальная переменная -- @"M.x". Указатель на открытый массив указывает на заголовок из
       i64-длин размерностей, за которым идут элементы (docs/IR.md, раздел 3). Проверки
-      индекса и nil вызывают ловушки IrCtx.
+      индекса и nil вызывают ловушки IrCtx. Загруженный указатель для сборщика сразу
+      сохраняется в ячейку кадра теневого стека (IrGc.Keep): объект жив, пока значение
+      используется, даже если место, откуда оно взято, изменит вызванная процедура.
 *)
 module IrLoc;
 
-import IrCtx, IrType, Names, Symbols, Types;
+import IrBuf, IrCtx, IrGc, IrType, Names, Symbols, Types;
 
 const
   MaxDims* = 8;    (* наибольшее число открытых размерностей *)
@@ -241,7 +243,7 @@ begin
   raw := IrCtx.Temp(g);
   IrCtx.Def(g, raw); IrCtx.S(g, "load "); IrCtx.M(g, l.ty); IrCtx.S(g, ", ptr ");
   IrCtx.T(g, l.addr); IrCtx.Ln(g);
-  result := raw;
+  result := raw; IrGc.Keep(g, raw, l.ty);
   if Types.Kind(g.c.types, l.ty) = Types.TBool then
     result := IrCtx.Temp(g);
     IrCtx.Def(g, result); IrCtx.S(g, "trunc i8 "); IrCtx.T(g, raw); IrCtx.S(g, " to i1");
@@ -375,5 +377,66 @@ begin
   end;
   l.addr := a; l.ty := Types.Base(g.c.types, l.ty)
 end Index;
+
+(*@ purpose: Сохранить значение v типа t в ячейку кадра, если это указатель для сборщика.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (v >= 1) & (v <= g.temps)
+    modifies: g^, g.out^
+    example: Keep(g, результат вызова, P)
+*)
+procedure Keep*(g: IrCtx.Gen; v, t: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((v >= 1) & (v <= g.temps), 21);
+  IrGc.Keep(g, v, t)
+end Keep;
+
+(*@ purpose: Внести переменную %v.o типа t (count элементов: временное i64; 0 -- один) в кадр
+      теневого стека, если в ней есть указатели (IrGc.Var).
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (o >= 1) & (t >= 1) & (count >= 0)
+    modifies: g^, g.out^, g.glob^
+    example: Root(g, 7, P, 0) для var q: P
+*)
+procedure Root*(g: IrCtx.Gen; o, t, count: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((o >= 1) & (t >= 1) & (count >= 0), 21);
+  IrGc.Var(g, o, t, count)
+end Root;
+
+(*@ purpose: Дописать в вывод описатель типа t для сборщика (ptr @okc.gc.t или null).
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (t >= 1) & (t < Types.Count(g.c.types))
+    modifies: g^, g.out^, g.glob^
+    example: new(p) -- call ptr @okc_gcnew(i64 16, ptr @okc.gc.9, ptr @okc.gc)
+*)
+procedure Desc*(g: IrCtx.Gen; t: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((t >= 1) & (t < Types.Count(g.c.types)), 21);
+  IrGc.Desc(g, g.out, t)
+end Desc;
+
+(*@ purpose: Внести глобальную переменную o типа t в таблицу корней (g.roots), если в ней
+      есть указатели.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (o >= 1) & (t >= 1) & (t < Types.Count(g.c.types))
+    modifies: g^, g.roots^, g.glob^
+    example: var root: P -- { ptr, ptr, i64 } { ptr @"M.root", ptr @okc.gc.5, i64 1 }
+*)
+procedure GlobalRoot*(g: IrCtx.Gen; o, t: integer);
+  var save: IrBuf.Buf;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((o >= 1) & (t >= 1) & (t < Types.Count(g.c.types)), 21);
+  if IrGc.HasPtr(g, t) then
+    save := g.out; g.out := g.roots;
+    if g.nroots > 0 then IrCtx.S(g, ", ") end;
+    IrCtx.S(g, "{ ptr, ptr, i64 } { ptr "); Global(g, o); IrCtx.S(g, ", ptr ");
+    IrGc.Desc(g, g.roots, t); IrCtx.S(g, ", i64 1 }");
+    g.out := save; inc(g.nroots)
+  end
+end GlobalRoot;
 
 end IrLoc.

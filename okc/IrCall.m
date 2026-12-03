@@ -100,6 +100,7 @@ begin
     IrCtx.T(g, a.tmp[k])
   end;
   IrCtx.S(g, ")"); IrCtx.Ln(g);
+  if result # 0 then IrLoc.Keep(g, result, Types.Base(g.c.types, sig)) end;
   assert((result = 0) = (Types.Base(g.c.types, sig) = Types.NoType), 60);
   return result
 end Emit;

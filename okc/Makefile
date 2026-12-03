@@ -92,7 +92,7 @@ $(BUILD)/IrTypeTest: Types.m IrBuf.m IrType.m IrTypeTest.m | $(BUILD)
 $(BUILD)/IrPreludeTest: Types.m IrBuf.m IrType.m IrPrelude.m IrPreludeTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o IrPreludeTest $(addprefix ../,$^)
 
-OKC_SRC = Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckChan.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckContract.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckTask.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckLinear.m CheckBody.m RtSym.m ModKind.m CheckSystem.m CheckService.m CheckDecl.m StdText.m Unit.m Sema.m AstShow.m LintContract.m LintTask.m LintService.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m IrBuf.m IrType.m IrPrelude.m IrCtx.m IrLoc.m IrOps.m IrLit.m IrShare.m IrCall.m IrNode.m IrLinear.m IrLayout.m IrChan.m IrBuiltin.m IrExpr.m IrTask.m IrSimple.m IrStmt.m IrProc.m IrModule.m IrService.m IrSystem.m IrProgram.m OkcIo.m Okc.m
+OKC_SRC = Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckChan.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckContract.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckTask.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckLinear.m CheckBody.m RtSym.m ModKind.m CheckSystem.m CheckService.m CheckDecl.m StdText.m Unit.m Sema.m AstShow.m LintContract.m LintTask.m LintService.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m IrBuf.m IrType.m IrPrelude.m IrCtx.m IrGc.m IrLoc.m IrOps.m IrLit.m IrShare.m IrCall.m IrNode.m IrLinear.m IrLayout.m IrChan.m IrBuiltin.m IrExpr.m IrTask.m IrSimple.m IrStmt.m IrProc.m IrModule.m IrService.m IrSystem.m IrProgram.m OkcIo.m Okc.m
 
 # Чистые стандартные модули на Обероне-К: заменяют реализации рантайма C.
 STD = std/Strings.m std/Bit.m std/Conv.m
@@ -114,13 +114,19 @@ $(BUILD)/okcsys: rt/okcsys.c rt/okcx.c rt/okcnet.c | $(BUILD)
 	clang -O2 -Wall -Wno-unused-function -o $@ rt/okcsys.c
 
 # Раскрутка: okc, собранный okc (со стандартными модулями std/*.m), даёт тот же IR, что okc,
-# собранный obc.
+# собранный obc; так же -- okc, у которого память ведёт точный сборщик kernel/KGc.m вместо
+# Boehm GC.
 bootstrap: $(BUILD)/okc
 	$(BUILD)/okc build $(BUILD)/okc1.ll $(OKC_SRC) $(STD)
 	clang -O2 -w $(BUILD)/okc1.ll rt/okcrt.c -l:libgc.so.1 -lm -o $(BUILD)/okc1
 	$(BUILD)/okc1 build $(BUILD)/okc2.ll $(OKC_SRC) $(STD)
 	cmp $(BUILD)/okc1.ll $(BUILD)/okc2.ll
 	@echo "bootstrap: okc1.ll = okc2.ll"
+	$(BUILD)/okc build $(BUILD)/okcgc.ll ../kernel/KGc.m xtest/gc/KMem.m $(OKC_SRC) $(STD)
+	clang -O2 -w $(BUILD)/okcgc.ll rt/okcrt.c -l:libgc.so.1 -lm -o $(BUILD)/okcgc
+	$(BUILD)/okcgc build $(BUILD)/okc3.ll $(OKC_SRC) $(STD)
+	cmp $(BUILD)/okc1.ll $(BUILD)/okc3.ll
+	@echo "bootstrap: okc with the precise collector (kernel/KGc.m) gives the same okc1.ll"
 
 # Замеры для docs/CPU.md (раздел 11): цена проверок (okc компилирует сам себя без проверок
 # разных видов; время и, если есть valgrind, число инструкций) и обмен сообщениями задач и
@@ -136,6 +142,7 @@ lint: $(BUILD)/okc
 	$(BUILD)/okc check std/Strings.m std/Deploy.m xtest/deploy/*.m
 	$(BUILD)/okc check xtest/low/*.m
 	$(BUILD)/okc check bench/*.m
+	$(BUILD)/okc check ../kernel/KGc.m ../kernel/KXHeap.m xtest/gc/*.m
 	$(BUILD)/okc check ../kernel/*.m ../kernel/test/*.m
 
 # Каждый тест запускается отдельно, чтобы был виден результат всех.

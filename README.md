@@ -5,7 +5,7 @@
 
 - [`docs/SPEC.md`](docs/SPEC.md) — спецификация: язык, контракты, процесс.
 - [`docs/PROCESSES.md`](docs/PROCESSES.md) — процессы, каналы, сервисы, развёртывание.
-- [`docs/KERNEL.md`](docs/KERNEL.md) — ядро ОС на Обероне-К без C (шаги 1–2 сделаны: вид `system`, `Machine`, `symbol`; первая загрузка, тесты проходят в QEMU).
+- [`docs/KERNEL.md`](docs/KERNEL.md) — ядро ОС на Обероне-К без C (шаги 1–2 сделаны: вид `system`, `Machine`, `symbol`; первая загрузка, тесты проходят в QEMU; точный сборщик мусора `kernel/KGc.m` и обменная куча `kernel/KXHeap.m` проверены на Linux и в QEMU).
 - [`docs/CPU.md`](docs/CPU.md) — мозговой штурм: процессор под Оберон-К (цена проверок, расширение RISC-V, транспьютер на ПЛИС и в кремнии).
 - [`docs/LLM-CARD.md`](docs/LLM-CARD.md) — краткая памятка для вставки в запрос к модели.
 - [`examples/`](examples/) — эталонные модули и тесты.

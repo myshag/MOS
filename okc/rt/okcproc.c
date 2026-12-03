@@ -216,8 +216,9 @@ static void wait_end(End *x, const char *mod, int line) {
   x->wtask = NULL;
 }
 
-/* Новый обнулённый объект обменной кучи из size байт с раскладкой d. */
-void *okc_xnew(long size, XLayoutIR *d) {
+/* Новый обнулённый объект обменной кучи из size байт с раскладкой d. okc_xnew и okc_dispose
+   слабые: программа без каналов может дать свои (обменная куча ядра kernel/KXHeap.m). */
+__attribute__((weak)) void *okc_xnew(long size, XLayoutIR *d) {
   XHead *h;
   x_lock();
   if (d->cache == 0) d->cache = x_intern(d) + 1;
@@ -230,7 +231,7 @@ void *okc_xnew(long size, XLayoutIR *d) {
 }
 
 /* Освободить объект p со всем, чем он владеет; концы каналов в нём закрыть. */
-void okc_dispose(void *p) {
+__attribute__((weak)) void okc_dispose(void *p) {
   if (p == NULL) return;
   x_lock(); x_flush(); x_walk(p, 1, 0); x_unlock();
 }
