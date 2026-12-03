@@ -1,0 +1,5 @@
+FloodServer /svc/sum
+net:export:PORT:/svc/sum
+&
+net:import:127.0.0.1:PORT /svc/sum
+FloodClient

@@ -69,7 +69,7 @@ typedef struct Msg { int idx; void *p; } Msg;
 
 typedef struct Chan {
   long fp;
-  int nmsgs, state;
+  int nstates, nmsgs, state;
   End end[2];
   Msg q[2][QUEUE_CAP];
   int head[2], count[2];
@@ -263,7 +263,7 @@ static void x_close(End *x) {
 static Chan *x_channel(const Contract *c) {
   long n = (long) c->nstates * c->nmsgs;
   Chan *ch = (Chan *) (x_alloc(sizeof(Chan) + n * sizeof(int), XCHAN) + 1);
-  ch->fp = c->fp; ch->nmsgs = c->nmsgs;
+  ch->fp = c->fp; ch->nstates = c->nstates; ch->nmsgs = c->nmsgs;
   memcpy(ch->next, c->next, n * sizeof(int));
   for (int k = 0; k < 2; k++) {
     ch->end[k].ch = ch; ch->end[k].side = k; ch->end[k].open = 1; ch->end[k].owner = me;

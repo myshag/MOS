@@ -110,7 +110,7 @@ e2e: $(BUILD)/okc
 	sh xtest.sh $(BUILD)/okc
 
 # Пускач системы процессов (docs/IR.md, раздел 8).
-$(BUILD)/okcsys: rt/okcsys.c rt/okcx.c | $(BUILD)
+$(BUILD)/okcsys: rt/okcsys.c rt/okcx.c rt/okcnet.c | $(BUILD)
 	clang -O2 -Wall -Wno-unused-function -o $@ rt/okcsys.c
 
 # Раскрутка: okc, собранный okc (со стандартными модулями std/*.m), даёт тот же IR, что okc,

@@ -29,12 +29,13 @@ void okc_trap(int kind, int code, const char *mod, int line) {
 }
 
 #include "okcx.c"
+#include "okcnet.c"
 
 static void on_child(int sig) { (void) sig; x_event(); }
 
 /* Привязать имена списка s (через запятую) к процессу k; +имя -- k станет наследником
    сервера имени (D-5): заберёт имя вместе с его состоянием и разговорами. */
-static void bind(char *s, int k) {
+static void bind_names(char *s, int k) {
   char *t;
   for (t = strtok(s, ","); t; t = strtok(NULL, ","))
     if (t[0] == '+') x_name(t + 1, strlen(t + 1), 1)->heir = k;
@@ -79,9 +80,11 @@ int main(int argc, char **argv) {
   if (b != XBASE) { perror("okcsys"); return 2; }
   x_setup(b, 1);
   me = 0; xs->nprocs = argc - 1;
+  char *spec[XPROCS + 1];
   for (int k = 1; k < argc; k++) {
     char *eq = strchr(argv[k], '=');
-    if (eq) { *eq = 0; bind(eq + 1, k); }
+    spec[k] = strncmp(argv[k], "net:", 4) == 0 ? strdup(argv[k]) : NULL;
+    if (eq) { *eq = 0; bind_names(eq + 1, k); }
   }
   memset(&sa, 0, sizeof sa);
   sa.sa_handler = on_child; sa.sa_flags = SA_RESTART | SA_NOCLDSTOP;
@@ -91,6 +94,7 @@ int main(int argc, char **argv) {
   for (int k = 1; k < argc; k++) {
     xs->procs[k].live = 1;
     pid = fork();
+    if (pid == 0 && spec[k]) net_main(k, spec[k]);
     if (pid == 0) {
       snprintf(num, sizeof num, "%d", k);
       setenv("OKC_XFD", fds, 1); setenv("OKC_PROC", num, 1);
