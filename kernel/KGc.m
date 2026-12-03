@@ -1,9 +1,10 @@
 (*@ module: KGc
     kind: system
     purpose: Куча ядра с точным сборщиком (docs/KERNEL.md, раздел 7): okc_gcnew -- объекты
-      обычных указателей, okc_new -- закреплённые блоки, которые сборщик не трогает.
+      обычных указателей, okc_new -- закреплённые блоки, которые сборщик не трогает (их
+      возвращает Free).
     note: Память [lo, limit) даёт KMem.Region. Блоки идут подряд от lo до top: заголовок 16
-      байт (слово 0 -- размер блока, кратный 16, плюс флаги Marked, Free, Pinned; слово 1 --
+      байт (слово 0 -- размер блока, кратный 16, плюс флаги Marked, Vacant, Pinned; слово 1 --
       описатель типа или следующий свободный блок), за ним данные. Указатель Оберона -- адрес
       данных. Свободные блоки до Small байт -- в списках по размеру (free), большие -- в
       одном списке (large); новый блок берётся из списка своего размера, затем из большого
@@ -25,7 +26,7 @@ import KMem, Machine;
 const
   Hdr = 16;           (* заголовок блока *)
   Small = 1024;       (* наибольший блок в списках по размеру *)
-  Marked = 1; Free = 2; Pinned = 4;
+  Marked = 1; Vacant = 2; Pinned = 4;
   Stack = 4096;       (* глубина стека пометки *)
   MinGap = 1000000H;  (* выделение между сборками -- не меньше 16 МиБ *)
 
@@ -53,15 +54,15 @@ begin
   sp := 0; overflow := false
 end Init;
 
-(*@ purpose: Флаг f (Marked, Free или Pinned) в слове заголовка w.
-    pre 20: (f = Marked) or (f = Free) or (f = Pinned)
+(*@ purpose: Флаг f (Marked, Vacant или Pinned) в слове заголовка w.
+    pre 20: (f = Marked) or (f = Vacant) or (f = Pinned)
     modifies: -
-    example: Has(32 + Free, Free) -- истина
+    example: Has(32 + Vacant, Vacant) -- истина
 *)
 procedure Has(w: longint; f: integer): boolean;
   var result: boolean;
 begin
-  assert((f = Marked) or (f = Free) or (f = Pinned), 20);
+  assert((f = Marked) or (f = Vacant) or (f = Pinned), 20);
   result := w div f mod 2 = 1;
   return result
 end Has;
@@ -74,7 +75,7 @@ end Has;
 procedure Release(b, n: longint);
 begin
   assert((b >= lo) & (b mod Hdr = 0) & (n >= Hdr) & (n mod Hdr = 0), 20);
-  Machine.Put64(b, n + Free);
+  Machine.Put64(b, n + Vacant);
   if n <= Small then
     Machine.Put64(b + 8, free[n div Hdr]); free[n div Hdr] := b
   else Machine.Put64(b + 8, large); large := b
@@ -97,7 +98,7 @@ begin
       variant: -
   *)
   while (result = 0) & (b # 0) do
-    bytes := Machine.Get64(b) - Free;
+    bytes := Machine.Get64(b) - Vacant;
     if bytes >= n then
       result := b;
       if prev = 0 then large := Machine.Get64(b + 8)
@@ -143,7 +144,7 @@ procedure Mark(v: longint);
 begin
   if (v >= lo + Hdr) & (v < top) & (v mod Hdr = 0) then
     b := v - Hdr; w := Machine.Get64(b);
-    if ~Has(w, Marked) & ~Has(w, Free) then
+    if ~Has(w, Marked) & ~Has(w, Vacant) then
       Machine.Put64(b, w + Marked);
       if Machine.Get64(b + 8) = 0 then (* указателей нет *)
       elsif sp < Stack then marks[sp] := b; inc(sp)
@@ -299,7 +300,7 @@ begin
   *)
   while b < top do
     w := Machine.Get64(b); bytes := w - w mod Hdr;
-    if Has(w, Marked) or Has(w, Pinned) & ~Has(w, Free) then
+    if Has(w, Marked) or Has(w, Pinned) & ~Has(w, Vacant) then
       if Has(w, Marked) then Machine.Put64(b, w - Marked) end;
       live := live + bytes;
       if run # 0 then Release(run, b - run); run := 0 end
@@ -367,17 +368,33 @@ begin
   return result
 end GcNew;
 
-(*@ purpose: okc_new: закреплённый блок n байт (окружения задач, объекты рантайма).
+(*@ purpose: okc_new: закреплённый блок n байт (окружения задач, объекты рантайма, обменная
+      куча KXHeap); вернуть его в кучу может только Free.
     symbol: okc_new
     modifies: память кучи и её переменные
     example: New(16)
 *)
-procedure New(n: longint): longint;
+procedure New*(n: longint): longint;
   var result: longint;
 begin
   result := Alloc(n, 0, true);
   return result
 end New;
+
+(*@ purpose: Вернуть в кучу закреплённый блок с данными по адресу p (результат New).
+    pre 20: (p > lo) & (p < top) & (p mod Hdr = 0)
+    pre 21: Has(Machine.Get64(p - Hdr), Pinned) & ~Has(Machine.Get64(p - Hdr), Vacant)
+    modifies: free, large, память блока
+    example: Free(New(16))
+*)
+procedure Free*(p: longint);
+  var w: longint;
+begin
+  assert((p > lo) & (p < top) & (p mod Hdr = 0), 20);
+  assert(Has(Machine.Get64(p - Hdr), Pinned) & ~Has(Machine.Get64(p - Hdr), Vacant), 21);
+  w := Machine.Get64(p - Hdr);
+  Release(p - Hdr, w - w mod Hdr)
+end Free;
 
 (*@ purpose: Байты блоков, живых после последней сборки.
     modifies: -
