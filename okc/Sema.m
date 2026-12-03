@@ -294,6 +294,22 @@ begin
   return result
 end IsService;
 
+(*@ purpose: k-я проверенная единица -- манифест развёртывания (kind: deploy).
+    pre 20: Valid(s)
+    pre 21: (k >= 0) & (k < OrderCount(s))
+    modifies: -
+    example: IsDeploy(s, k) для манифеста Shop -- истина
+*)
+procedure IsDeploy*(s: Sema; k: integer): boolean;
+  var result: boolean; u: Unit.Unit; c: CheckCtx.Ctx;
+begin
+  assert(Valid(s), 20);
+  assert((k >= 0) & (k < OrderCount(s)), 21);
+  u := s.units[s.order[k]]; c := Unit.Ctx(u);
+  result := ~IsStd(s, k) & ModKind.IsDeploy(c.tree, Unit.Root(u));
+  return result
+end IsDeploy;
+
 (*@ purpose: Число ошибок в стандартных интерфейсах (не 0 -- ошибка okc).
     pre 20: Valid(s)
     post 60: result >= 0

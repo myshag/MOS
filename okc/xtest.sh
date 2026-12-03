@@ -11,6 +11,8 @@
 # состояние сервисов в $OUT/state-S (V-11). Строка "&" отделяет системы, которые работают
 # одновременно (разные машины: свои пускачи и обменные кучи; вывод -- по порядку систем).
 # Строка net:... -- сетевой прокси пускача (okcnet.c); PORT заменяется номером порта.
+# Строка "build модули" только собирает образ; "plan Манифест" собирает манифест
+# xtest/deploy/Манифест.m, получает план и запускает систему по нему (okcsys -plan).
 # Использование: sh xtest.sh [okc]
 OKC=${1:-build/okc}
 OUT=build/xtest
@@ -45,11 +47,19 @@ for src in xtest/*.m; do
   verdict xtest/$name $name $?
 done
 
+# Манифест xtest/deploy/M.m с ожидаемым планом M.exp: программа печатает план (раздел 8).
+for exp in xtest/deploy/*.exp; do
+  name=$(basename $exp .exp)
+  build "std/Strings.m std/Deploy.m xtest/deploy/$name.m" deploy-$name || { status=1; continue; }
+  $OUT/deploy-$name > $OUT/$name.got 2> $OUT/$name.goterr < /dev/null
+  verdict xtest/deploy/$name $name $?
+done
+
 # Запустить пускачом образы $args в фоне -- часть $part системы (своя обменная куча).
 start() {
-  OKC_STATE_DIR=$OUT/state-$name timeout 20 $OUT/okcsys $args \
+  OKC_STATE_DIR=$OUT/state-$name timeout 20 $OUT/okcsys $plan $args \
     > $OUT/$name.p$part.got 2> $OUT/$name.p$part.err < /dev/null &
-  pids="$pids $!"; part=$((part + 1)); args=""
+  pids="$pids $!"; part=$((part + 1)); args=""; plan=""
 }
 
 # Дождаться частей, дописать их вывод по порядку к $name.got; code -- первый ненулевой код.
@@ -67,13 +77,24 @@ run() {
 n=0
 for sys in xtest/sys/*.sys; do
   name=$(basename $sys .sys)
-  args=""; ok=1; code=0; pids=""; part=0; n=$((n + 1)); port=$((20000 + ($$ * 7 + n) % 30000))
+  args=""; plan=""; ok=1; code=0; pids=""; part=0; n=$((n + 1)); port=$((20000 + ($$ * 7 + n) % 30000))
   rm -rf $OUT/state-$name; mkdir -p $OUT/state-$name
   : > $OUT/$name.got; : > $OUT/$name.goterr
   while read mods names; do
     [ -z "$mods" ] && continue
     if [ "$mods" = "--" ]; then run; continue; fi
     if [ "$mods" = "&" ]; then start; continue; fi
+    if [ "$mods" = "build" ] || [ "$mods" = "plan" ]; then
+      files=""; image=""
+      for m in $(echo $names | tr ',' ' '); do files="$files xtest/sys/$m.m"; image=$m; done
+      [ "$mods" = "plan" ] && files="std/Strings.m std/Deploy.m xtest/deploy/$names.m"
+      build "$files" sys-$image || { ok=0; break; }
+      if [ "$mods" = "plan" ]; then
+        $OUT/sys-$image > $OUT/$name.plan || { ok=0; break; }
+        plan="-plan $OUT/$name.plan $OUT/sys-%n"
+      fi
+      continue
+    fi
     mods=$(echo $mods | sed "s/PORT/$port/"); image=""
     case $mods in
       net:*) arg=$mods ;;

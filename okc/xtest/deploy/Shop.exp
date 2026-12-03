@@ -1,0 +1,2 @@
+service Store 3 shards 8 replicas 3 zones a,b grow 100 32
+program Report 1 instances 20 bind /svc/Store Store deadline /svc/Store 200

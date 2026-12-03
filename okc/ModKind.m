@@ -47,4 +47,20 @@ begin
   return result
 end IsService;
 
+(*@ purpose: Модуль root -- манифест развёртывания (kind: deploy, PROCESSES.md, раздел 8).
+    pre 20: t # nil
+    pre 21: Ast.IsNode(t, root) & (Ast.Kind(t, root) = Ast.NModule)
+    modifies: -
+    example: IsDeploy(t, root) для манифеста Shop -- истина
+*)
+procedure IsDeploy*(t: Ast.Tree; root: integer): boolean;
+  var result: boolean; kind: array 16 of char;
+begin
+  assert(t # nil, 20);
+  assert(Ast.IsNode(t, root) & (Ast.Kind(t, root) = Ast.NModule), 21);
+  Get(t, root, kind);
+  result := kind = "deploy";
+  return result
+end IsDeploy;
+
 end ModKind.

@@ -393,6 +393,12 @@ begin
   Add("R = record end; procedure P*(): T; begin return nil end P; end S.");
   Bad(buf, "V-1: service procedure result cannot be passed by copy");
   Ok("(*@ module: S`kind: lib`purpose: x`*) module S; var x*: integer; end S.");
+  (* D-1: манифест экспортирует Build(d: Deploy.Plan); Build с Deploy -- xtest/deploy *)
+  Bad("(*@ module: D`kind: deploy`purpose: x`*) module D; end D.",
+    "D-1: deploy module has no procedure Build*(d: Deploy.Plan)");
+  Put("(*@ module: D`kind: deploy`purpose: x`*) module D; ");
+  Add("procedure Build*(d: integer); begin end Build; end D.");
+  Bad(buf, "D-1: deploy module has no procedure Build*(d: Deploy.Plan)");
   assert(bad = 0);
   Out.String("CheckDeclTest: OK"); Out.Ln
 end CheckDeclTest.

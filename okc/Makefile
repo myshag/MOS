@@ -126,6 +126,7 @@ bootstrap: $(BUILD)/okc
 lint: $(BUILD)/okc
 	$(BUILD)/okc check *.m $(STD) xtest/*.m xtest/sys/*.m ../examples/*.m
 	$(BUILD)/okc check xtest/sys/v2/*.m
+	$(BUILD)/okc check std/Strings.m std/Deploy.m xtest/deploy/*.m
 
 # Каждый тест запускается отдельно, чтобы был виден результат всех.
 test: $(addprefix $(BUILD)/,$(TESTS))

@@ -107,6 +107,23 @@ begin
   IrBuf.Str(prog, "}"); IrBuf.Ln(prog)
 end State;
 
+(*@ purpose: Дописать в prog вызовы манифеста-корня (раздел 8.1): план строит Build, а
+      Deploy.Print печатает его для пускача.
+    pre 20: (g # nil) & (prog # nil) & (g.nmods >= 1)
+    modifies: prog^
+    example: %plan = call ptr @"Deploy.New"() ...
+*)
+procedure Plan(g: IrCtx.Gen; prog: IrBuf.Buf);
+begin
+  assert((g # nil) & (prog # nil) & (g.nmods >= 1), 20);
+  IrBuf.Str(prog, "  %plan = call ptr @"); IrBuf.Char(prog, 22X);
+  IrBuf.Str(prog, "Deploy.New"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, "()"); IrBuf.Ln(prog);
+  IrBuf.Str(prog, "  call void @"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, g.modNames[g.nmods - 1]);
+  IrBuf.Str(prog, ".Build"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, "(ptr %plan)"); IrBuf.Ln(prog);
+  IrBuf.Str(prog, "  call void @"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, "Deploy.Print");
+  IrBuf.Char(prog, 22X); IrBuf.Str(prog, "(ptr %plan)"); IrBuf.Ln(prog)
+end Plan;
+
 (*@ purpose: Дописать в prog текст IR программы, проверенной в s.
     pre 20: (s # nil) & (prog # nil)
     pre 21: (Sema.OrderCount(s) >= 1) & (Sema.OrderCount(s) <= IrCtx.MaxMods)
@@ -133,6 +150,7 @@ begin
     IrBuf.Str(prog, "  call void @okc_svc_serve(ptr "); Sym(g, g.nmods - 1, "svc", prog);
     IrBuf.Str(prog, ")"); IrBuf.Ln(prog)
   end;
+  if Sema.IsDeploy(s, g.nmods - 1) then Plan(g, prog) end;
   IrBuf.Str(prog, "  ret void"); IrBuf.Ln(prog); IrBuf.Str(prog, "}"); IrBuf.Ln(prog)
 end Generate;
 
