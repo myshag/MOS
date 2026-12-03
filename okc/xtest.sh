@@ -2,9 +2,10 @@
 # Сквозная проверка того, чего нет в obc (обменная куча, PROCESSES.md): программа xtest/X.m
 # собирается okc + clang; вывод должен совпасть с xtest/X.exp, первая строка stderr -- с
 # xtest/X.err (если файла нет -- stderr пуст и код возврата 0, иначе код 2).
-# Система процессов xtest/sys/S.sys: в каждой строке -- образ xtest/sys/I.m и, через пробел,
-# имена, которые за ним закреплены (через запятую); образы запускает пускач okcsys, а вывод,
-# stderr и код возврата сверяются с xtest/sys/S.exp и S.err так же.
+# Система процессов xtest/sys/S.sys: в каждой строке -- образ и, через пробел, имена, которые
+# за ним закреплены (через запятую). Образ -- модули xtest/sys/*.m через запятую, корень --
+# последний (Store,StoreClient -- клиент сервиса Store). Образы запускает пускач okcsys, а
+# вывод, stderr и код возврата сверяются с xtest/sys/S.exp и S.err так же.
 # Использование: sh xtest.sh [okc]
 OKC=${1:-build/okc}
 OUT=build/xtest
@@ -13,7 +14,7 @@ clang -O2 -w -c rt/okcrt.c -o $OUT/okcrt.o || exit 1
 clang -O2 -w -o $OUT/okcsys rt/okcsys.c || exit 1
 status=0
 
-# Собрать программу $1 в $OUT/$2.
+# Собрать программу из файлов $1 в $OUT/$2.
 build() {
   if ! $OKC build $OUT/$2.ll $1; then echo "$2: okc failed"; return 1; fi
   if ! clang -O2 -w $OUT/$2.ll $OUT/okcrt.o -l:libgc.so.1 -lm -o $OUT/$2; then
@@ -42,9 +43,11 @@ done
 for sys in xtest/sys/*.sys; do
   name=$(basename $sys .sys)
   args=""; ok=1
-  while read image names; do
-    [ -z "$image" ] && continue
-    build xtest/sys/$image.m sys-$image || { ok=0; break; }
+  while read mods names; do
+    [ -z "$mods" ] && continue
+    files=""; image=""
+    for m in $(echo $mods | tr ',' ' '); do files="$files xtest/sys/$m.m"; image=$m; done
+    build "$files" sys-$image || { ok=0; break; }
     if [ -n "$names" ]; then args="$args $OUT/sys-$image=$names"; else args="$args $OUT/sys-$image"; fi
   done < $sys
   [ $ok = 1 ] || { status=1; continue; }

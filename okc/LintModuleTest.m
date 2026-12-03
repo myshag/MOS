@@ -163,8 +163,36 @@ begin
   Only("K-17");
   Put("(*@ module: M`kind: task`purpose: x`*) module M; var x: integer; end M.");
   Only("M-3");
-  Put("(*@ module: M`kind: service`purpose: x`*) module M; import Out; var x: integer; end M.");
+  Put("(*@ module: M`kind: service`purpose: x`invariant 100: Valid`*) module M; import Out; ");
+  Add("const errUnavailable* = 9; var x: integer; procedure Valid(): boolean; ");
+  Add("begin return true end Valid; procedure P*(var err: integer); begin end P; end M.");
   Clean;
+
+  (* V-2, V-3, V-10 *)
+  Put("(*@ module: M`kind: service`purpose: x`invariant 100: Valid`*) module M; ");
+  Add("const errUnavailable = 9; procedure Valid(): boolean; ");
+  Add("begin return true end Valid; procedure P*(var err: integer); begin end P; end M.");
+  Only("V-2");
+  Put("(*@ module: M`kind: service`purpose: x`invariant 100: Valid`*) module M; ");
+  Add("const errUnavailable* = 9; procedure Valid(): boolean; ");
+  Add("begin return true end Valid; procedure P*(err: integer); begin end P; end M.");
+  Only("V-2");
+  Put("(*@ module: M`kind: service`purpose: x`invariant 100: Valid`*) module M; ");
+  Add("const errUnavailable* = 9; procedure Valid(): boolean; begin return true end Valid; ");
+  Add("procedure P*(var err: integer; x: integer); begin end P; procedure Q; begin end Q; ");
+  Add("end M.");
+  Only("V-2");
+  Put("(*@ module: M`kind: service`purpose: x`invariant 100: Valid`*) module M; ");
+  Add("const errUnavailable* = 9; procedure P*(var err: integer); begin end P; end M.");
+  Only("V-3");
+  Put("(*@ module: M`kind: service`purpose: x`*) module M; ");
+  Add("const errUnavailable* = 9; procedure Valid(): boolean; ");
+  Add("begin return true end Valid; procedure P*(var err: integer); begin end P; end M.");
+  Only("V-3");
+  Put("(*@ module: M`kind: service`purpose: x`invariant 100: Valid`*) module M; ");
+  Add("const errUnavailable* = 9; procedure Valid(): boolean; begin return true end Valid; ");
+  Add("procedure P*(var err: integer); begin spawn Q() end P; end M.");
+  Only("V-10");
   Put("(*@ module: M`kind: deploy`purpose: x`*) module M; import Out; end M.");
   Only("M-6");
 

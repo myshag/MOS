@@ -14,7 +14,7 @@ var
   d: Diag.List;
   c: CheckCtx.Ctx;
   reg, bad: integer;
-  buf, lib, lin, ch: array 2048 of char;
+  buf, lib, lin, ch, src: array 2048 of char;
 
 (*@ purpose: Начать текст в buf.
     modifies: buf
@@ -36,11 +36,15 @@ end Add;
     modifies: state
 *)
 procedure Check(text: array of char);
-  var t: Ast.Tree; p: PState.Parser; root: integer;
+  var t: Ast.Tree; p: PState.Parser; root, i: integer;
 begin
+  copy(text, src);
+  for i := 0 to Strings.Length(src) - 1 do
+    if src[i] = "`" then src[i] := 0AX end
+  end;
   d := Diag.New();
   t := Ast.New();
-  p := PState.New(text, t, d);
+  p := PState.New(src, t, d);
   root := ParseDecl.Module(p);
   if PState.Failed(p) then Out.String("parse: "); Out.String(text); Out.Ln end;
   assert(~PState.Failed(p));
@@ -369,6 +373,26 @@ begin
   Chan("procedure X(c: client of P); var r: Rep;");
   Lin("begin select | receive(c, r): | closed(c): dispose(c) else end; dispose(r) end X; end M.");
   LinBad("linear variable may own an object at the end");
+
+  (* V-1: интерфейс сервиса -- значения копией *)
+  Put("(*@ module: S`kind: service`purpose: x`*) module S; type K* = array 8 of char; ");
+  Add("R* = record k: K; n: integer end; T = pointer to R; ");
+  Add("procedure P*(k: K; var r: R; var err: integer); begin end P; ");
+  Add("procedure F*(x: real; var err: integer): boolean; begin return true end F; ");
+  Add("procedure Q(p: T); begin end Q; end S.");
+  Ok(buf);
+  Bad("(*@ module: S`kind: service`purpose: x`*) module S; var x*: integer; end S.",
+    "V-1: service exports a variable");
+  Put("(*@ module: S`kind: service`purpose: x`*) module S; ");
+  Add("procedure P*(s: array of char); begin end P; end S.");
+  Bad(buf, "V-1: service parameter cannot be passed by copy");
+  Put("(*@ module: S`kind: service`purpose: x`*) module S; type T = pointer to R; ");
+  Add("R = record end; procedure P*(var t: T); begin end P; end S.");
+  Bad(buf, "V-1: service parameter cannot be passed by copy");
+  Put("(*@ module: S`kind: service`purpose: x`*) module S; type T = pointer to R; ");
+  Add("R = record end; procedure P*(): T; begin return nil end P; end S.");
+  Bad(buf, "V-1: service procedure result cannot be passed by copy");
+  Ok("(*@ module: S`kind: lib`purpose: x`*) module S; var x*: integer; end S.");
   assert(bad = 0);
   Out.String("CheckDeclTest: OK"); Out.Ln
 end CheckDeclTest.

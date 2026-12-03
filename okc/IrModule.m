@@ -2,7 +2,9 @@
     kind: lib
     purpose: Модуль в IR: имя для ловушек, глобальные переменные, строковые и вещественные
       константы, процедуры и функция тела @"M.%init".
-    note: Строковые константы (и локальные в процедурах) -- глобальные @.c.o (IrLit.Define).
+    note: Вид вывода mode: Plain -- модуль программы; Std -- стандартный модуль; Stub -- сервис
+      в программе клиента: только константы, а процедуры -- заглушки (IrService.Client).
+      Строковые константы (и локальные в процедурах) -- глобальные @.c.o (IrLit.Define).
       Вещественные константы -- глобальные переменные @.c.o, которые получают значение в
       начале @"M.%init" (их выражения -- литерал, знак и имя другой константы). У
       стандартного модуля процедуры только объявляются, а переменные -- внешние: их
@@ -11,6 +13,9 @@
 module IrModule;
 
 import Ast, IrBuf, IrCtx, IrExpr, IrLit, IrNode, IrProc;
+
+const
+  Plain* = 0; Std* = 1; Stub* = 2;   (* вид вывода модуля *)
 
 (*@ purpose: Дописать в g.out имя глобального объекта описания d модуля: @"M.имя".
     pre 20: (g # nil) & (g.c # nil)
@@ -79,14 +84,14 @@ begin
 end InitReals;
 
 (*@ purpose: Описания списка first (узла-владельца n; root -- корень модуля) на уровне
-      программы: константы, глобальные переменные модуля (isStd -- внешние), локальные
-      константы процедур.
+      программы: константы, глобальные переменные модуля (у Std -- внешние, у Stub -- нет),
+      локальные константы процедур.
     pre 20: (g # nil) & (g.c # nil)
     pre 21: Ast.IsNode(g.c.tree, n)
     modifies: g^, g.out^, g.glob^
     example: var x: integer -- @"M.x" = internal global i32 zeroinitializer
 *)
-procedure Data(g: IrCtx.Gen; n, root, first: integer; isStd: boolean);
+procedure Data(g: IrCtx.Gen; n, root, first, mode: integer);
   var d, k: integer;
 begin
   assert((g # nil) & (g.c # nil), 20);
@@ -98,31 +103,33 @@ begin
   while (d # Ast.NoNode) & (d < n) do
     k := Ast.Kind(g.c.tree, d);
     if k = Ast.NConstDecl then Const(g, d)
-    elsif (k = Ast.NVarDecl) & (IrCtx.TypeOf(g, d) # 0) & (n = root) then
+    elsif (k = Ast.NVarDecl) & (IrCtx.TypeOf(g, d) # 0) & (n = root) & (mode # Stub) then
       Name(g, d);
-      if isStd then IrCtx.S(g, " = external global "); IrCtx.M(g, IrCtx.TypeOf(g, d))
+      if mode = Std then IrCtx.S(g, " = external global "); IrCtx.M(g, IrCtx.TypeOf(g, d))
       else
         IrCtx.S(g, " = internal global "); IrCtx.M(g, IrCtx.TypeOf(g, d));
         IrCtx.S(g, " zeroinitializer")
       end;
       IrCtx.Ln(g)
-    elsif k = Ast.NProcDecl then Data(g, d, root, Ast.Child(g.c.tree, d, 2), isStd)
+    elsif k = Ast.NProcDecl then Data(g, d, root, Ast.Child(g.c.tree, d, 2), mode)
     end;
     d := Ast.Next(g.c.tree, d)
   end
 end Data;
 
-(*@ purpose: Весь модуль с корнем root в prog (isStd -- стандартный: только объявления).
+(*@ purpose: Весь модуль с корнем root в prog; mode -- вид вывода (Plain, Std, Stub).
     pre 20: (g # nil) & (g.c # nil) & (prog # nil)
     pre 21: Ast.IsNode(g.c.tree, root) & (Ast.Kind(g.c.tree, root) = Ast.NModule)
+    pre 22: (mode >= Plain) & (mode <= Stub)
     modifies: g^, g.out^, g.entry^, g.glob^, g.c.names^, prog^
-    example: Module(g, root, false, prog) для модуля программы
+    example: Module(g, root, Plain, prog) для модуля программы
 *)
-procedure Module*(g: IrCtx.Gen; root: integer; isStd: boolean; prog: IrBuf.Buf);
+procedure Module*(g: IrCtx.Gen; root, mode: integer; prog: IrBuf.Buf);
   var d, k: integer;
 begin
   assert((g # nil) & (g.c # nil) & (prog # nil), 20);
   assert(Ast.IsNode(g.c.tree, root) & (Ast.Kind(g.c.tree, root) = Ast.NModule), 21);
+  assert((mode >= Plain) & (mode <= Stub), 22);
   IrProc.Begin(g, 0);
   k := 0;
   (*@ invariant -: g.modName[0..k) не содержит 0X
@@ -132,7 +139,7 @@ begin
   IrCtx.S(g, "@"); IrCtx.S(g, 22X); IrCtx.S(g, g.modName); IrCtx.S(g, ".%name");
   IrCtx.S(g, 22X); IrCtx.S(g, " = private unnamed_addr constant ["); IrCtx.I(g, k + 1);
   IrCtx.S(g, " x i8] "); IrBuf.Quoted(g.out, g.modName, k); IrCtx.Ln(g);
-  Data(g, root, root, Ast.Child(g.c.tree, root, 1), isStd);
+  Data(g, root, root, Ast.Child(g.c.tree, root, 1), mode);
   IrBuf.Move(prog, g.out); IrBuf.Move(prog, g.glob);
   d := Ast.Child(g.c.tree, root, 1);
   (*@ invariant -: процедуры до d записаны
@@ -140,8 +147,9 @@ begin
   *)
   while (d # Ast.NoNode) & (d < root) do
     k := Ast.Kind(g.c.tree, d);
-    if (k = Ast.NProcDecl) & (IrCtx.ObjOf(g, d) # 0) then
-      if isStd then IrProc.Declare(g, d, prog) else IrProc.Proc(g, d, prog) end
+    if (k # Ast.NProcDecl) or (IrCtx.ObjOf(g, d) = 0) or (mode = Stub) then (* нет функции *)
+    elsif mode = Std then IrProc.Declare(g, d, prog)
+    else IrProc.Proc(g, d, prog)
     end;
     d := Ast.Next(g.c.tree, d)
   end;
@@ -150,7 +158,7 @@ begin
   IrCtx.S(g, ".%init"); IrCtx.S(g, 22X); IrCtx.S(g, "() {"); IrCtx.Ln(g);
   IrBuf.Move(prog, g.out);
   InitReals(g, root, Ast.Child(g.c.tree, root, 1));
-  IrProc.Body(g, root, prog)
+  if mode = Stub then IrProc.Finish(g, prog, 0) else IrProc.Body(g, root, prog) end
 end Module;
 
 end IrModule.

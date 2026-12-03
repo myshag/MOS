@@ -22,7 +22,7 @@ import IrBuf, IrCtx, IrType, TypeRel, Types;
 
 const
   MaxDepth = 16;     (* глубина вложенности записей и массивов в элементе *)
-  SigDepth = 4;      (* глубина указателей и контрактов в отпечатке *)
+  SigDepth* = 4;     (* глубина указателей и контрактов в отпечатке *)
   P1 = 2147483647; P2 = 2147483629;   (* модули двух половин отпечатка *)
 
 type
@@ -34,7 +34,7 @@ type
     rec: array MaxDepth of boolean
   end;
   (* отпечаток: две полиномиальные свёртки по простым модулям *)
-  Print = record a, b: longint end;
+  Print* = record a, b: longint end;
 
 (*@ purpose: Тип t -- конец канала.
     pre 20: (g # nil) & (g.c # nil)
@@ -241,13 +241,37 @@ begin
   return result
 end Next;
 
+(*@ purpose: Начальное значение отпечатка.
+    modifies: h
+    example: Init(h); Mix(h, 3); Seal(h)
+*)
+procedure Init*(var h: Print);
+begin
+  h.a := 1; h.b := 1
+end Init;
+
+(*@ purpose: Отпечаток h одним положительным числом.
+    pre 20: (h.a >= 0) & (h.a < P1) & (h.b >= 0) & (h.b < P2)
+    post 60: result > 0
+    modifies: -
+    example: после Init(h) -- 2147483631
+*)
+procedure Seal*(h: Print): longint;
+  var result: longint;
+begin
+  assert((h.a >= 0) & (h.a < P1) & (h.b >= 0) & (h.b < P2), 20);
+  result := h.a * P2 + h.b + 1;
+  assert(result > 0, 60);
+  return result
+end Seal;
+
 (*@ purpose: Добавить к отпечатку h число x.
     pre 20: (h.a >= 0) & (h.a < P1) & (h.b >= 0) & (h.b < P2)
     post 60: (h.a >= 0) & (h.a < P1) & (h.b >= 0) & (h.b < P2)
     modifies: h
     example: Mix(h, 3)
 *)
-procedure Mix(var h: Print; x: longint);
+procedure Mix*(var h: Print; x: longint);
 begin
   assert((h.a >= 0) & (h.a < P1) & (h.b >= 0) & (h.b < P2), 20);
   h.a := (h.a * 65599 + x mod P1) mod P1; h.b := (h.b * 31337 + x mod P2) mod P2;
@@ -262,7 +286,7 @@ end Mix;
     modifies: h
     example: для record x: integer end -- вид записи, 1, вид integer
 *)
-procedure Sig(g: IrCtx.Gen; t: integer; var h: Print; depth: integer);
+procedure Sig*(g: IrCtx.Gen; t: integer; var h: Print; depth: integer);
   var k, f: integer;
 begin
   assert((g # nil) & (g.c # nil), 20);
@@ -305,9 +329,9 @@ procedure Fingerprint(g: IrCtx.Gen; ct: integer): longint;
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert((ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract), 21);
-  h.a := 1; h.b := 1;
+  Init(h);
   Sig(g, ct, h, SigDepth);
-  result := h.a * P2 + h.b + 1;
+  result := Seal(h);
   assert(result > 0, 60);
   return result
 end Fingerprint;

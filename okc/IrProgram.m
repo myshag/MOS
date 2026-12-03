@@ -3,11 +3,13 @@
     purpose: Текст IR всей проверенной программы: начало файла, записи, модули по порядку
       проверки, функции освобождения линейных указателей и функция @okc_main.
     note: Вызывается только для программы без ошибок. Модули выводятся в порядке проверки
-      Sema (импортируемые раньше), @okc_main вызывает их тела в том же порядке.
+      Sema (импортируемые раньше), @okc_main вызывает их тела в том же порядке. Корень --
+      последний модуль. Сервис, который не корень, -- заглушка (IrService.Client); корень-сервис
+      -- сервер: после тел модулей @okc_main вызывает okc_svc_serve (PROCESSES.md, раздел 6.2).
 *)
 module IrProgram;
 
-import IrBuf, IrCtx, IrModule, IrPrelude, Sema, Unit;
+import IrBuf, IrCtx, IrModule, IrPrelude, IrService, Sema, Unit;
 
 (*@ purpose: Записать в g таблицу модулей программы (области и имена) из s.
     pre 20: (g # nil) & (s # nil)
@@ -46,12 +48,23 @@ begin
   for k := 0 to g.nmods - 1 do
     u := Sema.Ordered(s, k);
     g.c := Unit.Ctx(u); copy(g.modNames[k], g.modName);
-    IrModule.Module(g, Unit.Root(u), Sema.IsStd(s, k), prog)
+    if Sema.IsStd(s, k) then IrModule.Module(g, Unit.Root(u), IrModule.Std, prog)
+    elsif Sema.IsService(s, k) & (k < g.nmods - 1) then
+      IrModule.Module(g, Unit.Root(u), IrModule.Stub, prog); IrService.Client(g, Unit.Root(u), prog)
+    else
+      IrModule.Module(g, Unit.Root(u), IrModule.Plain, prog);
+      if Sema.IsService(s, k) then IrService.Server(g, Unit.Root(u), prog) end
+    end
   end;
   IrBuf.Str(prog, "define void @okc_main() {"); IrBuf.Ln(prog);
   for k := 0 to g.nmods - 1 do
     IrBuf.Str(prog, "  call void @"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, g.modNames[k]);
     IrBuf.Str(prog, ".%init"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, "()"); IrBuf.Ln(prog)
+  end;
+  if Sema.IsService(s, g.nmods - 1) then
+    IrBuf.Str(prog, "  call void @okc_svc_serve(ptr @"); IrBuf.Char(prog, 22X);
+    IrBuf.Str(prog, g.modNames[g.nmods - 1]); IrBuf.Str(prog, ".%svc"); IrBuf.Char(prog, 22X);
+    IrBuf.Str(prog, ")"); IrBuf.Ln(prog)
   end;
   IrBuf.Str(prog, "  ret void"); IrBuf.Ln(prog); IrBuf.Str(prog, "}"); IrBuf.Ln(prog)
 end Generate;

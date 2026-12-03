@@ -8,7 +8,7 @@
 *)
 module CheckDecl;
 
-import Ast, CheckBody, CheckCtx, CheckData, CheckProcDecl, CheckTypeDecl;
+import Ast, CheckBody, CheckCtx, CheckData, CheckProcDecl, CheckService, CheckTypeDecl;
 
 (*@ purpose: Проверить описание d списка описаний модуля first; types -- раздел типов уже
       проверен (обновляется).
@@ -34,8 +34,8 @@ begin
   end
 end Decl;
 
-(*@ purpose: Проверить модуль root: импорт по реестру registry, описания, процедуры, тело; затем
-      добавить модуль в реестр.
+(*@ purpose: Проверить модуль root: импорт по реестру registry, описания, процедуры, тело,
+      интерфейс сервиса; затем добавить модуль в реестр.
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, root) & (Ast.Kind(c.tree, root) = Ast.NModule)
     pre 22: (registry >= 1) & (c.scope = c.modScope)
@@ -65,6 +65,7 @@ begin
   end;
   CheckProcDecl.Unfinished(c, Ast.Child(c.tree, root, 1));
   CheckBody.Module(c, root);
+  CheckService.Module(c, root);
   CheckData.Register(c, root, registry)
 end Module;
 

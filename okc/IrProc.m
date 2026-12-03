@@ -147,7 +147,7 @@ end Local;
     modifies: g^, g.out^
     example: define internal i32 @"M.F"(i32 %p.7) {
 *)
-procedure Header(g: IrCtx.Gen; n: integer; isDecl: boolean);
+procedure Header*(g: IrCtx.Gen; n: integer; isDecl: boolean);
   var p, count: integer; objs: array IrCall.MaxArgs of integer;
 begin
   assert((g # nil) & (g.c # nil), 20);

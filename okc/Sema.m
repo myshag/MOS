@@ -10,7 +10,7 @@
 *)
 module Sema;
 
-import CheckCtx, Diag, StdText, Symbols, Unit;
+import CheckCtx, Diag, ModKind, StdText, Symbols, Unit;
 
 const
   MaxUnits* = 256;    (* наибольшее число единиц вместе со стандартными *)
@@ -277,6 +277,22 @@ begin
   if result then result := ~s.own[s.order[k]] end;
   return result
 end IsStd;
+
+(*@ purpose: k-я проверенная единица -- сервис (kind: service, PROCESSES.md, раздел 6).
+    pre 20: Valid(s)
+    pre 21: (k >= 0) & (k < OrderCount(s))
+    modifies: -
+    example: IsService(s, k) для модуля Store -- истина
+*)
+procedure IsService*(s: Sema; k: integer): boolean;
+  var result: boolean; u: Unit.Unit; c: CheckCtx.Ctx;
+begin
+  assert(Valid(s), 20);
+  assert((k >= 0) & (k < OrderCount(s)), 21);
+  u := s.units[s.order[k]]; c := Unit.Ctx(u);
+  result := ~IsStd(s, k) & ModKind.IsService(c.tree, Unit.Root(u));
+  return result
+end IsService;
 
 (*@ purpose: Число ошибок в стандартных интерфейсах (не 0 -- ошибка okc).
     pre 20: Valid(s)

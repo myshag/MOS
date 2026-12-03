@@ -92,7 +92,7 @@ static void proc_sleep(void) {
   p->seen = p->wake; p->sleeping = 1;
   x_event();
   x_unlock();
-  while (__atomic_load_n(&p->wake, __ATOMIC_SEQ_CST) == p->seen && !p->deadlock)
+  while (__atomic_load_n(&p->wake, __ATOMIC_SEQ_CST) == p->seen && !p->deadlock && !p->stop)
     futex(&p->wake, FUTEX_WAIT, p->seen);
   x_lock();
   p->sleeping = 0;
@@ -363,7 +363,7 @@ void *okc_connect(const Contract *c, const char *s, long n, const char *mod, int
   x = x_name(s, olen(s, n), 0);
   /* Пока сервер не принял имя впервые, контракт имени неизвестен -- ждать. */
   while (x != NULL && x->server != 0
-      && (x->fp == 0 || x->fp == c->fp && x->count == QUEUE_CAP)) {
+      && (x->fp == 0 || (x->fp == c->fp && x->count == QUEUE_CAP))) {
     x->cwait |= 1UL << (me - 1);
     task_block(mod, line, xs->multi && x->server != me);
   }
@@ -400,4 +400,94 @@ void *okc_accept(const Contract *c, const char *s, long n, const char *mod, int 
   }
   x_unlock();
   return sv;
+}
+
+/* ---------- сервисы (PROCESSES.md, раздел 6) ----------
+   Описатель сервиса строит okc (docs/IR.md, раздел 3): контракт (запрос i -- сообщение i,
+   ответ -- nprocs + i), имя /svc/Имя, функция выполнения запроса (у сервера) и кэш
+   соединения (у клиента). Запрос и ответ -- один и тот же блок обменной кучи с параметрами
+   процедуры: сервер выполняет процедуру прямо над ним и посылает его обратно. */
+
+typedef struct Service {
+  Contract c;
+  const char *path;
+  int nprocs;
+  void (*dispatch)(int, void *);
+  void *conn;                  /* у клиента: конец канала к сервису или NULL */
+} Service;
+
+/* Заглушка клиента: послать запрос i (блок m) и вернуть ответ; NULL -- сервис недоступен
+   (V-7), блок m тогда освобождён. */
+void *okc_svc_call(Service *sv, int i, void *m, const char *mod, int line) {
+  void *r;
+  if (sv->conn == NULL) sv->conn = okc_connect(&sv->c, sv->path, XNAMELEN, mod, line);
+  if (sv->conn == NULL) { okc_dispose(m); return NULL; }
+  okc_send(sv->conn, i, m, mod, line);
+  r = okc_receive(sv->conn, sv->nprocs + i, mod, line);
+  if (r == NULL) { okc_close(sv->conn); sv->conn = NULL; }
+  return r;
+}
+
+/* Сервер: принимать разговоры по имени сервиса и выполнять запросы строго по одному (V-8),
+   по кругу между клиентами. Кончается, когда пускач велит (все процессы ждут), а без
+   пускача -- когда клиентов больше не будет. */
+void okc_svc_serve(Service *sv) {
+  End **cl = NULL;
+  int ncl = 0, cap = 0, next = 0;
+  Name *x;
+  x_lock();
+  x = x_name(sv->path, strlen(sv->path), 1);
+  if (x->server == 0) x->server = me;
+  if (x->server == me && x->fp == 0) { x->fp = sv->c.fp; x_name_room(x); }
+  while (x->server == me && x->fp == sv->c.fp && !xs->procs[me].stop) {
+    int found = -1;
+    while (x->count > 0) {                       /* новые клиенты */
+      if (ncl == cap) {
+        cap = cap ? 2 * cap : 16;
+        cl = realloc(cl, cap * sizeof(End *));
+        if (cl == NULL) { x_unlock(); okc_trap(7, 0, "", 0); }
+      }
+      cl[ncl] = x->pending[0]; cl[ncl]->owner = me; ncl++;
+      memmove(x->pending, x->pending + 1, (x->count - 1) * sizeof(End *));
+      x->count--;
+      x_name_room(x);
+    }
+    for (int k = 0; k < ncl; k++) {              /* ушедшие клиенты */
+      Chan *ch = cl[k]->ch;
+      int d = 1 - cl[k]->side;
+      if (ch->count[d] == 0 && !ch->end[d].open) {
+        x_close(cl[k]); cl[k] = cl[--ncl]; k--;
+      }
+    }
+    for (int k = 0; k < ncl && found < 0; k++) {
+      int j = (next + k) % ncl;
+      if (cl[j]->ch->count[1 - cl[j]->side] > 0) found = j;
+    }
+    if (found >= 0) {
+      End *e = cl[found];
+      Chan *ch = e->ch;
+      int d = 1 - e->side, i = ch->q[d][ch->head[d]].idx;
+      void *p = ch->q[d][ch->head[d]].p;
+      ch->head[d] = (ch->head[d] + 1) % QUEUE_CAP; ch->count[d]--;
+      x_walk(p, 0, me);
+      wake_end(&ch->end[d]);
+      next = found + 1;
+      x_unlock();
+      sv->dispatch(i, p);
+      okc_send(e, sv->nprocs + i, p, "", 0);
+      x_lock();
+      continue;
+    }
+    if (!xs->multi && task_live == 0 && ncl == 0) break;   /* клиентов не будет */
+    x->wproc = me; x->wtask = task_cur;
+    for (int k = 0; k < ncl; k++) { cl[k]->wproc = me; cl[k]->wtask = task_cur; }
+    xs->procs[me].idle = 1;
+    task_block("", 0, xs->multi);
+    xs->procs[me].idle = 0;
+    x->wtask = NULL;
+    for (int k = 0; k < ncl; k++) cl[k]->wtask = NULL;
+  }
+  for (int k = 0; k < ncl; k++) x_close(cl[k]);
+  free(cl);
+  x_unlock();
 }

@@ -91,6 +91,7 @@ typedef struct Name {          /* K-9, K-10: имя пространства и�
 typedef struct XProc {
   int pid;                     /* процесс ОС */
   int live, sleeping, deadlock;
+  int idle, stop;              /* сервис ждёт запросов; пускач велит ему закончиться */
   unsigned wake, seen;         /* счётчик пробуждений (futex) и его значение перед сном */
 } XProc;
 

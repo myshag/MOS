@@ -14,7 +14,7 @@
 *)
 module LintModule;
 
-import Annot, Ast, Diag, LintContract, LintTask, Scan;
+import Annot, Ast, Diag, LintContract, LintService, LintTask, Scan;
 
 const
   Buf = Scan.MaxLexeme;   (* размер буфера текста аннотации *)
@@ -219,7 +219,7 @@ begin
 end CheckNodes;
 
 (*@ purpose: Проверить правила уровня модуля с корнем root: M-1, M-3, M-6, M-7, L-9, L-10, L-11,
-      K-16, K-17.
+      K-16, K-17, V-2, V-3, V-10.
     pre 20: (t # nil) & (d # nil)
     pre 21: Ast.IsNode(t, root) & (Ast.Kind(t, root) = Ast.NModule)
     modifies: d^
@@ -234,7 +234,8 @@ begin
   CheckVars(t, root, kind, d);
   CheckImports(t, root, kind, d);
   CheckNodes(t, kind, d);
-  LintTask.Check(t, root, kind, d)
+  LintTask.Check(t, root, kind, d);
+  LintService.Check(t, root, kind, d)
 end Check;
 
 end LintModule.
