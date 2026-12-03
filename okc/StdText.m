@@ -247,6 +247,7 @@ begin
   Add("procedure Switch*(var from: longint; next: longint); begin end Switch;", buf);
   Add("procedure Call*(fn, arg: longint); begin end Call;", buf);
   Add("procedure Roots*(): longint; begin return 0 end Roots;", buf);
+  Add("procedure Trap*(kind, code: integer; name: longint; line: integer); begin end Trap;", buf);
   Add("end Machine.", buf)
 end Machine;
 

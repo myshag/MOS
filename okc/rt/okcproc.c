@@ -243,24 +243,26 @@ __attribute__((weak)) void okc_dispose(void *p) {
   x_lock(); x_flush(); x_walk(p, 1, 0); x_unlock();
 }
 
-void *okc_channel(const Contract *c) {
+/* Операции каналов слабые, как okc_spawn: программа может дать свои (каналы ядра
+   kernel/KChan.m на Linux, xtest.sh). */
+__attribute__((weak)) void *okc_channel(const Contract *c) {
   Chan *ch;
   x_lock(); ch = x_channel(c); x_unlock();
   return &ch->end[0];
 }
 
-void *okc_peer(void *e) {
+__attribute__((weak)) void *okc_peer(void *e) {
   End *x = e;
   return &x->ch->end[1 - x->side];
 }
 
-void okc_close(void *e) {
+__attribute__((weak)) void okc_close(void *e) {
   if (e == NULL) return;
   x_lock(); x_flush(); x_close(e); x_unlock();
 }
 
 /* K-11: отправить сообщение номер idx; ждать, пока в очереди нет места. */
-void okc_send(void *e, int idx, void *p, const char *mod, int line) {
+__attribute__((weak)) void okc_send(void *e, int idx, void *p, const char *mod, int line) {
   End *x = e, *y;
   Chan *ch;
   int s, d;
@@ -285,7 +287,7 @@ void okc_send(void *e, int idx, void *p, const char *mod, int line) {
 }
 
 /* K-12: принять сообщение номер idx; NULL -- собеседник закрыл канал и очередь пуста. */
-void *okc_receive(void *e, int idx, const char *mod, int line) {
+__attribute__((weak)) void *okc_receive(void *e, int idx, const char *mod, int line) {
   End *x = e;
   Chan *ch;
   int d;
@@ -308,7 +310,7 @@ void *okc_receive(void *e, int idx, const char *mod, int line) {
 }
 
 /* K-13 */
-int okc_closed(void *e, const char *mod, int line) {
+__attribute__((weak)) int okc_closed(void *e, const char *mod, int line) {
   End *x = e;
   int r;
   x_lock();
@@ -338,7 +340,7 @@ static int alt_state(int n, void **ends, const int *idx, int k, const char *mod,
 
 /* K-14: номер готовой альтернативы или -1, если ни одна уже не станет готова. Альтернатива
    k -- receive сообщения idx[k] из ends[k] (idx[k] >= 0) или closed(ends[k]). */
-int okc_select(int n, void **ends, const int *idx, const char *mod, int line) {
+__attribute__((weak)) int okc_select(int n, void **ends, const int *idx, const char *mod, int line) {
   int r = -1, remote;
   x_lock();
   for (;;) {
@@ -363,7 +365,7 @@ int okc_select(int n, void **ends, const int *idx, const char *mod, int line) {
 }
 
 /* K-9: соединиться с сервером имени s; NULL -- имя никто не обслуживает или контракт другой. */
-void *okc_connect(const Contract *c, const char *s, long n, const char *mod, int line) {
+__attribute__((weak)) void *okc_connect(const Contract *c, const char *s, long n, const char *mod, int line) {
   Name *x;
   Chan *ch = NULL;
   x_lock();
@@ -387,7 +389,7 @@ void *okc_connect(const Contract *c, const char *s, long n, const char *mod, int
 
 /* K-10: ждать следующего клиента имени s; NULL -- имя обслуживает другой процесс или
    контракт другой. */
-void *okc_accept(const Contract *c, const char *s, long n, const char *mod, int line) {
+__attribute__((weak)) void *okc_accept(const Contract *c, const char *s, long n, const char *mod, int line) {
   Name *x;
   End *sv = NULL;
   x_lock();

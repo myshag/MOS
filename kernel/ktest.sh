@@ -1,7 +1,7 @@
 #!/bin/sh
 # Проверка ядра MOS в QEMU (docs/KERNEL.md, раздел 5).
-# 1. Программы test/X.m, проверки куч okc/xtest/gc/GcTest.m и XHeapTest.m, программы
-#    обменной кучи okc/xtest/LinearX.m: вывод COM1 сверяется с X.exp рядом с программой,
+# 1. Программы test/X.m, проверки куч и задач okc/xtest/gc/*Test.m, программы обменной кучи
+#    и каналов okc/xtest/LinearX.m и ChanX.m: вывод COM1 сверяется с X.exp рядом с программой,
 #    первая строка COM2 -- с X.err (если файла нет -- COM2 пуст и код 0, иначе код 2).
 #    Если есть test/X.keys, его строки -- клавиши для команды sendkey монитора QEMU: они
 #    посылаются, когда в COM1 появился вывод.
@@ -14,7 +14,7 @@
 # Использование: sh ktest.sh [тест ...]
 OKC=${OKC:-../okc/build/okc}
 OUT=build
-KMODS="KCopy.m Serial.m KTrap.m KMem.m KGc.m KXHeap.m KTask.m KCpu.m KIdt.m KPic.m KTimer.m KKbd.m Out.m Err.m Timer.m"
+KMODS="KCopy.m Serial.m KTrap.m KMem.m KGc.m KXHeap.m KTask.m KChan.m KCpu.m KIdt.m KPic.m KTimer.m KKbd.m Out.m Err.m Timer.m"
 STD="../okc/std/Strings.m ../okc/std/Bit.m ../okc/std/Conv.m"
 mkdir -p $OUT
 status=0
@@ -57,7 +57,7 @@ if ! command -v qemu-system-x86_64 > /dev/null; then
 fi
 
 if [ $# = 0 ]; then
-  for src in test/*.m ../okc/xtest/gc/*Test.m ../okc/xtest/Linear*.m; do
+  for src in test/*.m ../okc/xtest/gc/*Test.m ../okc/xtest/Linear*.m ../okc/xtest/Chan*.m; do
     name=$(basename $src .m)
     if ! image $name $src; then echo "$name: build failed"; cat $OUT/$name.log; status=1; continue; fi
     [ -n "$noqemu" ] && { echo "$name: built"; continue; }
