@@ -26,8 +26,11 @@ void GC_set_stackbottom(void *, const struct GC_stack_base *);
 
 /* ---------- ошибки времени выполнения ---------- */
 
+static void x_trap_unlock(void);
+
 void okc_trap(int kind, int code, const char *mod, int line) __attribute__((noreturn));
 void okc_trap(int kind, int code, const char *mod, int line) {
+  x_trap_unlock();
   fflush(stdout);
   switch (kind) {
   case 1: fprintf(stderr, "Runtime error: assertion failed (%d)", code); break;

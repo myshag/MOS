@@ -9,8 +9,9 @@
       Смещения -- константные выражения getelementptr от null, поэтому совпадают с
       раскладкой LLVM. Рантайм копирует раскладку в свою таблицу и по ней освобождает
       объекты и меняет их владельца, не зная типов программы. Описатель контракта P (тип
-      номер c) -- @okc.contract.c = { число состояний, число сообщений, @okc.cnext.c }:
-      таблица переходов next[s * число сообщений + m] (целевое состояние + 1 или 0). Номер
+      номер c) -- @okc.contract.c = { число состояний, число сообщений, @okc.cnext.c,
+      отпечаток }: таблица переходов next[s * число сообщений + m] (целевое состояние + 1
+      или 0) и отпечаток N-7 -- свёртка строения автомата и типов сообщений без имён. Номер
       сообщения -- его порядок среди сообщений контракта, номер состояния -- порядок среди
       состояний; состояние 0 -- начальное. Описатели выводятся в g.glob при первом
       использовании, по одному на программу (g.layouts, g.contracts).
@@ -21,6 +22,8 @@ import IrBuf, IrCtx, IrType, TypeRel, Types;
 
 const
   MaxDepth = 16;     (* глубина вложенности записей и массивов в элементе *)
+  SigDepth = 4;      (* глубина указателей и контрактов в отпечатке *)
+  P1 = 2147483647; P2 = 2147483629;   (* модули двух половин отпечатка *)
 
 type
   (* путь от начала элемента к ссылке: индексы полей (rec) и элементов массивов *)
@@ -30,6 +33,8 @@ type
     idx: array MaxDepth of integer;
     rec: array MaxDepth of boolean
   end;
+  (* отпечаток: две полиномиальные свёртки по простым модулям *)
+  Print = record a, b: longint end;
 
 (*@ purpose: Тип t -- конец канала.
     pre 20: (g # nil) & (g.c # nil)
@@ -236,12 +241,83 @@ begin
   return result
 end Next;
 
+(*@ purpose: Добавить к отпечатку h число x.
+    pre 20: (h.a >= 0) & (h.a < P1) & (h.b >= 0) & (h.b < P2)
+    post 60: (h.a >= 0) & (h.a < P1) & (h.b >= 0) & (h.b < P2)
+    modifies: h
+    example: Mix(h, 3)
+*)
+procedure Mix(var h: Print; x: longint);
+begin
+  assert((h.a >= 0) & (h.a < P1) & (h.b >= 0) & (h.b < P2), 20);
+  h.a := (h.a * 65599 + x mod P1) mod P1; h.b := (h.b * 31337 + x mod P2) mod P2;
+  assert((h.a >= 0) & (h.a < P1) & (h.b >= 0) & (h.b < P2), 60)
+end Mix;
+
+(*@ purpose: Добавить к отпечатку h строение типа t (без имён); указатели и контракты --
+      до глубины depth.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (t >= 1) & (t < Types.Count(g.c.types)) & (depth >= 0)
+    variant: depth * Types.Count(g.c.types) + t
+    modifies: h
+    example: для record x: integer end -- вид записи, 1, вид integer
+*)
+procedure Sig(g: IrCtx.Gen; t: integer; var h: Print; depth: integer);
+  var k, f: integer;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((t >= 1) & (t < Types.Count(g.c.types)) & (depth >= 0), 21);
+  k := Types.Kind(g.c.types, t); Mix(h, k);
+  if k = Types.KArray then
+    Mix(h, Types.Len(g.c.types, t)); Sig(g, Types.Base(g.c.types, t), h, depth)
+  elsif k = Types.KRecord then
+    Mix(h, Types.MemberCount(g.c.types, t));
+    for f := 0 to Types.MemberCount(g.c.types, t) - 1 do
+      Sig(g, Types.MemberType(g.c.types, t, f), h, depth)
+    end
+  elsif (k = Types.KPointer) & (depth > 0) then Sig(g, Types.Base(g.c.types, t), h, depth - 1)
+  elsif k = Types.KEndpoint then
+    Mix(h, Types.Len(g.c.types, t));
+    if depth > 0 then Sig(g, Types.Base(g.c.types, t), h, depth - 1) end
+  elsif k = Types.KContract then
+    Mix(h, Types.MemberCount(g.c.types, t));
+    for f := 0 to Types.MemberCount(g.c.types, t) - 1 do
+      Mix(h, Types.MemberFlag(g.c.types, t, f));
+      if Types.MemberFlag(g.c.types, t, f) = Types.MTrans then
+        Mix(h, MsgIndex(g, t, Types.MemberType(g.c.types, t, f)));
+        Mix(h, Types.MemberName(g.c.types, t, f))
+      elsif Types.MemberFlag(g.c.types, t, f) <= Types.MServer then
+        Sig(g, Types.MemberType(g.c.types, t, f), h, depth)
+      end
+    end
+  end
+end Sig;
+
+(*@ purpose: Отпечаток контракта ct (N-7): строение автомата и типов сообщений.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract)
+    post 60: result > 0
+    modifies: -
+    example: у двух контрактов с одинаковым автоматом и сообщениями -- одно число
+*)
+procedure Fingerprint(g: IrCtx.Gen; ct: integer): longint;
+  var result: longint; h: Print;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract), 21);
+  h.a := 1; h.b := 1;
+  Sig(g, ct, h, SigDepth);
+  result := h.a * P2 + h.b + 1;
+  assert(result > 0, 60);
+  return result
+end Fingerprint;
+
 (*@ purpose: Вывести в g.glob описатель контракта ct (docs/IR.md): таблицу переходов и саму
       константу.
     pre 20: (g # nil) & (g.c # nil)
     pre 21: (ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract)
     modifies: g^, g.glob^
-    example: @okc.contract.12 = internal constant { i32, i32, ptr } { i32 2, i32 2, ... }
+    example: @okc.contract.12 = internal constant { i32, i32, ptr, i64 } { i32 2, i32 2, ... }
 *)
 procedure Describe(g: IrCtx.Gen; ct: integer);
   var nm, ns, s, m: integer; b: IrBuf.Buf;
@@ -266,9 +342,9 @@ begin
   end;
   IrBuf.Str(b, "]"); IrBuf.Ln(b);
   IrBuf.Str(b, "@okc.contract."); IrBuf.Int(b, ct);
-  IrBuf.Str(b, " = internal constant { i32, i32, ptr } { i32 "); IrBuf.Int(b, ns);
+  IrBuf.Str(b, " = internal constant { i32, i32, ptr, i64 } { i32 "); IrBuf.Int(b, ns);
   IrBuf.Str(b, ", i32 "); IrBuf.Int(b, nm); IrBuf.Str(b, ", ptr @okc.cnext."); IrBuf.Int(b, ct);
-  IrBuf.Str(b, " }"); IrBuf.Ln(b)
+  IrBuf.Str(b, ", i64 "); IrBuf.Int(b, Fingerprint(g, ct)); IrBuf.Str(b, " }"); IrBuf.Ln(b)
 end Describe;
 
 (*@ purpose: Обеспечить описатель контракта ct в программе (вывести при первом обращении).

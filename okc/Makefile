@@ -102,11 +102,16 @@ $(BUILD)/okc: $(OKC_SRC) | $(BUILD)
 
 # Сквозная проверка генератора: тесты, собранные obc и okc + clang, ведут себя одинаково;
 # второй проход -- со стандартными модулями std/*.m вместо рантайма C; затем программы
-# xtest/*.m с тем, чего нет в obc (обменная куча), сверяются с ожидаемым выводом.
+# xtest/*.m с тем, чего нет в obc (обменная куча), и системы процессов xtest/sys/*.sys
+# сверяются с ожидаемым выводом.
 e2e: $(BUILD)/okc
 	sh e2e.sh
 	sh e2e.sh $(BUILD)/okc "$(STD)"
 	sh xtest.sh $(BUILD)/okc
+
+# Пускач системы процессов (docs/IR.md, раздел 8).
+$(BUILD)/okcsys: rt/okcsys.c rt/okcx.c | $(BUILD)
+	clang -O2 -Wall -Wno-unused-function -o $@ rt/okcsys.c
 
 # Раскрутка: okc, собранный okc (со стандартными модулями std/*.m), даёт тот же IR, что okc,
 # собранный obc.
@@ -119,7 +124,7 @@ bootstrap: $(BUILD)/okc
 
 # Линтер проверяет сам проект.
 lint: $(BUILD)/okc
-	$(BUILD)/okc check *.m $(STD) xtest/*.m ../examples/*.m
+	$(BUILD)/okc check *.m $(STD) xtest/*.m xtest/sys/*.m ../examples/*.m
 
 # Каждый тест запускается отдельно, чтобы был виден результат всех.
 test: $(addprefix $(BUILD)/,$(TESTS))

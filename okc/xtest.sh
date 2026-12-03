@@ -2,25 +2,53 @@
 # Сквозная проверка того, чего нет в obc (обменная куча, PROCESSES.md): программа xtest/X.m
 # собирается okc + clang; вывод должен совпасть с xtest/X.exp, первая строка stderr -- с
 # xtest/X.err (если файла нет -- stderr пуст и код возврата 0, иначе код 2).
+# Система процессов xtest/sys/S.sys: в каждой строке -- образ xtest/sys/I.m и, через пробел,
+# имена, которые за ним закреплены (через запятую); образы запускает пускач okcsys, а вывод,
+# stderr и код возврата сверяются с xtest/sys/S.exp и S.err так же.
 # Использование: sh xtest.sh [okc]
 OKC=${1:-build/okc}
 OUT=build/xtest
 mkdir -p $OUT
 clang -O2 -w -c rt/okcrt.c -o $OUT/okcrt.o || exit 1
+clang -O2 -w -o $OUT/okcsys rt/okcsys.c || exit 1
 status=0
+
+# Собрать программу $1 в $OUT/$2.
+build() {
+  if ! $OKC build $OUT/$2.ll $1; then echo "$2: okc failed"; return 1; fi
+  if ! clang -O2 -w $OUT/$2.ll $OUT/okcrt.o -l:libgc.so.1 -lm -o $OUT/$2; then
+    echo "$2: clang failed"; return 1
+  fi
+}
+
+# Сверить результат $2 (код возврата $3) с ожидаемым $1.exp и $1.err.
+verdict() {
+  if [ -f $1.err ]; then want=2; err=$(cat $1.err); else want=0; err=""; fi
+  if cmp -s $1.exp $OUT/$2.got && [ $3 = $want ] &&
+      [ "$(head -1 $OUT/$2.goterr)" = "$err" ]; then
+    echo "$2: ok"
+  else
+    echo "$2: DIFFERENT (exit $3)"; head -3 $OUT/$2.goterr; status=1
+  fi
+}
+
 for src in xtest/*.m; do
   name=$(basename $src .m)
-  if ! $OKC build $OUT/$name.ll $src; then echo "$name: okc failed"; status=1; continue; fi
-  if ! clang -O2 -w $OUT/$name.ll $OUT/okcrt.o -l:libgc.so.1 -lm -o $OUT/$name; then
-    echo "$name: clang failed"; status=1; continue
-  fi
-  $OUT/$name > $OUT/$name.got 2> $OUT/$name.goterr < /dev/null; e=$?
-  if [ -f xtest/$name.err ]; then want=2; err=$(cat xtest/$name.err); else want=0; err=""; fi
-  if cmp -s xtest/$name.exp $OUT/$name.got && [ $e = $want ] &&
-      [ "$(head -1 $OUT/$name.goterr)" = "$err" ]; then
-    echo "$name: ok"
-  else
-    echo "$name: DIFFERENT (exit $e)"; head -3 $OUT/$name.goterr; status=1
-  fi
+  build $src $name || { status=1; continue; }
+  $OUT/$name > $OUT/$name.got 2> $OUT/$name.goterr < /dev/null
+  verdict xtest/$name $name $?
+done
+
+for sys in xtest/sys/*.sys; do
+  name=$(basename $sys .sys)
+  args=""; ok=1
+  while read image names; do
+    [ -z "$image" ] && continue
+    build xtest/sys/$image.m sys-$image || { ok=0; break; }
+    if [ -n "$names" ]; then args="$args $OUT/sys-$image=$names"; else args="$args $OUT/sys-$image"; fi
+  done < $sys
+  [ $ok = 1 ] || { status=1; continue; }
+  timeout 20 $OUT/okcsys $args > $OUT/$name.got 2> $OUT/$name.goterr < /dev/null
+  verdict xtest/sys/$name $name $?
 done
 exit $status
