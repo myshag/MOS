@@ -9,7 +9,7 @@
 module RtSym;
 
 const
-  Count* = 8;       (* число функций *)
+  Count* = 9;       (* число функций *)
   NoSym* = -1;      (* нет такой функции *)
   NameLen* = 16;    (* наибольшая длина имени и сигнатуры с 0X *)
 
@@ -29,7 +29,8 @@ begin
   | 4: copy("okc_dispose", s)
   | 5: copy("memcpy", s)
   | 6: copy("memmove", s)
-  else copy("memset", s)
+  | 7: copy("memset", s)
+  else copy("okc_gcnew", s)
   end
 end Name;
 
@@ -48,7 +49,8 @@ begin
   | 3: copy("p:lp", s)
   | 4: copy("v:p", s)
   | 5, 6: copy("p:ppl", s)
-  else copy("p:pil", s)
+  | 7: copy("p:pil", s)
+  else copy("p:lpp", s)
   end
 end Sig;
 

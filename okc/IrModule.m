@@ -109,7 +109,7 @@ begin
       if mode = Std then IrCtx.S(g, " = external global "); IrCtx.M(g, IrCtx.TypeOf(g, d))
       else
         IrCtx.S(g, " = internal global "); IrCtx.M(g, IrCtx.TypeOf(g, d));
-        IrCtx.S(g, " zeroinitializer")
+        IrCtx.S(g, " zeroinitializer"); IrProc.Root(g, d)
       end;
       IrCtx.Ln(g)
     elsif k = Ast.NProcDecl then Data(g, d, root, Ast.Child(g.c.tree, d, 2), mode)

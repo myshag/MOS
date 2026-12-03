@@ -47,7 +47,8 @@ begin
 end Assign;
 
 (*@ purpose: Выйти из процедуры без результата: проверить локальные линейные записи и
-      массивы (IrLinear.Leave), затем ret void; дальше -- новый блок.
+      массивы (IrLinear.Leave), снять кадр теневого стека, затем ret void; дальше -- новый
+      блок.
     pre 20: (g # nil) & (g.c # nil)
     modifies: g^, g.out^, g.entry^
     example: конец тела процедуры P
@@ -55,7 +56,7 @@ end Assign;
 procedure Exit*(g: IrCtx.Gen);
 begin
   assert((g # nil) & (g.c # nil), 20);
-  IrLinear.Leave(g);
+  IrLinear.Leave(g); IrCtx.Pop(g);
   IrCtx.Ins(g, "ret void"); IrCtx.Ln(g); IrCtx.Term(g)
 end Exit;
 
@@ -75,7 +76,7 @@ begin
     if IrNode.IsLinear(g, g.resType) then v := IrExpr.Take(g, e)
     else v := IrExpr.Scalar(g, e, g.resType)
     end;
-    IrLinear.Leave(g);
+    IrLinear.Leave(g); IrCtx.Pop(g);
     IrCtx.Ins(g, "ret "); IrCtx.V(g, g.resType); IrCtx.S(g, " "); IrCtx.T(g, v);
     IrCtx.Ln(g); IrCtx.Term(g)
   else Exit(g)

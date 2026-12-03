@@ -8,7 +8,8 @@
       множество a..b, пустое при a > b; элементы вне 0..31 отбрасываются. strcmp(a, na, b, nb)
       сравнивает строки Оберона (до 0X или конца массива) как Strings.Compare; copy(src, ns,
       dst, nd, модуль, строка) -- встроенная copy с ловушкой 6, если строка не помещается.
-      Снаружи код зависит только от @okc_trap, @okc_new, @okc_xnew, @okc_dispose и @okc_halt.
+      Снаружи код зависит только от @okc_trap, @okc_new, @okc_gcnew, @okc_xnew, @okc_dispose и
+      @okc_halt.
       Write дописывает и описания типов записей программы (IrType.DefineAll).
 *)
 module IrPrelude;
@@ -26,8 +27,8 @@ begin
 end L;
 
 (*@ purpose: Дописать объявления функций рантайма и встроенных функций LLVM; функции
-      okc_trap, okc_halt, okc_new, okc_xnew, okc_dispose (номера 0..4 RtSym), номера которых в
-      skip, определяет сама программа (Y-2) -- их объявления не пишутся.
+      okc_trap, okc_halt, okc_new, okc_xnew, okc_dispose, okc_gcnew (номера 0..4 и 8 RtSym),
+      номера которых в skip, определяет сама программа (Y-2) -- их объявления не пишутся.
     pre 20: b # nil
     modifies: b^
 *)
@@ -39,6 +40,7 @@ begin
   if ~(2 in skip) then L(b, "declare ptr @okc_new(i64)") end;
   if ~(3 in skip) then L(b, "declare ptr @okc_xnew(i64, ptr)") end;
   if ~(4 in skip) then L(b, "declare void @okc_dispose(ptr)") end;
+  if ~(8 in skip) then L(b, "declare ptr @okc_gcnew(i64, ptr, ptr)") end;
   L(b, "declare void @okc_spawn(ptr, ptr)");
   L(b, "declare ptr @okc_channel(ptr)");
   L(b, "declare ptr @okc_peer(ptr)");
