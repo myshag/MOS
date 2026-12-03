@@ -168,7 +168,7 @@ begin
   L(b, "}");
 end Bits;
 
-(*@ purpose: Дописать сравнение строк okc.strcmp, длину okc.strlen и копирование okc.copy.
+(*@ purpose: Дописать сравнение строк okc.strcmp.
     pre 20: b # nil
     modifies: b^
 *)
@@ -209,6 +209,15 @@ begin
   L(b, "  %d = sub i32 %xe, %ye");
   L(b, "  ret i32 %d");
   L(b, "}");
+end Strs;
+
+(*@ purpose: Дописать длину строки okc.strlen и копирование okc.copy.
+    pre 20: b # nil
+    modifies: b^
+*)
+procedure Copy(b: IrBuf.Buf);
+begin
+  assert(b # nil, 20);
   L(b, "define internal i64 @okc.strlen(ptr %s, i64 %n) {");
   L(b, "entry:");
   L(b, "  br label %loop");
@@ -242,7 +251,7 @@ begin
   L(b, "  store i8 0, ptr %e");
   L(b, "  ret void");
   L(b, "}");
-end Strs;
+end Copy;
 
 (*@ purpose: Дописать начало файла IR.
     pre 20: b # nil
@@ -256,7 +265,7 @@ procedure Write*(b: IrBuf.Buf);
 begin
   assert(b # nil, 20);
   oldLen := IrBuf.Length(b);
-  Decls(b); Div32(b); Div64(b); Bits(b); Strs(b);
+  Decls(b); Div32(b); Div64(b); Bits(b); Strs(b); Copy(b);
   assert(IrBuf.Length(b) > oldLen, 60)
 end Write;
 
