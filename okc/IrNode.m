@@ -310,6 +310,19 @@ begin
   return result
 end IsPointer;
 
+(*@ purpose: Тип t -- линейный указатель (значение переносится, PROCESSES.md, раздел 3).
+    pre 20: (g # nil) & (g.c # nil)
+    modifies: -
+    example: для linear pointer to R -- истина
+*)
+procedure IsLinear*(g: IrCtx.Gen; t: integer): boolean;
+  var result: boolean;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  result := (t >= 1) & (t < Types.Count(g.c.types)) & TypeRel.IsLinearPtr(g.c.types, t);
+  return result
+end IsLinear;
+
 (*@ purpose: Тип t -- nil.
     pre 20: (g # nil) & (g.c # nil)
     pre 21: (t >= 1) & (t < Types.Count(g.c.types))

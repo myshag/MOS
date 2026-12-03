@@ -21,7 +21,8 @@ const
   MaxMods* = 256;      (* наибольшее число модулей программы вместе со стандартными *)
   (* виды ловушек (docs/IR.md, раздел 6) *)
   TrapAssert* = 1; TrapIndex* = 2; TrapNil* = 3; TrapDiv* = 4; TrapCase* = 5;
-  TrapNoReturn* = 9;
+  TrapNoReturn* = 9; TrapSlot* = 10; TrapLost* = 11;
+  MaxFrees* = 1024;    (* наибольшее число функций освобождения линейных указателей *)
 
 type
   Gen* = pointer to GenDesc;
@@ -37,7 +38,10 @@ type
     resType*: integer;     (* тип результата текущей процедуры; 0 -- процедура без результата *)
     nmods*: integer;       (* известные модули: области описаний и имена *)
     modScopes*: array MaxMods of integer;
-    modNames*: array MaxMods of array NameLen of char
+    modNames*: array MaxMods of array NameLen of char;
+    proc*: integer;        (* узел текущей процедуры; 0 -- тело модуля или служебная функция *)
+    nfrees*, defined*: integer;   (* функции освобождения: нужные и уже выведенные *)
+    frees*: array MaxFrees of integer   (* их линейные указатели (IrLinear) *)
   end;
 
 (*@ purpose: Новое состояние без модуля.
@@ -53,7 +57,7 @@ begin
   result.entry := IrBuf.New();
   result.modName[0] := 0X;
   result.temps := 0; result.labels := 0; result.strings := 0; result.resType := Types.NoType;
-  result.nmods := 0;
+  result.nmods := 0; result.proc := 0; result.nfrees := 0; result.defined := 0;
   assert((result # nil) & (result.c = nil) & (result.temps = 0), 60);
   return result
 end New;

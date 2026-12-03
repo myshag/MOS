@@ -8,7 +8,7 @@
 *)
 module IrBuiltin;
 
-import Ast, IrCtx, IrLoc, IrOps, Predef, Types;
+import Ast, IrCtx, IrLinear, IrLoc, IrOps, Predef, Types;
 
 const
   MaxReal = "0x47EFFFFFE0000000";        (* наибольшее real в записи double *)
@@ -21,7 +21,8 @@ const
 procedure IsPlace*(id, k: integer): boolean;
   var result: boolean;
 begin
-  result := (id = Predef.BCopy) or (k = 0) & ((id = Predef.BNew) or (id = Predef.BInc)
+  result := (id = Predef.BCopy) or (k = 0) & ((id = Predef.BNew) or (id = Predef.BDispose)
+    or (id = Predef.BInc)
     or (id = Predef.BDec) or (id = Predef.BIncl) or (id = Predef.BExcl) or (id = Predef.BLen));
   return result
 end IsPlace;
@@ -92,7 +93,8 @@ begin
 end Assert;
 
 (*@ purpose: new(p[, len0, ...]): выделить память и записать адрес в место p; у открытого
-      массива -- заголовок с длинами (отрицательная длина -- ловушка индекса).
+      массива -- заголовок с длинами (отрицательная длина -- ловушка индекса); линейный
+      указатель -- в обменной куче (okc_xnew), проверяемое место должно быть пусто.
     pre 20: (g # nil) & (g.c # nil)
     pre 21: Ast.IsNode(g.c.tree, n) & (count >= 1) & (count <= len(args))
     pre 22: Types.Kind(g.c.types, args[0].ty) = Types.KPointer
@@ -100,7 +102,7 @@ end Assert;
     example: new(v, 10) для v: pointer to array of integer
 *)
 procedure New(g: IrCtx.Gen; n: integer; var args: array of IrLoc.Loc; count: integer);
-  var bt, bytes, k, w, ok, prev, p, q: integer; data: IrLoc.Loc;
+  var bt, bytes, k, w, ok, prev, p, q: integer; data: IrLoc.Loc; isLinear: boolean;
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert(Ast.IsNode(g.c.tree, n) & (count >= 1) & (count <= len(args)), 21);
@@ -120,9 +122,11 @@ begin
     IrCtx.Def(g, bytes); IrCtx.S(g, "add i64 "); IrCtx.T(g, prev); IrCtx.S(g, ", ");
     IrCtx.I(g, 8 * (count - 1)); IrCtx.Ln(g)
   end;
-  p := IrCtx.Temp(g);
-  IrCtx.Def(g, p); IrCtx.S(g, "call ptr @okc_new(i64 "); IrCtx.T(g, bytes); IrCtx.S(g, ")");
-  IrCtx.Ln(g);
+  p := IrCtx.Temp(g); isLinear := IrLinear.IsPtr(g, args[0].ty);
+  IrCtx.Def(g, p);
+  if isLinear then IrCtx.S(g, "call ptr @okc_xnew(i64 ") else IrCtx.S(g, "call ptr @okc_new(i64 ")
+  end;
+  IrCtx.T(g, bytes); IrCtx.S(g, ")"); IrCtx.Ln(g);
   for k := 1 to count - 1 do
     q := IrCtx.Temp(g);
     IrCtx.Def(g, q); IrCtx.S(g, "getelementptr i64, ptr "); IrCtx.T(g, p); IrCtx.S(g, ", i64 ");
@@ -130,8 +134,25 @@ begin
     IrCtx.Ins(g, "store i64 "); IrCtx.T(g, data.lens[k - 1]); IrCtx.S(g, ", ptr ");
     IrCtx.T(g, q); IrCtx.Ln(g)
   end;
-  IrLoc.Store(g, args[0], p)
+  if isLinear then
+    IrLinear.Put(g, args[0], p, ~IrLinear.Tracked(g, Ast.Child(g.c.tree, n, 1)), IrCtx.Line(g, n))
+  else IrLoc.Store(g, args[0], p)
+  end
 end New;
+
+(*@ purpose: dispose(p): освободить объект места args[0] со всем, чем он владеет, записать nil.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (count = 1) & (count <= len(args)) & IrLinear.IsPtr(g, args[0].ty)
+    modifies: g^, g.out^
+    example: dispose(l) -- call @okc.free.T, store null
+*)
+procedure Dispose(g: IrCtx.Gen; var args: array of IrLoc.Loc; count: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((count = 1) & (count <= len(args)) & IrLinear.IsPtr(g, args[0].ty), 21);
+  IrLinear.Free(g, IrLoc.Load(g, args[0]), args[0].ty, false);
+  IrLoc.Store(g, args[0], IrCtx.Const(g, args[0].ty, 0))
+end Dispose;
 
 (*@ purpose: inc или dec (isDec) места args[0] на args[1] (или на 1).
     pre 20: (g # nil) & (g.c # nil)
@@ -356,6 +377,7 @@ begin
     IrCtx.Ins(g, "call void @okc_halt(i32 "); IrCtx.I(g, ConstArg(g, n, 0, 0)); IrCtx.S(g, ")");
     IrCtx.Ln(g); IrCtx.Ins(g, "unreachable"); IrCtx.Ln(g); IrCtx.Term(g)
   elsif id = Predef.BNew then New(g, n, args, count)
+  elsif id = Predef.BDispose then Dispose(g, args, count)
   elsif (id = Predef.BInc) or (id = Predef.BDec) then IncDec(g, args, count, id = Predef.BDec)
   elsif (id = Predef.BIncl) or (id = Predef.BExcl) then InclExcl(g, args, count, id = Predef.BExcl)
   elsif id = Predef.BCopy then Copy(g, n, args, count)

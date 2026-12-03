@@ -340,6 +340,29 @@ begin
   assert(l.addr = g.temps, 60)
 end StrCopy;
 
+(*@ purpose: Значение линейного указателя n с переносом: если n -- обозначение, его место
+      после чтения получает nil (X-4, X-9); иначе (вызов, nil) -- просто значение.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: n >= 1
+    post 60: (result >= 1) & (result <= g.temps)
+    modifies: g^, g.out^, g.entry^, g.glob^, g.c.names^
+    example: q := p -- значение p, затем в p записывается null
+*)
+procedure Take*(g: IrCtx.Gen; n: integer): integer;
+  var result, form: integer; l: IrLoc.Loc;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert(n >= 1, 21);
+  form := IrNode.Form(g, n);
+  if (form = IrNode.FVar) or (form = IrNode.FField) or (form = IrNode.FIndex) then
+    Loc(g, n, l); result := IrLoc.Load(g, l);
+    IrLoc.Store(g, l, IrCtx.Const(g, l.ty, 0))
+  else result := Value(g, n)
+  end;
+  assert((result >= 1) & (result <= g.temps), 60);
+  return result
+end Take;
+
 (*@ purpose: Добавить к args аргумент n для параметра типа ft (isVar -- var): адрес и
       длины открытых размерностей или значение.
     pre 20: (g # nil) & (g.c # nil)
@@ -361,6 +384,7 @@ begin
     for d := 0 to IrNode.OpenDims(g, ft) - 1 do
       IrCall.Add(args, IrCall.KLen, 0, IrLoc.Len(g, l, d))
     end
+  elsif IrNode.IsLinear(g, ft) then IrCall.Add(args, IrCall.KValue, ft, Take(g, n))
   else IrCall.Add(args, IrCall.KValue, ft, Scalar(g, n, ft))
   end
 end Pass;

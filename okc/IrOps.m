@@ -11,6 +11,9 @@ module IrOps;
 
 import IrCtx, IrType, Scan, Types;
 
+const
+  OpPlus* = Scan.Plus; OpLeq* = Scan.Leq; OpGeq* = Scan.Geq;   (* для IrStmt *)
+
 (*@ purpose: Вид числового типа t для операций: 1 -- целое, 2 -- вещественное, 3 --
       множество, 4 -- знак, 0 -- прочее.
     pre 20: (g # nil) & (g.c # nil)

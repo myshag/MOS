@@ -13,7 +13,7 @@ var
 
 begin
   b := IrBuf.New();
-  IrPrelude.Write(b);
+  IrPrelude.Write(b, nil);
   assert(IrBuf.Length(b) > 1000);
   IrBuf.Get(b, s);
   assert(s = "declare void @okc_trap(i32, i32, ptr,");

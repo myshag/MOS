@@ -8,11 +8,12 @@
       множество a..b, пустое при a > b; элементы вне 0..31 отбрасываются. strcmp(a, na, b, nb)
       сравнивает строки Оберона (до 0X или конца массива) как Strings.Compare; copy(src, ns,
       dst, nd, модуль, строка) -- встроенная copy с ловушкой 6, если строка не помещается.
-      Снаружи код зависит только от @okc_trap, @okc_new и @okc_halt.
+      Снаружи код зависит только от @okc_trap, @okc_new, @okc_xnew, @okc_xfree и @okc_halt.
+      Write дописывает и описания типов записей программы (IrType.DefineAll).
 *)
 module IrPrelude;
 
-import IrBuf;
+import IrBuf, IrType, Types;
 
 (*@ purpose: Дописать строку text с переводом строки.
     pre 20: b # nil
@@ -34,6 +35,8 @@ begin
   L(b, "declare void @okc_trap(i32, i32, ptr, i32) noreturn cold");
   L(b, "declare void @okc_halt(i32) noreturn");
   L(b, "declare ptr @okc_new(i64)");
+  L(b, "declare ptr @okc_xnew(i64)");
+  L(b, "declare void @okc_xfree(ptr)");
   L(b, "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)");
   L(b, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)");
   L(b, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)");
@@ -253,19 +256,21 @@ begin
   L(b, "}");
 end Copy;
 
-(*@ purpose: Дописать начало файла IR.
+(*@ purpose: Дописать начало файла IR: объявления, вспомогательные функции и, если t # nil,
+      описания типов записей из t.
     pre 20: b # nil
     post 60: IrBuf.Length(b) > oldLen
     old oldLen: IrBuf.Length(b)
     modifies: b^
-    example: Write(b) дописывает объявление @okc_trap и определение @okc.div.i32
+    example: Write(b, nil) дописывает объявление @okc_trap и определение @okc.div.i32
 *)
-procedure Write*(b: IrBuf.Buf);
+procedure Write*(b: IrBuf.Buf; t: Types.Table);
   var oldLen: integer;
 begin
   assert(b # nil, 20);
   oldLen := IrBuf.Length(b);
   Decls(b); Div32(b); Div64(b); Bits(b); Strs(b); Copy(b);
+  if t # nil then IrType.DefineAll(b, t, 1) end;
   assert(IrBuf.Length(b) > oldLen, 60)
 end Write;
 

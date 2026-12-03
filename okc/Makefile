@@ -89,10 +89,10 @@ $(BUILD)/IrBufTest: IrBuf.m IrBufTest.m | $(BUILD)
 $(BUILD)/IrTypeTest: Types.m IrBuf.m IrType.m IrTypeTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o IrTypeTest $(addprefix ../,$^)
 
-$(BUILD)/IrPreludeTest: IrBuf.m IrPrelude.m IrPreludeTest.m | $(BUILD)
+$(BUILD)/IrPreludeTest: Types.m IrBuf.m IrType.m IrPrelude.m IrPreludeTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o IrPreludeTest $(addprefix ../,$^)
 
-OKC_SRC = Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckLinear.m CheckBody.m CheckDecl.m StdText.m Unit.m Sema.m AstShow.m LintContract.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m IrBuf.m IrType.m IrPrelude.m IrCtx.m IrLoc.m IrOps.m IrLit.m IrShare.m IrCall.m IrBuiltin.m IrNode.m IrExpr.m IrStmt.m IrProc.m IrModule.m IrProgram.m OkcIo.m Okc.m
+OKC_SRC = Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckLinear.m CheckBody.m CheckDecl.m StdText.m Unit.m Sema.m AstShow.m LintContract.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m IrBuf.m IrType.m IrPrelude.m IrCtx.m IrLoc.m IrOps.m IrLit.m IrShare.m IrCall.m IrNode.m IrLinear.m IrBuiltin.m IrExpr.m IrStmt.m IrProc.m IrModule.m IrProgram.m OkcIo.m Okc.m
 
 # Чистые стандартные модули на Обероне-К: заменяют реализации рантайма C.
 STD = std/Strings.m std/Bit.m std/Conv.m
@@ -101,10 +101,12 @@ $(BUILD)/okc: $(OKC_SRC) | $(BUILD)
 	cd $(BUILD) && $(OBC) -o okc $(addprefix ../,$^)
 
 # Сквозная проверка генератора: тесты, собранные obc и okc + clang, ведут себя одинаково;
-# второй проход -- со стандартными модулями std/*.m вместо рантайма C.
+# второй проход -- со стандартными модулями std/*.m вместо рантайма C; затем программы
+# xtest/*.m с тем, чего нет в obc (обменная куча), сверяются с ожидаемым выводом.
 e2e: $(BUILD)/okc
 	sh e2e.sh
 	sh e2e.sh $(BUILD)/okc "$(STD)"
+	sh xtest.sh $(BUILD)/okc
 
 # Раскрутка: okc, собранный okc (со стандартными модулями std/*.m), даёт тот же IR, что okc,
 # собранный obc.
@@ -117,7 +119,7 @@ bootstrap: $(BUILD)/okc
 
 # Линтер проверяет сам проект.
 lint: $(BUILD)/okc
-	$(BUILD)/okc check *.m $(STD) ../examples/*.m
+	$(BUILD)/okc check *.m $(STD) xtest/*.m ../examples/*.m
 
 # Каждый тест запускается отдельно, чтобы был виден результат всех.
 test: $(addprefix $(BUILD)/,$(TESTS))

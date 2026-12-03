@@ -8,26 +8,33 @@
 *)
 module IrStmt;
 
-import Ast, IrCtx, IrExpr, IrLoc, IrNode, IrOps, Scan;
+import Ast, IrCtx, IrExpr, IrLinear, IrLoc, IrNode, IrOps;
 
 const
   MaxSpread = 64;   (* диапазон меток case шире этого проверяется сравнениями *)
 
 (*@ purpose: Присваивание n: скаляр -- с приведением типа, массив, запись и строка --
-      копированием (в открытый массив -- с проверкой размера).
+      копированием (в открытый массив -- с проверкой размера), линейный указатель --
+      переносом (источник становится nil, проверяемое место-приёмник должно быть пусто).
     pre 20: (g # nil) & (g.c # nil)
     pre 21: Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NAssign)
     modifies: g^, g.out^, g.entry^, g.glob^, g.c.names^
     example: x := i + 1; s := "abc"
 *)
 procedure Assign(g: IrCtx.Gen; n: integer);
-  var rhs, count, room, ok: integer; l, r: IrLoc.Loc;
+  var rhs, count, room, ok, v: integer; l, r: IrLoc.Loc;
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert(Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NAssign), 21);
-  IrExpr.Loc(g, Ast.Child(g.c.tree, n, 0), l);
   rhs := Ast.Child(g.c.tree, n, 1);
-  if IrNode.IsScalar(g, l.ty) then IrLoc.Store(g, l, IrExpr.Scalar(g, rhs, l.ty))
+  if IrNode.IsLinear(g, IrCtx.TypeOf(g, Ast.Child(g.c.tree, n, 0))) then
+    v := IrExpr.Take(g, rhs);   (* источник пуст до вычисления места: p.next := p -- ловушка *)
+    IrExpr.Loc(g, Ast.Child(g.c.tree, n, 0), l);
+    IrLinear.Put(g, l, v, ~IrLinear.Tracked(g, Ast.Child(g.c.tree, n, 0)), IrCtx.Line(g, n))
+  else IrExpr.Loc(g, Ast.Child(g.c.tree, n, 0), l)
+  end;
+  if IrNode.IsLinear(g, l.ty) then (* записано *)
+  elsif IrNode.IsScalar(g, l.ty) then IrLoc.Store(g, l, IrExpr.Scalar(g, rhs, l.ty))
   else
     IrExpr.Loc(g, rhs, r);
     if IrNode.IsString(g, r.ty) then count := IrLoc.Len(g, r, 0)
@@ -43,6 +50,19 @@ begin
   end
 end Assign;
 
+(*@ purpose: Выйти из процедуры без результата: проверить локальные линейные записи и
+      массивы (IrLinear.Leave), затем ret void; дальше -- новый блок.
+    pre 20: (g # nil) & (g.c # nil)
+    modifies: g^, g.out^, g.entry^
+    example: конец тела процедуры P
+*)
+procedure Exit*(g: IrCtx.Gen);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  IrLinear.Leave(g);
+  IrCtx.Ins(g, "ret void"); IrCtx.Ln(g); IrCtx.Term(g)
+end Exit;
+
 (*@ purpose: return n: возврат значения (приведённого к типу результата) или из процедуры.
     pre 20: (g # nil) & (g.c # nil)
     pre 21: Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NReturn)
@@ -56,11 +76,14 @@ begin
   assert(Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NReturn), 21);
   e := Ast.Child(g.c.tree, n, 0);
   if (e # Ast.NoNode) & (g.resType # 0) then
-    v := IrExpr.Scalar(g, e, g.resType);
-    IrCtx.Ins(g, "ret "); IrCtx.V(g, g.resType); IrCtx.S(g, " "); IrCtx.T(g, v)
-  else IrCtx.Ins(g, "ret void")
-  end;
-  IrCtx.Ln(g); IrCtx.Term(g)
+    if IrNode.IsLinear(g, g.resType) then v := IrExpr.Take(g, e)
+    else v := IrExpr.Scalar(g, e, g.resType)
+    end;
+    IrLinear.Leave(g);
+    IrCtx.Ins(g, "ret "); IrCtx.V(g, g.resType); IrCtx.S(g, " "); IrCtx.T(g, v);
+    IrCtx.Ln(g); IrCtx.Term(g)
+  else Exit(g)
+  end
 end Return;
 
 (*@ purpose: Временное i1 -- значение условия e.
@@ -109,8 +132,8 @@ begin
   step := 1;
   if Ast.Child(g.c.tree, n, 2) # Ast.NoNode then step := IrCtx.Value(g, Ast.Child(g.c.tree, n, 2))
   end;
-  op := Scan.Leq;
-  if step < 0 then op := Scan.Geq end;
+  op := IrOps.OpLeq;
+  if step < 0 then op := IrOps.OpGeq end;
   head := IrCtx.Label(g); body := IrCtx.Label(g); out := IrCtx.Label(g);
   IrCtx.Place(g, head);
   cur := IrLoc.Load(g, v);
@@ -119,7 +142,7 @@ begin
   IrCtx.Place(g, body);
   Seq(g, n, Ast.Child(g.c.tree, n, 3));
   cur := IrLoc.Load(g, v);
-  IrLoc.Store(g, v, IrOps.Arith(g, Scan.Plus, cur, IrCtx.Const(g, v.ty, step), v.ty, 0));
+  IrLoc.Store(g, v, IrOps.Arith(g, IrOps.OpPlus, cur, IrCtx.Const(g, v.ty, step), v.ty, 0));
   IrCtx.Br(g, head);
   IrCtx.Place(g, out)
 end For;
@@ -148,8 +171,8 @@ begin
     while (Ast.Kind(g.c.tree, arm) = Ast.NArm) & (r # Ast.NoNode) & (r < n) do
       lo := Ast.Child(g.c.tree, r, 0); hi := Ast.Child(g.c.tree, r, 1);
       if (hi # Ast.NoNode) & (IrCtx.Value(g, hi) - IrCtx.Value(g, lo) >= MaxSpread) then
-        a := IrOps.Compare(g, Scan.Geq, x, IrCtx.Const(g, t, IrCtx.Value(g, lo)), t);
-        b := IrOps.Compare(g, Scan.Leq, x, IrCtx.Const(g, t, IrCtx.Value(g, hi)), t);
+        a := IrOps.Compare(g, IrOps.OpGeq, x, IrCtx.Const(g, t, IrCtx.Value(g, lo)), t);
+        b := IrOps.Compare(g, IrOps.OpLeq, x, IrCtx.Const(g, t, IrCtx.Value(g, hi)), t);
         both := IrCtx.Temp(g); next := IrCtx.Label(g);
         IrCtx.Def(g, both); IrCtx.S(g, "and i1 "); IrCtx.T(g, a); IrCtx.S(g, ", "); IrCtx.T(g, b);
         IrCtx.Ln(g); IrCtx.CondBr(g, both, base + k, next); IrCtx.Place(g, next)

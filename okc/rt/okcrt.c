@@ -1,5 +1,5 @@
 /* Платформа Linux для программ, собранных okc (docs/IR.md, разделы 7 и 8).
-   Код программы зависит только от okc_trap, okc_new и okc_halt; остальное здесь --
+   Код программы зависит только от okc_trap, okc_new, okc_xnew, okc_xfree и okc_halt; остальное здесь --
    стандартные модули obc для Linux.
    Стандартные модули obc на C: имена функций из IR задаются метками __asm__("Модуль.Имя").
    Соглашения: открытый массив -- адрес и длина (long); boolean -- unsigned char (0/1);
@@ -28,6 +28,9 @@ void okc_trap(int kind, int code, const char *mod, int line) {
   case 5: fprintf(stderr, "Runtime error: no matching label in CASE statement"); break;
   case 6: fprintf(stderr, "Runtime error: string copy overflows destination\n"); exit(2);
   case 7: fprintf(stderr, "Runtime error: out of memory\n"); exit(2);
+  case 9: fprintf(stderr, "Runtime error: function failed to return a result"); break;
+  case 10: fprintf(stderr, "Runtime error: linear slot is not empty"); break;
+  case 11: fprintf(stderr, "Runtime error: linear value is lost"); break;
   default: fprintf(stderr, "Runtime error: file is not open\n"); exit(2);
   }
   fprintf(stderr, " on line %d in module %s\n", line, mod);
@@ -41,6 +44,16 @@ void *okc_new(long size) {
   if (p == NULL) okc_trap(7, 0, "", 0);
   return p;
 }
+
+/* Обменная куча (PROCESSES.md, раздел 3): объекты вне сборщика мусора, обнулённые.
+   Ссылок в кучу процесса в них нет (X-2), поэтому сборщику их просматривать не нужно. */
+void *okc_xnew(long size) {
+  void *p = calloc(1, size > 0 ? (size_t) size : 1);
+  if (p == NULL) okc_trap(7, 0, "", 0);
+  return p;
+}
+
+void okc_xfree(void *p) { free(p); }
 
 /* Сравнение строк Оберона (до 0X или конца массива): <0, 0, >0. */
 static int okc_strcmp(const unsigned char *a, long na, const unsigned char *b, long nb) {

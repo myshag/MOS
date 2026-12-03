@@ -1,13 +1,13 @@
 (*@ module: IrProgram
     kind: lib
     purpose: Текст IR всей проверенной программы: начало файла, записи, модули по порядку
-      проверки и функция @okc_main.
+      проверки, функции освобождения линейных указателей и функция @okc_main.
     note: Вызывается только для программы без ошибок. Модули выводятся в порядке проверки
       Sema (импортируемые раньше), @okc_main вызывает их тела в том же порядке.
 *)
 module IrProgram;
 
-import IrBuf, IrCtx, IrModule, IrPrelude, IrType, Sema, Unit;
+import IrBuf, IrCtx, IrLinear, IrModule, IrPrelude, Sema, Unit;
 
 (*@ purpose: Записать в g таблицу модулей программы (области и имена) из s.
     pre 20: (g # nil) & (s # nil)
@@ -42,13 +42,13 @@ begin
   assert((Sema.OrderCount(s) >= 1) & (Sema.OrderCount(s) <= IrCtx.MaxMods), 21);
   g := IrCtx.New();
   Modules(g, s);
-  IrPrelude.Write(prog);
-  IrType.DefineAll(prog, g.c.types, 1);
+  IrPrelude.Write(prog, g.c.types);
   for k := 0 to g.nmods - 1 do
     u := Sema.Ordered(s, k);
     g.c := Unit.Ctx(u); copy(g.modNames[k], g.modName);
     IrModule.Module(g, Unit.Root(u), Sema.IsStd(s, k), prog)
   end;
+  IrLinear.Pending(g, prog);
   IrBuf.Str(prog, "define void @okc_main() {"); IrBuf.Ln(prog);
   for k := 0 to g.nmods - 1 do
     IrBuf.Str(prog, "  call void @"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, g.modNames[k]);

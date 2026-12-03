@@ -137,7 +137,7 @@ begin
   f := Ast.Child(g.c.tree, c, 0); o := IrCtx.ObjOf(g, f); sig := IrCtx.TypeOf(g, f);
   if (o # Symbols.NoObj) & (Symbols.Get(g.c.syms, o, Symbols.FKind) = Symbols.OBuiltin) then
     b := short(Symbols.Get(g.c.syms, o, Symbols.FAux));
-    result := (b = Predef.BCopy) & (k = 1) or (k = 0) & ((b = Predef.BNew)
+    result := (b = Predef.BCopy) & (k = 1) or (k = 0) & ((b = Predef.BNew) or (b = Predef.BDispose)
       or (b = Predef.BInc) or (b = Predef.BDec) or (b = Predef.BIncl) or (b = Predef.BExcl))
   elsif (sig >= 1) & (Types.Kind(g.c.types, sig) = Types.KProc)
       & (k < Types.MemberCount(g.c.types, sig)) then

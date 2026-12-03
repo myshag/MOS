@@ -35,10 +35,8 @@ procedure Finish*(g: IrCtx.Gen; prog: IrBuf.Buf; line: integer);
 begin
   assert((g # nil) & (g.c # nil) & (prog # nil), 20);
   assert(line >= 0, 21);
-  if g.resType = 0 then IrCtx.Ins(g, "ret void"); IrCtx.Ln(g)
-  else
-    IrCtx.Trap(g, IrCtx.TrapNoReturn, 0, line); IrCtx.Ins(g, "unreachable"); IrCtx.Ln(g)
-  end;
+  if g.resType = 0 then IrStmt.Exit(g) else IrCtx.Trap(g, IrCtx.TrapNoReturn, 0, line) end;
+  IrCtx.Ins(g, "unreachable"); IrCtx.Ln(g);
   IrBuf.Str(prog, "entry:"); IrBuf.Ln(prog);
   IrBuf.Move(prog, g.entry); IrBuf.Move(prog, g.out);
   IrBuf.Str(prog, "}"); IrBuf.Ln(prog);
@@ -221,8 +219,10 @@ begin
     end;
     p := Ast.Next(g.c.tree, p)
   end;
+  g.proc := n;
   IrStmt.Seq(g, n, Ast.Child(g.c.tree, n, 3));
-  Finish(g, prog, IrCtx.Line(g, n))
+  Finish(g, prog, IrCtx.Line(g, n));
+  g.proc := 0
 end Proc;
 
 (*@ purpose: Закончить тело модуля root: операторы тела и конец функции (заголовок и
