@@ -1,12 +1,13 @@
 (*@ module: CheckSig
     kind: lib
     purpose: Проверка аргументов вызова процедуры против её сигнатуры (типа процедуры); у
-      Machine.Adr аргумент -- любая переменная.
+      Machine.Adr аргумент -- любая переменная, у Machine.ProcAdr -- обработчик прерывания этого
+      модуля (Y-5).
     note: Аргументы уже проверены, их типы взяты из Sem.
 *)
 module CheckSig;
 
-import Ast, CheckAccess, CheckCtx, Sem, TypeRel, Types;
+import Ast, CheckAccess, CheckCtx, Sem, Symbols, TypeRel, Types;
 
 (*@ purpose: Аргумент arg типа at -- знаковая константа (например 0DX) для параметра-значения
       типа ft -- открытого массива знаков: она передаётся как строка из одного знака.
@@ -52,14 +53,14 @@ begin
   end
 end OneArg;
 
-(*@ purpose: Вызов n -- Machine.Adr: его аргумент -- любая переменная (docs/KERNEL.md, раздел 3).
+(*@ purpose: Вызов n -- вызов Machine.name (docs/KERNEL.md, раздел 3).
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, n)
     modifies: -
-    example: Machine.Adr(buf) -- истина
+    example: IsMachine(c, n, "Adr") для Machine.Adr(buf) -- истина
 *)
-procedure IsAdr(c: CheckCtx.Ctx; n: integer): boolean;
-  var result: boolean; f, q: integer; s: array 8 of char;
+procedure IsMachine(c: CheckCtx.Ctx; n: integer; name: array of char): boolean;
+  var result: boolean; f, q: integer; s: array 16 of char;
 begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, n), 21);
@@ -67,14 +68,36 @@ begin
   if (f # Ast.NoNode) & ((Ast.Kind(c.tree, f) = Ast.NIdent) or (Ast.Kind(c.tree, f) = Ast.NSelect))
       & (Ast.StringLength(c.tree, Ast.Str(c.tree, f)) < len(s)) then
     Ast.GetString(c.tree, Ast.Str(c.tree, f), s); q := Ast.Child(c.tree, f, 0);
-    if (s = "Adr") & (q # Ast.NoNode) & (Ast.Kind(c.tree, q) = Ast.NIdent)
+    if (s = name) & (q # Ast.NoNode) & (Ast.Kind(c.tree, q) = Ast.NIdent)
         & (Ast.Child(c.tree, q, 0) = Ast.NoNode)
         & (Ast.StringLength(c.tree, Ast.Str(c.tree, q)) < len(s)) then
       Ast.GetString(c.tree, Ast.Str(c.tree, q), s); result := s = "Machine"
     end
   end;
   return result
-end IsAdr;
+end IsMachine;
+
+(*@ purpose: Аргумент arg Machine.ProcAdr -- имя процедуры этого модуля с клаузой interrupt
+      (Y-5): адрес берётся только у обработчика прерывания.
+    pre 20: c # nil
+    pre 21: Ast.IsNode(c.tree, arg)
+    modifies: -
+    example: Machine.ProcAdr(Tick) для procedure Tick с interrupt -- истина
+*)
+procedure IsHandler(c: CheckCtx.Ctx; arg: integer): boolean;
+  var result: boolean; o: integer;
+begin
+  assert(c # nil, 20);
+  assert(Ast.IsNode(c.tree, arg), 21);
+  result := (Ast.Kind(c.tree, arg) = Ast.NIdent) & (Ast.Child(c.tree, arg, 0) = Ast.NoNode);
+  if result then
+    o := Sem.ObjOf(c.sem, arg);
+    result := (o # Symbols.NoObj) & (Symbols.Get(c.syms, o, Symbols.FKind) = Symbols.OProc)
+      & (Symbols.Get(c.syms, o, Symbols.FScope) = c.modScope)
+      & (Symbols.Get(c.syms, o, Symbols.FFlags) div Symbols.Interrupt mod 2 = 1)
+  end;
+  return result
+end IsHandler;
 
 (*@ purpose: Проверить аргументы вызова n процедуры типа ct: число и соответствие каждого.
     pre 20: c # nil
@@ -84,17 +107,22 @@ end IsAdr;
     example: вызов P(1, 2) для P с одним параметром даёт ошибку
 *)
 procedure Args*(c: CheckCtx.Ctx; n, ct: integer);
-  var arg, k: integer; adr: boolean;
+  var arg, k: integer; adr, proc: boolean;
 begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, n) & (ct >= 1) & (ct < Types.Count(c.types)), 21);
   assert(Types.Kind(c.types, ct) = Types.KProc, 22);
-  arg := Ast.Child(c.tree, n, 1); k := 0; adr := IsAdr(c, n);
+  arg := Ast.Child(c.tree, n, 1); k := 0; adr := IsMachine(c, n, "Adr");
+  proc := IsMachine(c, n, "ProcAdr");
   (*@ invariant -: аргументы до arg проверены против первых k параметров
       variant: Ast.Count(c.tree) - arg
   *)
   while (arg # Ast.NoNode) & (k < Types.MemberCount(c.types, ct)) do
-    if ~adr then OneArg(c, arg, ct, k)
+    if proc then
+      if ~IsHandler(c, arg) then
+        CheckCtx.Fail(c, arg, "Y-5: ProcAdr expects an interrupt procedure of this module")
+      end
+    elsif ~adr then OneArg(c, arg, ct, k)
     elsif ~CheckAccess.IsVariable(c, arg) then
       CheckCtx.Fail(c, arg, "variable expected for a var parameter")
     end;

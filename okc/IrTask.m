@@ -54,7 +54,7 @@ begin
   IrCtx.Divert(g);
   env := IrCtx.Temp(g);
   IrCtx.S(g, "define internal void @okc.task."); IrCtx.I(g, n); IrCtx.S(g, "(ptr ");
-  IrCtx.T(g, env); IrCtx.S(g, ") {"); IrCtx.Ln(g);
+  IrCtx.T(g, env); IrCtx.S(g, ") noredzone {"); IrCtx.Ln(g);
   IrCall.Clear(args);
   (*@ invariant -: аргументы 0 .. k - 1 прочитаны в args
       variant: count - k

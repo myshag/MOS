@@ -224,6 +224,7 @@ begin
   Add("procedure Put16*(a, v: longint); begin end Put16;", buf);
   Add("procedure Put32*(a, v: longint); begin end Put32;", buf);
   Add("procedure Put64*(a, v: longint); begin end Put64;", buf);
+  Add("procedure ProcAdr*(p: longint): longint; begin return 0 end ProcAdr;", buf);
   Add("procedure Copy*(src, dst, n: longint); begin end Copy;", buf);
   Add("procedure Fill*(dst, n, b: longint); begin end Fill;", buf);
   Add("procedure In8*(port: integer): integer; begin return 0 end In8;", buf);

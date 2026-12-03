@@ -406,7 +406,8 @@ begin
   assert((g # nil) & (g.c # nil), 20);
   assert(n >= 1, 21);
   callee := IrNode.Child(g, n, 0); id := IrNode.Builtin(g, callee);
-  if id > 0 then result := Builtin(g, n, id)
+  if IrLoc.IsProcAdr(g, n) then result := IrLoc.ProcAdr(g, n)
+  elsif id > 0 then result := Builtin(g, n, id)
   else
     sig := IrCtx.TypeOf(g, callee); fn := 0;
     if IrNode.Form(g, callee) # IrNode.FProc then fn := Value(g, callee) end;

@@ -1,7 +1,8 @@
 (*@ module: IrLoc
     kind: lib
     purpose: Места в памяти для IR: переменные, поля, элементы массивов, разыменование;
-      загрузка, запись и копирование значений.
+      загрузка, запись и копирование значений; адрес входа обработчика прерывания
+      (Machine.ProcAdr, Y-5; сам вход выводит IrSystem).
     note: Место (Loc) -- временное значение с адресом, тип и длины открытых размерностей
       (временные i64, сверху вниз). Локальная переменная или параметр с объектом o имеет адрес
       %v.o (alloca или сам аргумент-адрес), длины открытого параметра -- аргументы %v.o.lK.
@@ -11,7 +12,7 @@
 *)
 module IrLoc;
 
-import IrCtx, IrType, Names, Symbols, Types;
+import Ast, IrCtx, IrType, Names, Symbols, Types;
 
 const
   MaxDims* = 8;    (* наибольшее число открытых размерностей *)
@@ -91,6 +92,53 @@ begin
   IrCtx.S(g, 22X); IrCtx.S(g, g.modNames[ModOf(g, Symbols.Get(g.c.syms, o, Symbols.FScope))]);
   IrCtx.S(g, "."); IrCtx.S(g, name); IrCtx.S(g, 22X)
 end Global;
+
+(*@ purpose: Вызов n -- Machine.ProcAdr (Y-5).
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: Ast.IsNode(g.c.tree, n)
+    modifies: -
+    example: IsProcAdr(g, n) для Machine.ProcAdr(Tick) -- истина
+*)
+procedure IsProcAdr*(g: IrCtx.Gen; n: integer): boolean;
+  var result: boolean; f, q: integer; s: array 16 of char;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert(Ast.IsNode(g.c.tree, n), 21);
+  result := false; f := Ast.Child(g.c.tree, n, 0);
+  if (f # Ast.NoNode) & (Ast.Kind(g.c.tree, f) = Ast.NSelect)
+      & (Ast.StringLength(g.c.tree, Ast.Str(g.c.tree, f)) < len(s)) then
+    Ast.GetString(g.c.tree, Ast.Str(g.c.tree, f), s); q := Ast.Child(g.c.tree, f, 0);
+    if (s = "ProcAdr") & (q # Ast.NoNode) & (Ast.Kind(g.c.tree, q) = Ast.NIdent)
+        & (Ast.StringLength(g.c.tree, Ast.Str(g.c.tree, q)) < len(s)) then
+      Ast.GetString(g.c.tree, Ast.Str(g.c.tree, q), s); result := s = "Machine"
+    end
+  end;
+  return result
+end IsProcAdr;
+
+(*@ purpose: Значение вызова n Machine.ProcAdr(P): адрес входа обработчика P этого модуля.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: Ast.IsNode(g.c.tree, n) & IsProcAdr(g, n)
+    post 60: result = g.temps
+    modifies: g^, g.out^
+    example: %t.5 = ptrtoint ptr @"KTimer.Tick.%intr" to i64
+*)
+procedure ProcAdr*(g: IrCtx.Gen; n: integer): integer;
+  var result, a: integer; name: array IrCtx.NameLen of char;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert(Ast.IsNode(g.c.tree, n) & IsProcAdr(g, n), 21);
+  a := Ast.Child(g.c.tree, n, 1); name[0] := 0X;
+  if (a # Ast.NoNode) & (Ast.StringLength(g.c.tree, Ast.Str(g.c.tree, a)) < len(name)) then
+    Ast.GetString(g.c.tree, Ast.Str(g.c.tree, a), name)
+  end;
+  result := IrCtx.Temp(g);
+  IrCtx.Def(g, result); IrCtx.S(g, "ptrtoint ptr @"); IrCtx.S(g, 22X); IrCtx.S(g, g.modName);
+  IrCtx.S(g, "."); IrCtx.S(g, name); IrCtx.S(g, ".%intr"); IrCtx.S(g, 22X); IrCtx.S(g, " to i64");
+  IrCtx.Ln(g);
+  assert(result = g.temps, 60);
+  return result
+end ProcAdr;
 
 (*@ purpose: Дописать ссылку на адрес объекта o: глобальное имя или %v.o.
     pre 20: (g # nil) & (g.c # nil)

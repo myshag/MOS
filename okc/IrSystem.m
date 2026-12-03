@@ -1,11 +1,18 @@
 (*@ module: IrSystem
     kind: lib
     purpose: IR низкого уровня (docs/KERNEL.md): функции встроенного модуля Machine (адреса,
-      память, порты, команды процессора -- встроенным ассемблером LLVM) и внешние функции
-      процедур с клаузой symbol (Y-2) модулей вида system.
+      память, порты, команды процессора -- встроенным ассемблером LLVM), внешние функции
+      процедур с клаузой symbol (Y-2) и входы обработчиков прерываний (клауза interrupt, Y-4)
+      модулей вида system; адрес входа (Machine.ProcAdr, Y-5) даёт IrLoc.ProcAdr.
     note: Функции Machine -- internal alwaysinline, их параметры и результаты -- как у
       обычных процедур (integer -- i32, longint -- i64, var -- ptr). Внешняя функция symbol --
-      обёртка: ptr в сигнатуре RtSym -- longint в процедуре (ptrtoint и inttoptr).
+      обёртка: ptr в сигнатуре RtSym -- longint в процедуре (ptrtoint и inttoptr). Вход
+      обработчика P -- функция @"M.P.%intr" с соглашением x86_intrcc (LLVM сохраняет регистры
+      и выходит iretq): первый параметр -- кадр прерывания (byval), второй -- код ошибки; она
+      вызывает обычную функцию процедуры P с адресом кадра и кодом, сколько их у P.
+      Атрибут "stackrealign": LLVM 18 считает, что у прерывания с кодом ошибки стек на входе
+      сдвинут так же, как без кода, и вызывает P с невыровненным стеком (SSE даёт #GP);
+      выравнивание в начале входа от этого не зависит.
 *)
 module IrSystem;
 
@@ -34,7 +41,7 @@ begin
   assert(b # nil, 20);
   IrBuf.Str(b, "define internal "); IrBuf.Str(b, ret); IrBuf.Str(b, " @"); IrBuf.Char(b, 22X);
   IrBuf.Str(b, "Machine."); IrBuf.Str(b, name); IrBuf.Char(b, 22X); IrBuf.Char(b, "(");
-  IrBuf.Str(b, params); IrBuf.Str(b, ") alwaysinline {"); IrBuf.Ln(b)
+  IrBuf.Str(b, params); IrBuf.Str(b, ") alwaysinline noredzone {"); IrBuf.Ln(b)
 end Head;
 
 (*@ purpose: Дописать вызов встроенного ассемблера: def (или "" -- без значения) = call ret
@@ -300,7 +307,7 @@ begin
     if k > 2 then IrBuf.Str(b, ", ") end;
     Ty(sig[k], true, t); IrBuf.Str(b, t); IrBuf.Str(b, " %a"); IrBuf.Int(b, k)
   end;
-  IrBuf.Str(b, ") "); IrBuf.Char(b, 22X); IrBuf.Str(b, "no-builtins"); IrBuf.Char(b, 22X);
+  IrBuf.Str(b, ") noredzone "); IrBuf.Char(b, 22X); IrBuf.Str(b, "no-builtins"); IrBuf.Char(b, 22X);
   IrBuf.Str(b, " {"); IrBuf.Ln(b);
   for k := 2 to Strings.Length(sig) - 1 do
     if sig[k] = "p" then
@@ -408,6 +415,71 @@ begin
     end
   end
 end Symbols;
+
+(*@ purpose: Дописать в prog вход обработчика прерывания -- процедуры n с именем name модуля
+      g.modName (Y-4): функцию x86_intrcc, которая вызывает процедуру с адресом кадра и кодом
+      ошибки (столько параметров, сколько у процедуры: 0, 1 или 2).
+    pre 20: (g # nil) & (g.c # nil) & (prog # nil)
+    pre 21: Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NProcDecl)
+    modifies: prog^
+    example: define internal x86_intrcc void @"KTimer.Tick.%intr"(ptr byval([5 x i64]) %f) ...
+*)
+procedure Entry(g: IrCtx.Gen; n: integer; name: array of char; prog: IrBuf.Buf);
+  var m, p: integer;
+begin
+  assert((g # nil) & (g.c # nil) & (prog # nil), 20);
+  assert(Ast.IsNode(g.c.tree, n) & (Ast.Kind(g.c.tree, n) = Ast.NProcDecl), 21);
+  m := 0; p := Ast.Child(g.c.tree, n, 0);
+  (*@ invariant -: m -- число параметров до p
+      variant: n - p
+  *)
+  while (p # Ast.NoNode) & (p < n) do
+    if Ast.Kind(g.c.tree, p) = Ast.NParam then inc(m) end;
+    p := Ast.Next(g.c.tree, p)
+  end;
+  IrBuf.Str(prog, "define internal x86_intrcc void @"); IrBuf.Char(prog, 22X);
+  IrBuf.Str(prog, g.modName); IrBuf.Char(prog, "."); IrBuf.Str(prog, name);
+  IrBuf.Str(prog, ".%intr"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, "(ptr byval([5 x i64]) %f");
+  if m = 2 then IrBuf.Str(prog, ", i64 %c") end;
+  IrBuf.Str(prog, ") noredzone "); IrBuf.Char(prog, 22X); IrBuf.Str(prog, "no-builtins");
+  IrBuf.Char(prog, 22X); IrBuf.Char(prog, " "); IrBuf.Char(prog, 22X);
+  IrBuf.Str(prog, "stackrealign"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, " {"); IrBuf.Ln(prog);
+  L(prog, "  %a = ptrtoint ptr %f to i64");
+  IrBuf.Str(prog, "  call void @"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, g.modName);
+  IrBuf.Char(prog, "."); IrBuf.Str(prog, name); IrBuf.Char(prog, 22X); IrBuf.Char(prog, "(");
+  if m >= 1 then IrBuf.Str(prog, "i64 %a") end;
+  if m = 2 then IrBuf.Str(prog, ", i64 %c") end;
+  IrBuf.Char(prog, ")"); IrBuf.Ln(prog);
+  L(prog, "  ret void"); L(prog, "}")
+end Entry;
+
+(*@ purpose: Дописать в prog входы обработчиков прерываний модуля root текущего дерева (Y-4),
+      если модуль вида system.
+    pre 20: (g # nil) & (g.c # nil) & (prog # nil)
+    pre 21: Ast.IsNode(g.c.tree, root) & (Ast.Kind(g.c.tree, root) = Ast.NModule)
+    modifies: prog^
+    example: для KTimer с procedure Tick (interrupt) -- @"KTimer.Tick.%intr"
+*)
+procedure Interrupts*(g: IrCtx.Gen; root: integer; prog: IrBuf.Buf);
+  var n, prev: integer; name: array NameLen of char;
+begin
+  assert((g # nil) & (g.c # nil) & (prog # nil), 20);
+  assert(Ast.IsNode(g.c.tree, root) & (Ast.Kind(g.c.tree, root) = Ast.NModule), 21);
+  if ModKind.IsSystem(g.c.tree, root) then
+    prev := Ast.NoNode; n := Ast.Child(g.c.tree, root, 1);
+    (*@ invariant -: входы обработчиков до n записаны
+        variant: Ast.Count(g.c.tree) - n
+    *)
+    while n # Ast.NoNode do
+      if (Ast.Kind(g.c.tree, n) = Ast.NProcDecl) & (prev # Ast.NoNode)
+          & ModKind.Interrupt(g.c.tree, prev, n)
+          & (Ast.StringLength(g.c.tree, Ast.Str(g.c.tree, n)) < len(name)) then
+        Ast.GetString(g.c.tree, Ast.Str(g.c.tree, n), name); Entry(g, n, name, prog)
+      end;
+      prev := n; n := Ast.Next(g.c.tree, n)
+    end
+  end
+end Interrupts;
 
 (*@ purpose: Отметить в g, что текущий модуль root -- вида system (Y-3: "no-builtins").
     pre 20: (g # nil) & (g.c # nil)

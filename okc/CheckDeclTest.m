@@ -421,6 +421,32 @@ begin
   Add("(*@ purpose: x`symbol: okc_dispose`*) procedure D(p: longint): longint; ");
   Add("begin return p end D; end K.");
   Bad(buf, "Y-2: signature does not match the symbol");
+  (* Y-4: клауза interrupt -- в модуле system, без symbol, () или (frame) или (frame, code) *)
+  Put("(*@ module: K`kind: system`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`interrupt: IRQ 0`*) procedure T; begin end T; ");
+  Add("(*@ purpose: x`interrupt: x`*) procedure F(frame: longint); begin end F; ");
+  Add("(*@ purpose: x`interrupt: x`*) procedure E(frame, code: longint); begin end E; ");
+  Add("begin T; E(1, 2) end K.");
+  Ok(buf);
+  Put("(*@ module: K`kind: io`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`interrupt: x`*) procedure T; begin end T; end K.");
+  Bad(buf, "Y-4: interrupt clause outside a system module");
+  Put("(*@ module: K`kind: system`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`interrupt: x`symbol: okc_halt`*) procedure T(c: integer); ");
+  Add("begin end T; end K.");
+  Bad(buf, "Y-4: interrupt procedure with a symbol clause");
+  Put("(*@ module: K`kind: system`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`interrupt: x`*) procedure T(c: integer); begin end T; end K.");
+  Bad(buf, "Y-4: wrong signature of an interrupt procedure");
+  Put("(*@ module: K`kind: system`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`interrupt: x`*) procedure T(var c: longint); begin end T; end K.");
+  Bad(buf, "Y-4: wrong signature of an interrupt procedure");
+  Put("(*@ module: K`kind: system`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`interrupt: x`*) procedure T(a, b, c: longint); begin end T; end K.");
+  Bad(buf, "Y-4: wrong signature of an interrupt procedure");
+  Put("(*@ module: K`kind: system`purpose: x`*) module K; ");
+  Add("(*@ purpose: x`interrupt: x`*) procedure T(): boolean; begin return true end T; end K.");
+  Bad(buf, "Y-4: wrong signature of an interrupt procedure");
   assert(bad = 0);
   Out.String("CheckDeclTest: OK"); Out.Ln
 end CheckDeclTest.

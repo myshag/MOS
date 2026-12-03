@@ -7,7 +7,8 @@
       последний модуль. Сервис, который не корень, -- заглушка (IrService.Client); корень-сервис
       -- сервер: после тел модулей @okc_main вызывает okc_svc_serve (PROCESSES.md, раздел 6.2),
       а @okc_state сохраняет и восстанавливает переменные всех модулей (V-11). Функции
-      встроенного модуля Machine и внешние функции клауз symbol выводит IrSystem.
+      встроенного модуля Machine, внешние функции клауз symbol и входы обработчиков прерываний
+      выводит IrSystem.
 *)
 module IrProgram;
 
@@ -81,7 +82,7 @@ begin
       g.serving := Sema.IsService(s, k); IrSystem.Mark(g, Unit.Root(u));
       IrModule.Module(g, Unit.Root(u), IrModule.Plain, prog);
       if g.serving then IrService.Server(g, Unit.Root(u), prog) end;
-      IrSystem.Symbols(g, Unit.Root(u), prog);
+      IrSystem.Symbols(g, Unit.Root(u), prog); IrSystem.Interrupts(g, Unit.Root(u), prog);
       g.serving := false; g.system := false; stated[k] := svc
     end;
     if stated[k] then
@@ -117,7 +118,7 @@ procedure State(g: IrCtx.Gen; fp: longint; var stated: array of boolean; prog: I
 begin
   assert((g # nil) & (prog # nil) & (fp >= 0), 20);
   IrBuf.Str(prog, "@okc_state_fp = internal constant i64 "); IrBuf.Int(prog, fp); IrBuf.Ln(prog);
-  IrBuf.Str(prog, "define internal ptr @okc_state(ptr %s.0, i32 %op) {"); IrBuf.Ln(prog);
+  IrBuf.Str(prog, "define internal ptr @okc_state(ptr %s.0, i32 %op) noredzone {"); IrBuf.Ln(prog);
   n := 0;
   for k := 0 to g.nmods - 1 do
     if stated[k] then
@@ -165,7 +166,7 @@ begin
   svc := Sema.IsService(s, g.nmods - 1);
   fp := Bodies(g, s, svc, prog, stated);
   if svc then State(g, fp, stated, prog) end;
-  IrBuf.Str(prog, "define void @okc_main() {"); IrBuf.Ln(prog);
+  IrBuf.Str(prog, "define void @okc_main() noredzone {"); IrBuf.Ln(prog);
   for k := 0 to g.nmods - 1 do
     IrBuf.Str(prog, "  call void "); Sym(g, k, "init", prog); IrBuf.Str(prog, "()"); IrBuf.Ln(prog)
   end;
