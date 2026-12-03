@@ -22,7 +22,7 @@ const
   (* виды ловушек (docs/IR.md, раздел 6) *)
   TrapAssert* = 1; TrapIndex* = 2; TrapNil* = 3; TrapDiv* = 4; TrapCase* = 5;
   TrapNoReturn* = 9; TrapSlot* = 10; TrapLost* = 11;
-  MaxFrees* = 1024;    (* наибольшее число функций освобождения линейных указателей *)
+  MaxLayouts* = 1024;  (* наибольшее число раскладок линейных указателей в программе *)
   MaxContracts* = 256; (* наибольшее число контрактов с описателем в программе *)
 
 type
@@ -41,9 +41,9 @@ type
     modScopes*: array MaxMods of integer;
     modNames*: array MaxMods of array NameLen of char;
     proc*: integer;        (* узел текущей процедуры; 0 -- тело модуля или служебная функция *)
-    nfrees*, defined*: integer;   (* функции освобождения: нужные и уже выведенные *)
-    frees*: array MaxFrees of integer;  (* их линейные указатели (IrLinear) *)
-    ncontracts*: integer;               (* контракты с выведенным описателем (IrChan) *)
+    nlayouts*: integer;                 (* линейные указатели с выведенной раскладкой *)
+    layouts*: array MaxLayouts of integer;   (* (IrLayout) *)
+    ncontracts*: integer;               (* контракты с выведенным описателем (IrLayout) *)
     contracts*: array MaxContracts of integer;
     held*: IrBuf.Buf                    (* основной вывод на время Divert; иначе nil *)
   end;
@@ -61,7 +61,7 @@ begin
   result.entry := IrBuf.New();
   result.modName[0] := 0X;
   result.temps := 0; result.labels := 0; result.strings := 0; result.resType := Types.NoType;
-  result.nmods := 0; result.proc := 0; result.nfrees := 0; result.defined := 0;
+  result.nmods := 0; result.proc := 0; result.nlayouts := 0;
   result.ncontracts := 0; result.held := nil;
   assert((result # nil) & (result.c = nil) & (result.temps = 0), 60);
   return result

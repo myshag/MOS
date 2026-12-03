@@ -7,7 +7,7 @@
 *)
 module IrProgram;
 
-import IrBuf, IrCtx, IrLinear, IrModule, IrPrelude, Sema, Unit;
+import IrBuf, IrCtx, IrModule, IrPrelude, Sema, Unit;
 
 (*@ purpose: Записать в g таблицу модулей программы (области и имена) из s.
     pre 20: (g # nil) & (s # nil)
@@ -48,7 +48,6 @@ begin
     g.c := Unit.Ctx(u); copy(g.modNames[k], g.modName);
     IrModule.Module(g, Unit.Root(u), Sema.IsStd(s, k), prog)
   end;
-  IrLinear.Pending(g, prog);
   IrBuf.Str(prog, "define void @okc_main() {"); IrBuf.Ln(prog);
   for k := 0 to g.nmods - 1 do
     IrBuf.Str(prog, "  call void @"); IrBuf.Char(prog, 22X); IrBuf.Str(prog, g.modNames[k]);

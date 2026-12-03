@@ -8,7 +8,7 @@
       множество a..b, пустое при a > b; элементы вне 0..31 отбрасываются. strcmp(a, na, b, nb)
       сравнивает строки Оберона (до 0X или конца массива) как Strings.Compare; copy(src, ns,
       dst, nd, модуль, строка) -- встроенная copy с ловушкой 6, если строка не помещается.
-      Снаружи код зависит только от @okc_trap, @okc_new, @okc_xnew, @okc_xfree и @okc_halt.
+      Снаружи код зависит только от @okc_trap, @okc_new, @okc_xnew, @okc_dispose и @okc_halt.
       Write дописывает и описания типов записей программы (IrType.DefineAll).
 *)
 module IrPrelude;
@@ -35,8 +35,8 @@ begin
   L(b, "declare void @okc_trap(i32, i32, ptr, i32) noreturn cold");
   L(b, "declare void @okc_halt(i32) noreturn");
   L(b, "declare ptr @okc_new(i64)");
-  L(b, "declare ptr @okc_xnew(i64)");
-  L(b, "declare void @okc_xfree(ptr)");
+  L(b, "declare ptr @okc_xnew(i64, ptr)");
+  L(b, "declare void @okc_dispose(ptr)");
   L(b, "declare void @okc_spawn(ptr, ptr)");
   L(b, "declare ptr @okc_channel(ptr)");
   L(b, "declare ptr @okc_peer(ptr)");

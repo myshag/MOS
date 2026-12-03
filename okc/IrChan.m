@@ -13,7 +13,7 @@
 *)
 module IrChan;
 
-import Ast, IrBuf, IrCtx, IrLinear, IrLoc, Predef, Types;
+import Ast, IrCtx, IrLayout, IrLinear, IrLoc, Predef, Types;
 
 (*@ purpose: Тип t -- линейный указатель или конец канала.
     pre 20: (g # nil) & (g.c # nil)
@@ -28,6 +28,29 @@ begin
   return result
 end IsLinear;
 
+(*@ purpose: Новый объект обменной кучи из bytes байт (временное i64) по раскладке своего
+      типа -- в место l первого аргумента вызова n (new): место, которое не отслеживает
+      компилятор, должно быть пусто (X-9); результат -- адрес объекта.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: Ast.IsNode(g.c.tree, n) & (l.addr >= 1) & IsLinear(g, l.ty) & (bytes >= 1)
+    pre 22: Types.Kind(g.c.types, l.ty) = Types.KPointer
+    post 60: result = g.temps
+    modifies: g^, g.out^, g.glob^
+    example: new(p.next) -- call ptr @okc_xnew(i64 16, ptr @okc.layout.7)
+*)
+procedure Make*(g: IrCtx.Gen; n: integer; var l: IrLoc.Loc; bytes: integer): integer;
+  var result: integer;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert(Ast.IsNode(g.c.tree, n) & (l.addr >= 1) & IsLinear(g, l.ty) & (bytes >= 1), 21);
+  assert(Types.Kind(g.c.types, l.ty) = Types.KPointer, 22);
+  IrLayout.Layout(g, l.ty); result := IrCtx.Temp(g);
+  IrCtx.Def(g, result); IrCtx.S(g, "call ptr @okc_xnew(i64 "); IrCtx.T(g, bytes);
+  IrCtx.S(g, ", ptr @okc.layout."); IrCtx.I(g, l.ty); IrCtx.S(g, ")"); IrCtx.Ln(g);
+  assert(result = g.temps, 60);
+  return result
+end Make;
+
 (*@ purpose: Записать новое значение p в место l первого аргумента вызова n (new): место,
       которое не отслеживает компилятор, должно быть пусто (X-9).
     pre 20: (g # nil) & (g.c # nil)
@@ -41,32 +64,6 @@ begin
   assert(Ast.IsNode(g.c.tree, n) & (l.addr >= 1) & IsLinear(g, l.ty) & (p >= 1), 21);
   IrLinear.Put(g, l, p, ~IrLinear.Tracked(g, Ast.Child(g.c.tree, n, 1)), IrCtx.Line(g, n))
 end Fill;
-
-(*@ purpose: Номер сообщения типа ty в контракте ct; -1, если его там нет.
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: (ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract)
-    post 60: result >= -1
-    modifies: -
-    example: для client GetReq; server GetRep и ty = GetRep результат 1
-*)
-procedure MsgIndex(g: IrCtx.Gen; ct, ty: integer): integer;
-  var result, i, k: integer;
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert((ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract), 21);
-  result := -1; i := 0; k := 0;
-  (*@ invariant -: среди сообщений 0 .. k - 1 нет ty, если result < 0
-      variant: Types.MemberCount(g.c.types, ct) - i
-  *)
-  while (result < 0) & (i < Types.MemberCount(g.c.types, ct))
-      & (Types.MemberFlag(g.c.types, ct, i) <= Types.MServer) do
-    if Types.MemberType(g.c.types, ct, i) = ty then result := k end;
-    inc(i); inc(k)
-  end;
-  assert(result >= -1, 60);
-  return result
-end MsgIndex;
-
 (*@ purpose: Номер сообщения типа ty в контракте конца канала типа et.
     pre 20: (g # nil) & (g.c # nil)
     pre 21: (et >= 1) & (Types.Kind(g.c.types, et) = Types.KEndpoint)
@@ -79,132 +76,10 @@ procedure Index*(g: IrCtx.Gen; et, ty: integer): integer;
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert((et >= 1) & (Types.Kind(g.c.types, et) = Types.KEndpoint), 21);
-  result := MsgIndex(g, Types.Base(g.c.types, et), ty);
+  result := IrLayout.MsgIndex(g, Types.Base(g.c.types, et), ty);
   assert(result >= -1, 60);
   return result
 end Index;
-
-(*@ purpose: Число членов контракта ct с флагом из [lo, hi].
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: (ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract)
-    post 60: result >= 0
-    modifies: -
-    example: Count(g, ct, Types.MClient, Types.MServer) -- число сообщений
-*)
-procedure Count(g: IrCtx.Gen; ct, lo, hi: integer): integer;
-  var result, i, f: integer;
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert((ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract), 21);
-  result := 0;
-  (*@ invariant -: result -- подходящие члены 0 .. i - 1
-      variant: Types.MemberCount(g.c.types, ct) - i
-  *)
-  for i := 0 to Types.MemberCount(g.c.types, ct) - 1 do
-    f := Types.MemberFlag(g.c.types, ct, i);
-    if (f >= lo) & (f <= hi) then inc(result) end
-  end;
-  assert(result >= 0, 60);
-  return result
-end Count;
-
-(*@ purpose: Целевое состояние + 1 перехода из состояния s по сообщению m контракта ct или 0.
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: (ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract) & (s >= 0) & (m >= 0)
-    post 60: result >= 0
-    modifies: -
-    example: для Ready: GetReq -> Busy, s = 0, m = 0 результат 2
-*)
-procedure Next(g: IrCtx.Gen; ct, s, m: integer): integer;
-  var result, i, cur, f: integer;
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert((ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract) & (s >= 0) & (m >= 0), 21);
-  result := 0; cur := -1;
-  (*@ invariant -: cur -- номер состояния, к которому относятся члены до i
-      variant: Types.MemberCount(g.c.types, ct) - i
-  *)
-  for i := 0 to Types.MemberCount(g.c.types, ct) - 1 do
-    f := Types.MemberFlag(g.c.types, ct, i);
-    if (f = Types.MState) or (f = Types.MRest) then inc(cur)
-    elsif (f = Types.MTrans) & (cur = s)
-        & (MsgIndex(g, ct, Types.MemberType(g.c.types, ct, i)) = m) then
-      result := Types.MemberName(g.c.types, ct, i) + 1
-    end
-  end;
-  assert(result >= 0, 60);
-  return result
-end Next;
-
-(*@ purpose: Вывести в g.glob описатель контракта ct (docs/IR.md): функции освобождения
-      сообщений, таблицу переходов и саму константу.
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: (ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract)
-    modifies: g^, g.glob^
-    example: @okc.contract.12 = internal constant { i32, i32, ptr, ptr } { i32 2, i32 2, ... }
-*)
-procedure Describe(g: IrCtx.Gen; ct: integer);
-  var nm, ns, i, s, m, ty: integer; b: IrBuf.Buf;
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert((ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract), 21);
-  b := g.glob;
-  nm := Count(g, ct, Types.MClient, Types.MServer); ns := Count(g, ct, Types.MState, Types.MRest);
-  IrBuf.Str(b, "@okc.cfree."); IrBuf.Int(b, ct); IrBuf.Str(b, " = internal constant [");
-  IrBuf.Int(b, nm); IrBuf.Str(b, " x ptr] [");
-  (*@ invariant -: функции сообщений 0 .. i - 1 выписаны
-      variant: nm - i
-  *)
-  for i := 0 to nm - 1 do
-    ty := Types.MemberType(g.c.types, ct, i); IrLinear.Register(g, ty);
-    if i > 0 then IrBuf.Str(b, ", ") end;
-    IrBuf.Str(b, "ptr @okc.free."); IrBuf.Int(b, ty)
-  end;
-  IrBuf.Str(b, "]"); IrBuf.Ln(b);
-  IrBuf.Str(b, "@okc.cnext."); IrBuf.Int(b, ct); IrBuf.Str(b, " = internal constant [");
-  IrBuf.Int(b, ns * nm); IrBuf.Str(b, " x i32] [");
-  (*@ invariant -: строки таблицы 0 .. s - 1 выписаны
-      variant: ns - s
-  *)
-  for s := 0 to ns - 1 do
-    (*@ invariant -: клетки строки s до m выписаны
-        variant: nm - m
-    *)
-    for m := 0 to nm - 1 do
-      if s + m > 0 then IrBuf.Str(b, ", ") end;
-      IrBuf.Str(b, "i32 "); IrBuf.Int(b, Next(g, ct, s, m))
-    end
-  end;
-  IrBuf.Str(b, "]"); IrBuf.Ln(b);
-  IrBuf.Str(b, "@okc.contract."); IrBuf.Int(b, ct);
-  IrBuf.Str(b, " = internal constant { i32, i32, ptr, ptr } { i32 "); IrBuf.Int(b, ns);
-  IrBuf.Str(b, ", i32 "); IrBuf.Int(b, nm); IrBuf.Str(b, ", ptr @okc.cfree."); IrBuf.Int(b, ct);
-  IrBuf.Str(b, ", ptr @okc.cnext."); IrBuf.Int(b, ct); IrBuf.Str(b, " }"); IrBuf.Ln(b)
-end Describe;
-
-(*@ purpose: Обеспечить описатель контракта ct в программе (вывести при первом обращении).
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: (ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract)
-    pre 22: g.ncontracts < IrCtx.MaxContracts
-    modifies: g^, g.glob^
-    example: channel(c, s) для client of P -- описатель P
-*)
-procedure Contract*(g: IrCtx.Gen; ct: integer);
-  var k: integer; found: boolean;
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert((ct >= 1) & (Types.Kind(g.c.types, ct) = Types.KContract), 21);
-  assert(g.ncontracts < IrCtx.MaxContracts, 22);
-  found := false;
-  (*@ invariant -: found -- ct среди контрактов 0 .. k - 1
-      variant: g.ncontracts - k
-  *)
-  for k := 0 to g.ncontracts - 1 do found := found or (g.contracts[k] = ct) end;
-  if ~found then
-    g.contracts[g.ncontracts] := ct; inc(g.ncontracts);
-    Describe(g, ct)
-  end
-end Contract;
 
 (*@ purpose: Дописать последние аргументы вызова рантайма: имя модуля и строку line.
     pre 20: (g # nil) & (line >= 0)
@@ -256,7 +131,7 @@ procedure Bind(g: IrCtx.Gen; var l, name: IrLoc.Loc; isAccept, check: boolean;
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert((l.addr >= 1) & (name.addr >= 1) & (Types.Kind(g.c.types, l.ty) = Types.KEndpoint), 21);
-  ct := Types.Base(g.c.types, l.ty); Contract(g, ct);
+  ct := Types.Base(g.c.types, l.ty); IrLayout.Contract(g, ct);
   n := IrLoc.Len(g, name, 0); v := IrCtx.Temp(g);
   IrCtx.Def(g, v);
   if isAccept then IrCtx.S(g, "call ptr @okc_accept(ptr @okc.contract.")
@@ -283,7 +158,7 @@ procedure Channel(g: IrCtx.Gen; n: integer; var args: array of IrLoc.Loc; count:
 begin
   assert((g # nil) & (g.c # nil), 20);
   assert(Ast.IsNode(g.c.tree, n) & (count = 2) & (count <= len(args)), 21);
-  ct := Types.Base(g.c.types, args[0].ty); Contract(g, ct);
+  ct := Types.Base(g.c.types, args[0].ty); IrLayout.Contract(g, ct);
   c := IrCtx.Temp(g);
   IrCtx.Def(g, c); IrCtx.S(g, "call ptr @okc_channel(ptr @okc.contract."); IrCtx.I(g, ct);
   IrCtx.S(g, ")"); IrCtx.Ln(g);
@@ -316,7 +191,7 @@ begin
     or (id >= Predef.BReceive), 22);
   result := 0; line := IrCtx.Line(g, n); a := Ast.Next(g.c.tree, Ast.Child(g.c.tree, n, 1));
   if id = Predef.BDispose then   (* освободить со всем, чем владеет; в место -- nil *)
-    IrLinear.Free(g, IrLoc.Load(g, args[0]), args[0].ty, false);
+    IrLinear.Free(g, IrLoc.Load(g, args[0]), args[0].ty);
     IrLoc.Store(g, args[0], IrCtx.Const(g, args[0].ty, 0))
   elsif id = Predef.BChannel then Channel(g, n, args, count)
   elsif id = Predef.BSend then

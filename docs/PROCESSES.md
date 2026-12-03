@@ -530,7 +530,7 @@ Alternative  = (receive "(" Designator "," Designator ")"
 ## 11. Порядок реализации
 
 1. Обменная куча и линейные указатели (раздел 3): разбор, проверка владения, генерация,
-   рантайм (`okc_xnew`, `okc_xfree`). **Сделано**: `CheckLinear` (X-5, X-7, X-8, X-10),
+   рантайм (`okc_xnew`, `okc_dispose`). **Сделано**: `CheckLinear` (X-5, X-7, X-8, X-10),
    `IrLinear` (X-9, X-11, `dispose`), тесты `okc/xtest`.
 2. Задачи и каналы в одном процессе (раздел 4): контракты, концы, `send`, `receive`,
    `select`, `spawn`, планировщик. **Сделано**: разбор; проверка типов `CheckContract`

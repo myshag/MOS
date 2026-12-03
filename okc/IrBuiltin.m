@@ -107,7 +107,7 @@ end Assert;
 
 (*@ purpose: new(p[, len0, ...]): выделить память и записать адрес в место p; у открытого
       массива -- заголовок с длинами (отрицательная длина -- ловушка индекса); линейный
-      указатель -- в обменной куче (okc_xnew), проверяемое место должно быть пусто.
+      указатель -- в обменной куче (IrChan.Make), проверяемое место должно быть пусто.
     pre 20: (g # nil) & (g.c # nil)
     pre 21: Ast.IsNode(g.c.tree, n) & (count >= 1) & (count <= len(args))
     pre 22: Types.Kind(g.c.types, args[0].ty) = Types.KPointer
@@ -135,11 +135,13 @@ begin
     IrCtx.Def(g, bytes); IrCtx.S(g, "add i64 "); IrCtx.T(g, prev); IrCtx.S(g, ", ");
     IrCtx.I(g, 8 * (count - 1)); IrCtx.Ln(g)
   end;
-  p := IrCtx.Temp(g); isLinear := IrChan.IsLinear(g, args[0].ty);
-  IrCtx.Def(g, p);
-  if isLinear then IrCtx.S(g, "call ptr @okc_xnew(i64 ") else IrCtx.S(g, "call ptr @okc_new(i64 ")
+  isLinear := IrChan.IsLinear(g, args[0].ty);
+  if isLinear then p := IrChan.Make(g, n, args[0], bytes)
+  else
+    p := IrCtx.Temp(g);
+    IrCtx.Def(g, p); IrCtx.S(g, "call ptr @okc_new(i64 "); IrCtx.T(g, bytes); IrCtx.S(g, ")");
+    IrCtx.Ln(g)
   end;
-  IrCtx.T(g, bytes); IrCtx.S(g, ")"); IrCtx.Ln(g);
   for k := 1 to count - 1 do
     q := IrCtx.Temp(g);
     IrCtx.Def(g, q); IrCtx.S(g, "getelementptr i64, ptr "); IrCtx.T(g, p); IrCtx.S(g, ", i64 ");
