@@ -1,4 +1,6 @@
-/* Рантайм программ, собранных okc (docs/IR.md, раздел 7).
+/* Платформа Linux для программ, собранных okc (docs/IR.md, разделы 7 и 8).
+   Код программы зависит только от okc_trap, okc_new и okc_halt; остальное здесь --
+   стандартные модули obc для Linux.
    Стандартные модули obc на C: имена функций из IR задаются метками __asm__("Модуль.Имя").
    Соглашения: открытый массив -- адрес и длина (long); boolean -- unsigned char (0/1);
    var-параметр -- адрес. Форматы вывода повторяют библиотеку obc. */
@@ -41,22 +43,13 @@ void *okc_new(long size) {
 }
 
 /* Сравнение строк Оберона (до 0X или конца массива): <0, 0, >0. */
-int okc_strcmp(const unsigned char *a, long na, const unsigned char *b, long nb) {
+static int okc_strcmp(const unsigned char *a, long na, const unsigned char *b, long nb) {
   long i = 0;
   for (;;) {
     int x = i < na ? a[i] : 0, y = i < nb ? b[i] : 0;
     if (x != y || x == 0) return x - y;
     i++;
   }
-}
-
-/* copy(src, dst): длина src до 0X должна помещаться в dst вместе с 0X (как в obc). */
-void okc_copy(const char *src, long ns, char *dst, long nd, const char *mod, int line) {
-  long n = 0;
-  while (n < ns && src[n] != 0) n++;
-  if (n >= nd) okc_trap(6, 0, mod, line);
-  memmove(dst, src, n);
-  dst[n] = 0;
 }
 
 static int saved_argc;
