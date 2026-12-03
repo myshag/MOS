@@ -1,18 +1,19 @@
 (*@ module: IrLoc
     kind: lib
     purpose: Места в памяти для IR: переменные, поля, элементы массивов, разыменование;
-      загрузка, запись и копирование значений; адрес входа обработчика прерывания
-      (Machine.ProcAdr, Y-5; сам вход выводит IrSystem).
+      загрузка, запись и копирование значений.
     note: Место (Loc) -- временное значение с адресом, тип и длины открытых размерностей
       (временные i64, сверху вниз). Локальная переменная или параметр с объектом o имеет адрес
       %v.o (alloca или сам аргумент-адрес), длины открытого параметра -- аргументы %v.o.lK.
       Глобальная переменная -- @"M.x". Указатель на открытый массив указывает на заголовок из
       i64-длин размерностей, за которым идут элементы (docs/IR.md, раздел 3). Проверки
-      индекса и nil вызывают ловушки IrCtx.
+      индекса и nil вызывают ловушки IrCtx. Загруженный указатель для сборщика сразу
+      сохраняется в ячейку кадра теневого стека (IrGc.Keep): объект жив, пока значение
+      используется, даже если место, откуда оно взято, изменит вызванная процедура.
 *)
 module IrLoc;
 
-import Ast, IrCtx, IrType, Names, Symbols, Types;
+import IrBuf, IrCtx, IrGc, IrType, Names, Symbols, Types;
 
 const
   MaxDims* = 8;    (* наибольшее число открытых размерностей *)
@@ -92,53 +93,6 @@ begin
   IrCtx.S(g, 22X); IrCtx.S(g, g.modNames[ModOf(g, Symbols.Get(g.c.syms, o, Symbols.FScope))]);
   IrCtx.S(g, "."); IrCtx.S(g, name); IrCtx.S(g, 22X)
 end Global;
-
-(*@ purpose: Вызов n -- Machine.ProcAdr (Y-5).
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: Ast.IsNode(g.c.tree, n)
-    modifies: -
-    example: IsProcAdr(g, n) для Machine.ProcAdr(Tick) -- истина
-*)
-procedure IsProcAdr*(g: IrCtx.Gen; n: integer): boolean;
-  var result: boolean; f, q: integer; s: array 16 of char;
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert(Ast.IsNode(g.c.tree, n), 21);
-  result := false; f := Ast.Child(g.c.tree, n, 0);
-  if (f # Ast.NoNode) & (Ast.Kind(g.c.tree, f) = Ast.NSelect)
-      & (Ast.StringLength(g.c.tree, Ast.Str(g.c.tree, f)) < len(s)) then
-    Ast.GetString(g.c.tree, Ast.Str(g.c.tree, f), s); q := Ast.Child(g.c.tree, f, 0);
-    if (s = "ProcAdr") & (q # Ast.NoNode) & (Ast.Kind(g.c.tree, q) = Ast.NIdent)
-        & (Ast.StringLength(g.c.tree, Ast.Str(g.c.tree, q)) < len(s)) then
-      Ast.GetString(g.c.tree, Ast.Str(g.c.tree, q), s); result := s = "Machine"
-    end
-  end;
-  return result
-end IsProcAdr;
-
-(*@ purpose: Значение вызова n Machine.ProcAdr(P): адрес входа обработчика P этого модуля.
-    pre 20: (g # nil) & (g.c # nil)
-    pre 21: Ast.IsNode(g.c.tree, n) & IsProcAdr(g, n)
-    post 60: result = g.temps
-    modifies: g^, g.out^
-    example: %t.5 = ptrtoint ptr @"KTimer.Tick.%intr" to i64
-*)
-procedure ProcAdr*(g: IrCtx.Gen; n: integer): integer;
-  var result, a: integer; name: array IrCtx.NameLen of char;
-begin
-  assert((g # nil) & (g.c # nil), 20);
-  assert(Ast.IsNode(g.c.tree, n) & IsProcAdr(g, n), 21);
-  a := Ast.Child(g.c.tree, n, 1); name[0] := 0X;
-  if (a # Ast.NoNode) & (Ast.StringLength(g.c.tree, Ast.Str(g.c.tree, a)) < len(name)) then
-    Ast.GetString(g.c.tree, Ast.Str(g.c.tree, a), name)
-  end;
-  result := IrCtx.Temp(g);
-  IrCtx.Def(g, result); IrCtx.S(g, "ptrtoint ptr @"); IrCtx.S(g, 22X); IrCtx.S(g, g.modName);
-  IrCtx.S(g, "."); IrCtx.S(g, name); IrCtx.S(g, ".%intr"); IrCtx.S(g, 22X); IrCtx.S(g, " to i64");
-  IrCtx.Ln(g);
-  assert(result = g.temps, 60);
-  return result
-end ProcAdr;
 
 (*@ purpose: Дописать ссылку на адрес объекта o: глобальное имя или %v.o.
     pre 20: (g # nil) & (g.c # nil)
@@ -289,7 +243,7 @@ begin
   raw := IrCtx.Temp(g);
   IrCtx.Def(g, raw); IrCtx.S(g, "load "); IrCtx.M(g, l.ty); IrCtx.S(g, ", ptr ");
   IrCtx.T(g, l.addr); IrCtx.Ln(g);
-  result := raw;
+  result := raw; IrGc.Keep(g, raw, l.ty);
   if Types.Kind(g.c.types, l.ty) = Types.TBool then
     result := IrCtx.Temp(g);
     IrCtx.Def(g, result); IrCtx.S(g, "trunc i8 "); IrCtx.T(g, raw); IrCtx.S(g, " to i1");
@@ -423,5 +377,66 @@ begin
   end;
   l.addr := a; l.ty := Types.Base(g.c.types, l.ty)
 end Index;
+
+(*@ purpose: Сохранить значение v типа t в ячейку кадра, если это указатель для сборщика.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (v >= 1) & (v <= g.temps)
+    modifies: g^, g.out^
+    example: Keep(g, результат вызова, P)
+*)
+procedure Keep*(g: IrCtx.Gen; v, t: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((v >= 1) & (v <= g.temps), 21);
+  IrGc.Keep(g, v, t)
+end Keep;
+
+(*@ purpose: Внести переменную %v.o типа t (count элементов: временное i64; 0 -- один) в кадр
+      теневого стека, если в ней есть указатели (IrGc.Var).
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (o >= 1) & (t >= 1) & (count >= 0)
+    modifies: g^, g.out^, g.glob^
+    example: Root(g, 7, P, 0) для var q: P
+*)
+procedure Root*(g: IrCtx.Gen; o, t, count: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((o >= 1) & (t >= 1) & (count >= 0), 21);
+  IrGc.Var(g, o, t, count)
+end Root;
+
+(*@ purpose: Дописать в вывод описатель типа t для сборщика (ptr @okc.gc.t или null).
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (t >= 1) & (t < Types.Count(g.c.types))
+    modifies: g^, g.out^, g.glob^
+    example: new(p) -- call ptr @okc_gcnew(i64 16, ptr @okc.gc.9, ptr @okc.gc)
+*)
+procedure Desc*(g: IrCtx.Gen; t: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((t >= 1) & (t < Types.Count(g.c.types)), 21);
+  IrGc.Desc(g, g.out, t)
+end Desc;
+
+(*@ purpose: Внести глобальную переменную o типа t в таблицу корней (g.roots), если в ней
+      есть указатели.
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (o >= 1) & (t >= 1) & (t < Types.Count(g.c.types))
+    modifies: g^, g.roots^, g.glob^
+    example: var root: P -- { ptr, ptr, i64 } { ptr @"M.root", ptr @okc.gc.5, i64 1 }
+*)
+procedure GlobalRoot*(g: IrCtx.Gen; o, t: integer);
+  var save: IrBuf.Buf;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((o >= 1) & (t >= 1) & (t < Types.Count(g.c.types)), 21);
+  if IrGc.HasPtr(g, t) then
+    save := g.out; g.out := g.roots;
+    if g.nroots > 0 then IrCtx.S(g, ", ") end;
+    IrCtx.S(g, "{ ptr, ptr, i64 } { ptr "); Global(g, o); IrCtx.S(g, ", ptr ");
+    IrGc.Desc(g, g.roots, t); IrCtx.S(g, ", i64 1 }");
+    g.out := save; inc(g.nroots)
+  end
+end GlobalRoot;
 
 end IrLoc.

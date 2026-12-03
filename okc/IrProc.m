@@ -4,13 +4,16 @@
     note: Функция собирается так: заголовок сразу пишется в текст программы prog, затем в
       g.out генерируются копирование параметров-значений, обнуление локальных переменных и
       тело, а команды alloca копятся в g.entry (IrCtx.Slot, IrCtx.Alloca). Finish дописывает в
-      prog блок entry (alloca), текст g.out и отложенные глобальные описания g.glob.
+      prog блок entry (alloca и кадр теневого стека сборщика, IrCtx.Frame), текст g.out и
+      отложенные глобальные описания g.glob. Переменные и параметры-значения с указателями
+      вносятся в кадр (IrLoc.Root) сразу после того, как получили начальное значение.
 *)
 module IrProc;
 
 import Ast, IrBuf, IrCall, IrCtx, IrLoc, IrNode, IrStmt;
 
-(*@ purpose: Начать функцию: пустые g.out, g.entry; тип результата rt.
+(*@ purpose: Начать функцию: пустые g.out, g.entry; тип результата rt; кадр теневого стека
+      ещё пуст.
     pre 20: (g # nil) & (rt >= 0)
     post 60: (IrBuf.Length(g.out) = 0) & (IrBuf.Length(g.entry) = 0) & (g.resType = rt)
     modifies: g^, g.out^, g.entry^
@@ -20,11 +23,13 @@ procedure Begin*(g: IrCtx.Gen; rt: integer);
 begin
   assert((g # nil) & (rt >= 0), 20);
   IrBuf.Clear(g.out); IrBuf.Clear(g.entry); g.resType := rt;
+  g.gcOn := true; g.gcSlots := 0; g.gcVars := 0;
   assert((IrBuf.Length(g.out) = 0) & (IrBuf.Length(g.entry) = 0) & (g.resType = rt), 60)
 end Begin;
 
 (*@ purpose: Закончить функцию: возврат из процедуры или ловушка "нет return" (строка line)
-      у функции; дописать в prog блок entry, тело и отложенные описания.
+      у функции; дописать в prog блок entry с кадром теневого стека, тело и отложенные
+      описания.
     pre 20: (g # nil) & (g.c # nil) & (prog # nil)
     pre 21: line >= 0
     post 60: (IrBuf.Length(g.out) = 0) & (IrBuf.Length(g.entry) = 0)
@@ -36,13 +41,35 @@ begin
   assert((g # nil) & (g.c # nil) & (prog # nil), 20);
   assert(line >= 0, 21);
   if g.resType = 0 then IrStmt.Exit(g) else IrCtx.Trap(g, IrCtx.TrapNoReturn, 0, line) end;
-  IrCtx.Ins(g, "unreachable"); IrCtx.Ln(g);
+  IrCtx.Ins(g, "unreachable"); IrCtx.Ln(g); IrCtx.Frame(g);
   IrBuf.Str(prog, "entry:"); IrBuf.Ln(prog);
   IrBuf.Move(prog, g.entry); IrBuf.Move(prog, g.out);
   IrBuf.Str(prog, "}"); IrBuf.Ln(prog);
   IrBuf.Move(prog, g.glob);
   assert((IrBuf.Length(g.out) = 0) & (IrBuf.Length(g.entry) = 0), 60)
 end Finish;
+
+(*@ purpose: Число элементов открытого массива l: произведение длин (временное i64).
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: (l.dims >= 1) & (l.dims <= IrLoc.MaxDims)
+    post 60: (result >= 1) & (result <= g.temps)
+    modifies: g^, g.out^
+    example: для array of array of P с длинами 3 и 4 -- 12
+*)
+procedure Count(g: IrCtx.Gen; var l: IrLoc.Loc): integer;
+  var result, k, prev: integer;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert((l.dims >= 1) & (l.dims <= IrLoc.MaxDims), 21);
+  result := l.lens[0];
+  for k := 1 to l.dims - 1 do
+    prev := result; result := IrCtx.Temp(g);
+    IrCtx.Def(g, result); IrCtx.S(g, "mul i64 "); IrCtx.T(g, prev); IrCtx.S(g, ", ");
+    IrCtx.T(g, l.lens[k]); IrCtx.Ln(g)
+  end;
+  assert((result >= 1) & (result <= g.temps), 60);
+  return result
+end Count;
 
 (*@ purpose: Скопировать параметр-значение открытого массива o типа t в стек (alloca
       переменной длины %v.o).
@@ -73,7 +100,8 @@ begin
   dst := IrCtx.Temp(g);
   IrCtx.Def(g, dst); IrCtx.S(g, "getelementptr i8, ptr %v."); IrCtx.I(g, o); IrCtx.S(g, ", i64 0");
   IrCtx.Ln(g);
-  IrLoc.Copy(g, dst, l.addr, n)
+  IrLoc.Copy(g, dst, l.addr, n);
+  IrLoc.Root(g, o, t, Count(g, l))
 end CopyOpen;
 
 (*@ purpose: Параметр-значение o (открытый массив) без копии: %v.o -- адрес %p.o.
@@ -117,7 +145,8 @@ begin
     IrCtx.Def(g, src); IrCtx.S(g, "getelementptr i8, ptr %p."); IrCtx.I(g, o);
     IrCtx.S(g, ", i64 0"); IrCtx.Ln(g);
     IrLoc.Copy(g, dst, src, IrLoc.Size(g, t))
-  end
+  end;
+  IrLoc.Root(g, o, t, 0)
 end CopyFixed;
 
 (*@ purpose: Обнулённая локальная переменная o типа t (%v.o).
@@ -137,7 +166,8 @@ begin
   IrCtx.Def(g, dst); IrCtx.S(g, "getelementptr i8, ptr %v."); IrCtx.I(g, o);
   IrCtx.S(g, ", i64 0"); IrCtx.Ln(g);
   IrCtx.Ins(g, "call void @llvm.memset.p0.i64(ptr "); IrCtx.T(g, dst); IrCtx.S(g, ", i8 0, i64 ");
-  IrCtx.T(g, n); IrCtx.S(g, ", i1 false)"); IrCtx.Ln(g)
+  IrCtx.T(g, n); IrCtx.S(g, ", i1 false)"); IrCtx.Ln(g);
+  IrLoc.Root(g, o, t, 0)
 end Local;
 
 (*@ purpose: Дописать в g.out заголовок функции процедуры n ("define internal" или
@@ -264,5 +294,19 @@ begin
   IrStmt.Seq(g, root, Ast.Child(g.c.tree, root, 2));
   Finish(g, prog, 0)
 end Body;
+
+(*@ purpose: Внести глобальную переменную описания d в таблицу корней сборщика, если в ней
+      есть указатели (IrLoc.GlobalRoot).
+    pre 20: (g # nil) & (g.c # nil)
+    pre 21: Ast.IsNode(g.c.tree, d) & (IrCtx.ObjOf(g, d) >= 1) & (IrCtx.TypeOf(g, d) >= 1)
+    modifies: g^, g.roots^, g.glob^
+    example: Root(g, узел var root: P)
+*)
+procedure Root*(g: IrCtx.Gen; d: integer);
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  assert(Ast.IsNode(g.c.tree, d) & (IrCtx.ObjOf(g, d) >= 1) & (IrCtx.TypeOf(g, d) >= 1), 21);
+  IrLoc.GlobalRoot(g, IrCtx.ObjOf(g, d), IrCtx.TypeOf(g, d))
+end Root;
 
 end IrProc.

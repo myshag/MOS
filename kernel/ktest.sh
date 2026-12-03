@@ -1,8 +1,10 @@
 #!/bin/sh
 # Проверка ядра MOS в QEMU (docs/KERNEL.md, раздел 5).
-# 1. Программы test/X.m: вывод COM1 сверяется с test/X.exp, первая строка COM2 -- с test/X.err
-#    (если файла нет -- COM2 пуст и код 0, иначе код 2). Если есть test/X.keys, его строки --
-#    клавиши для команды sendkey монитора QEMU: они посылаются, когда в COM1 появился вывод.
+# 1. Программы test/X.m, проверки куч okc/xtest/gc/GcTest.m и XHeapTest.m, программы
+#    обменной кучи okc/xtest/LinearX.m: вывод COM1 сверяется с X.exp рядом с программой,
+#    первая строка COM2 -- с X.err (если файла нет -- COM2 пуст и код 0, иначе код 2).
+#    Если есть test/X.keys, его строки -- клавиши для команды sendkey монитора QEMU: они
+#    посылаются, когда в COM1 появился вывод.
 # 2. Модульные тесты okc (имена -- аргументы или все из TESTS в okc/Makefile): тест
 #    собирается для Linux (okc + rt/okcrt.c) и для ядра; вывод, первая строка ошибок и код
 #    должны совпасть. Тест, который не собирается для ядра (например, нужен Out.Real), --
@@ -12,7 +14,7 @@
 # Использование: sh ktest.sh [тест ...]
 OKC=${OKC:-../okc/build/okc}
 OUT=build
-KMODS="KCopy.m Serial.m KTrap.m KMem.m KCpu.m KIdt.m KPic.m KTimer.m KKbd.m Out.m Err.m Timer.m"
+KMODS="KCopy.m Serial.m KTrap.m KMem.m KGc.m KXHeap.m KCpu.m KIdt.m KPic.m KTimer.m KKbd.m Out.m Err.m Timer.m"
 STD="../okc/std/Strings.m ../okc/std/Bit.m ../okc/std/Conv.m"
 mkdir -p $OUT
 status=0
@@ -55,13 +57,14 @@ if ! command -v qemu-system-x86_64 > /dev/null; then
 fi
 
 if [ $# = 0 ]; then
-  for src in test/*.m; do
+  for src in test/*.m ../okc/xtest/gc/*Test.m ../okc/xtest/Linear*.m; do
     name=$(basename $src .m)
     if ! image $name $src; then echo "$name: build failed"; cat $OUT/$name.log; status=1; continue; fi
     [ -n "$noqemu" ] && { echo "$name: built"; continue; }
     boot $name
-    if [ -f test/$name.err ]; then want=2; err=$(cat test/$name.err); else want=0; err=""; fi
-    if cmp -s test/$name.exp $OUT/$name.got && [ "$code" = $want ] &&
+    dir=$(dirname $src)
+    if [ -f $dir/$name.err ]; then want=2; err=$(cat $dir/$name.err); else want=0; err=""; fi
+    if cmp -s $dir/$name.exp $OUT/$name.got && [ "$code" = $want ] &&
         [ "$(head -1 $OUT/$name.goterr)" = "$err" ]; then
       echo "$name: ok"
     else

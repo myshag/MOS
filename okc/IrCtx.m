@@ -11,6 +11,11 @@
       недостижимый) всегда стоит в блоке; Place перед меткой переходит на неё из текущего
       блока. Значения не передаются между блоками через phi: для этого служат ячейки Slot.
       Ловушки вызывают @okc_trap с именем модуля @"M.%name" (его описывает IrModule).
+      Точный сборщик (docs/IR.md, раздел 3): пока gcOn, функция ведёт кадр теневого стека --
+      ячейки %gc.slots для промежуточных указателей (Spill) и тройки переменных с
+      указателями (IrGc.Var); Frame строит кадр в entry, Pop снимает его перед ret. roots --
+      записи корней-глобальных переменных (nroots штук), descs -- типы с выведенным
+      описателем сборщика.
 *)
 module IrCtx;
 
@@ -25,6 +30,7 @@ const
   TrapPre* = 15;       (* нарушено предусловие процедуры сервиса, вызванной клиентом (V-6) *)
   MaxLayouts* = 1024;  (* наибольшее число раскладок линейных указателей в программе *)
   MaxContracts* = 256; (* наибольшее число контрактов с описателем в программе *)
+  MaxDescs* = 4096;    (* наибольшее число описателей сборщика в программе *)
 
 type
   Gen* = pointer to GenDesc;
@@ -49,7 +55,13 @@ type
     held*: IrBuf.Buf;                   (* основной вывод на время Divert; иначе nil *)
     serving*: boolean;                  (* модуль -- корень-сервис (сервер) *)
     system*: boolean;                   (* модуль вида system: функции без замен на memcpy (Y-3) *)
-    preKind*: integer                   (* временное с видом ловушки предусловий; 0 -- нет *)
+    preKind*: integer;                  (* временное с видом ловушки предусловий; 0 -- нет *)
+    gcOn*: boolean;                     (* функция ведёт кадр теневого стека *)
+    gcSlots*, gcVars*: integer;         (* выдано ячеек и троек кадра *)
+    roots*: IrBuf.Buf;                  (* записи корней-глобальных переменных через ", " *)
+    nroots*: integer;
+    ndescs*: integer;                   (* типы с описателем сборщика (IrGc) *)
+    descs*: array MaxDescs of integer
   end;
 
 (*@ purpose: Новое состояние без модуля.
@@ -67,7 +79,8 @@ begin
   result.temps := 0; result.labels := 0; result.strings := 0; result.resType := Types.NoType;
   result.nmods := 0; result.proc := 0; result.nlayouts := 0;
   result.ncontracts := 0; result.held := nil; result.serving := false; result.preKind := 0;
-  result.system := false;
+  result.system := false; result.gcOn := false; result.gcSlots := 0; result.gcVars := 0;
+  result.roots := IrBuf.New(); result.nroots := 0; result.ndescs := 0;
   assert((result # nil) & (result.c = nil) & (result.temps = 0), 60);
   return result
 end New;
@@ -534,5 +547,110 @@ begin
   IrBuf.Move(g.glob, g.out); g.out := g.held; g.held := nil;
   assert(g.held = nil, 60)
 end Restore;
+
+(*@ purpose: Сохранить указатель v в новую ячейку кадра теневого стека (%gc.sK -- адрес
+      ячейки K, его выводит Frame), чтобы сборщик видел его до конца функции; вне кадра (не
+      gcOn или во время Divert) -- ничего; временных значений не тратит.
+    pre 20: g # nil
+    pre 21: (v >= 1) & (v <= g.temps)
+    modifies: g^, g.out^
+    example: store ptr %t.8, ptr %gc.s0
+*)
+procedure Spill*(g: Gen; v: integer);
+begin
+  assert(g # nil, 20);
+  assert((v >= 1) & (v <= g.temps), 21);
+  if g.gcOn & (g.held = nil) then
+    Ins(g, "store ptr "); T(g, v); S(g, ", ptr %gc.s"); I(g, g.gcSlots); Ln(g);
+    inc(g.gcSlots)
+  end
+end Spill;
+
+(*@ purpose: Снять кадр теневого стека перед возвратом из функции (вне кадра -- ничего).
+    pre 20: g # nil
+    modifies: g.out^
+    example: store ptr %gc.prev, ptr %gc.top
+*)
+procedure Pop*(g: Gen);
+begin
+  assert(g # nil, 20);
+  if g.gcOn & (g.held = nil) then Ins(g, "store ptr %gc.prev, ptr %gc.top"); Ln(g) end
+end Pop;
+
+(*@ purpose: Дописать в b адрес слова k кадра (%gc.fk) и начало записи в него: "store ty ".
+    pre 20: (b # nil) & (k >= 1)
+    modifies: b^
+    example: Word(b, 1, "i64 ") -- затем число ячеек и Close
+*)
+procedure Word(b: IrBuf.Buf; k: integer; ty: array of char);
+begin
+  assert((b # nil) & (k >= 1), 20);
+  IrBuf.Str(b, "  %gc.f"); IrBuf.Int(b, k);
+  IrBuf.Str(b, " = getelementptr i64, ptr %gc.frame, i64 "); IrBuf.Int(b, k); IrBuf.Ln(b);
+  IrBuf.Str(b, "  store "); IrBuf.Str(b, ty)
+end Word;
+
+(*@ purpose: Закончить запись в слово k кадра (после Word).
+    pre 20: (b # nil) & (k >= 1)
+    modifies: b^
+    example: Close(b, 1) -- ", ptr %gc.f1"
+*)
+procedure Close(b: IrBuf.Buf; k: integer);
+begin
+  assert((b # nil) & (k >= 1), 20);
+  IrBuf.Str(b, ", ptr %gc.f"); IrBuf.Int(b, k); IrBuf.Ln(b)
+end Close;
+
+(*@ purpose: Дописать в entry обнулённый массив n слов типа ty с именем %gc.name.
+    pre 20: (b # nil) & (n >= 1)
+    modifies: b^
+    example: Zeroed(b, "frame", "i64", 7)
+*)
+procedure Zeroed(b: IrBuf.Buf; name, ty: array of char; n: integer);
+begin
+  assert((b # nil) & (n >= 1), 20);
+  IrBuf.Str(b, "  %gc."); IrBuf.Str(b, name); IrBuf.Str(b, " = alloca "); IrBuf.Str(b, ty);
+  IrBuf.Str(b, ", i64 "); IrBuf.Int(b, n); IrBuf.Ln(b);
+  IrBuf.Str(b, "  call void @llvm.memset.p0.i64(ptr %gc."); IrBuf.Str(b, name);
+  IrBuf.Str(b, ", i8 0, i64 "); IrBuf.Int(b, 8 * n); IrBuf.Str(b, ", i1 false)"); IrBuf.Ln(b)
+end Zeroed;
+
+(*@ purpose: Дописать в entry кадр теневого стека функции: слова [предыдущий кадр, число
+      ячеек, адрес ячеек, число троек] и тройки (адрес, описатель, число элементов), всё
+      обнулено, и адреса ячеек %gc.sK; кадр становится вершиной @okc.gc. Без ячеек и троек
+      кадра нет: Pop пишет в пустую ячейку. Затем gcOn ложно.
+    pre 20: g # nil
+    pre 21: (g.gcSlots >= 0) & (g.gcVars >= 0) & (g.gcVars < max(integer) div 24)
+    post 60: ~g.gcOn
+    modifies: g^, g.entry^
+    example: %gc.frame = alloca i64, i64 7 ... store ptr %gc.frame, ptr @okc.gc
+*)
+procedure Frame*(g: Gen);
+  var b: IrBuf.Buf; k: integer;
+begin
+  assert(g # nil, 20);
+  assert((g.gcSlots >= 0) & (g.gcVars >= 0) & (g.gcVars < max(integer) div 24), 21);
+  b := g.entry;
+  if g.gcSlots + g.gcVars = 0 then
+    IrBuf.Str(b, "  %gc.top = alloca ptr"); IrBuf.Ln(b);
+    IrBuf.Str(b, "  %gc.prev = getelementptr i8, ptr null, i64 0"); IrBuf.Ln(b)
+  else
+    Zeroed(b, "frame", "i64", 4 + 3 * g.gcVars);
+    if g.gcSlots > 0 then Zeroed(b, "slots", "ptr", g.gcSlots) end;
+    for k := 0 to g.gcSlots - 1 do
+      IrBuf.Str(b, "  %gc.s"); IrBuf.Int(b, k);
+      IrBuf.Str(b, " = getelementptr ptr, ptr %gc.slots, i64 "); IrBuf.Int(b, k); IrBuf.Ln(b)
+    end;
+    IrBuf.Str(b, "  %gc.prev = load ptr, ptr @okc.gc"); IrBuf.Ln(b);
+    IrBuf.Str(b, "  store ptr %gc.prev, ptr %gc.frame"); IrBuf.Ln(b);
+    Word(b, 1, "i64 "); IrBuf.Int(b, g.gcSlots); Close(b, 1);
+    if g.gcSlots > 0 then Word(b, 2, "ptr %gc.slots"); Close(b, 2) end;
+    Word(b, 3, "i64 "); IrBuf.Int(b, g.gcVars); Close(b, 3);
+    IrBuf.Str(b, "  store ptr %gc.frame, ptr @okc.gc"); IrBuf.Ln(b);
+    IrBuf.Str(b, "  %gc.top = getelementptr i8, ptr @okc.gc, i64 0"); IrBuf.Ln(b)
+  end;
+  g.gcOn := false;
+  assert(~g.gcOn, 60)
+end Frame;
 
 end IrCtx.

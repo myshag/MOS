@@ -8,7 +8,8 @@
       -- сервер: после тел модулей @okc_main вызывает okc_svc_serve (PROCESSES.md, раздел 6.2),
       а @okc_state сохраняет и восстанавливает переменные всех модулей (V-11). Функции
       встроенного модуля Machine, внешние функции клауз symbol и входы обработчиков прерываний
-      выводит IrSystem.
+      выводит IrSystem. Корни сборщика (docs/IR.md, раздел 3): @okc.gc = [вершина теневого
+      стека, таблица глобальных переменных с указателями @okc.gc.globals].
 *)
 module IrProgram;
 
@@ -148,6 +149,29 @@ begin
   IrBuf.Char(prog, 22X); IrBuf.Str(prog, "(ptr %plan)"); IrBuf.Ln(prog)
 end Plan;
 
+(*@ purpose: Дописать в prog корни сборщика: @okc.gc и таблицу глобальных @okc.gc.globals
+      из g.roots.
+    pre 20: (g # nil) & (prog # nil) & (g.nroots >= 0)
+    post 60: IrBuf.Length(g.roots) = 0
+    modifies: g.roots^, prog^
+    example: @okc.gc = internal global [2 x ptr] [ptr null, ptr @okc.gc.globals]
+*)
+procedure Roots(g: IrCtx.Gen; prog: IrBuf.Buf);
+begin
+  assert((g # nil) & (prog # nil) & (g.nroots >= 0), 20);
+  IrBuf.Str(prog, "@okc.gc.globals = internal global { i64, ["); IrBuf.Int(prog, g.nroots);
+  IrBuf.Str(prog, " x { ptr, ptr, i64 }] } { i64 "); IrBuf.Int(prog, g.nroots);
+  IrBuf.Str(prog, ", ["); IrBuf.Int(prog, g.nroots); IrBuf.Str(prog, " x { ptr, ptr, i64 }] ");
+  if g.nroots = 0 then IrBuf.Str(prog, "zeroinitializer")
+  else IrBuf.Char(prog, "["); IrBuf.Move(prog, g.roots); IrBuf.Char(prog, "]")
+  end;
+  IrBuf.Str(prog, " }"); IrBuf.Ln(prog);
+  IrBuf.Str(prog, "@okc.gc = internal global [2 x ptr] [ptr null, ptr @okc.gc.globals]");
+  IrBuf.Ln(prog);
+  IrBuf.Clear(g.roots);
+  assert(IrBuf.Length(g.roots) = 0, 60)
+end Roots;
+
 (*@ purpose: Дописать в prog текст IR программы, проверенной в s.
     pre 20: (s # nil) & (prog # nil)
     pre 21: (Sema.OrderCount(s) >= 1) & (Sema.OrderCount(s) <= IrCtx.MaxMods)
@@ -166,6 +190,7 @@ begin
   svc := Sema.IsService(s, g.nmods - 1);
   fp := Bodies(g, s, svc, prog, stated);
   if svc then State(g, fp, stated, prog) end;
+  Roots(g, prog);
   IrBuf.Str(prog, "define void @okc_main() noredzone {"); IrBuf.Ln(prog);
   for k := 0 to g.nmods - 1 do
     IrBuf.Str(prog, "  call void "); Sym(g, k, "init", prog); IrBuf.Str(prog, "()"); IrBuf.Ln(prog)

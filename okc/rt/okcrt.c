@@ -1,5 +1,5 @@
 /* Платформа Linux для программ, собранных okc (docs/IR.md, разделы 7 и 8).
-   Код программы зависит только от okc_trap, okc_new и okc_halt и функций обменной кучи,
+   Код программы зависит только от okc_trap, okc_new, okc_gcnew и okc_halt и функций обменной кучи,
    задач и каналов (okcproc.c); остальное здесь -- стандартные модули obc для Linux.
    Стандартные модули obc на C: имена функций из IR задаются метками __asm__("Модуль.Имя").
    Соглашения: открытый массив -- адрес и длина (long); boolean -- unsigned char (0/1);
@@ -58,10 +58,18 @@ void okc_trap(int kind, int code, const char *mod, int line) {
 
 void okc_halt(int code) { fflush(stdout); exit(code); }
 
-void *okc_new(long size) {
+/* okc_new и okc_gcnew слабые: программа может дать свои (Y-2), например точный сборщик
+   kernel/KGc.m, который проверяется и на Linux. Здесь корни и описатель типа не нужны:
+   Boehm GC находит указатели сам. */
+__attribute__((weak)) void *okc_new(long size) {
   void *p = GC_malloc(size > 0 ? (size_t) size : 1);
   if (p == NULL) okc_trap(7, 0, "", 0);
   return p;
+}
+
+__attribute__((weak)) void *okc_gcnew(long size, void *desc, void *roots) {
+  (void) desc; (void) roots;
+  return okc_new(size);
 }
 
 /* Сравнение строк Оберона (до 0X или конца массива): <0, 0, >0. */
