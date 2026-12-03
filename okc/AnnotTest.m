@@ -124,7 +124,7 @@ begin
 
   (* все ключи *)
   Parse2("module: a`kind: a`purpose: a`invariant 1: a`pre 1: a`post 1: a`",
-    "old n: a`modifies: a`example: a`variant: a`note: a`symbol: a");
+    "old n: a`modifies: a`example: a`variant: a`note: a`symbol: a`interrupt: a");
   assert(Diag.Errors(d) = 0);
   for i := 0 to Annot.MaxKind - 1 do assert(Annot.Kind(a, i) = i + 1) end;
 

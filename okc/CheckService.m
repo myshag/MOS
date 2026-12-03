@@ -131,6 +131,20 @@ begin
   end
 end Deploy;
 
+(*@ purpose: Отметить процедуру d (объект o) списка описаний first до проверки её тела:
+      обработчик прерывания модуля system (CheckSystem.Mark, Y-4, Y-5).
+    pre 20: c # nil
+    pre 21: Ast.IsNode(c.tree, d) & (Ast.Kind(c.tree, d) = Ast.NProcDecl)
+    modifies: c.syms^
+    example: Mark(c, d, first, o) для procedure Tick с interrupt: IRQ 0
+*)
+procedure Mark*(c: CheckCtx.Ctx; d, first, o: integer);
+begin
+  assert(c # nil, 20);
+  assert(Ast.IsNode(c.tree, d) & (Ast.Kind(c.tree, d) = Ast.NProcDecl), 21);
+  CheckSystem.Mark(c, d, first, o)
+end Mark;
+
 (*@ purpose: Если модуль root -- сервис, проверить его интерфейс (V-1); если манифест --
       процедуру Build (D-1); клаузы symbol процедур (Y-2, CheckSystem).
     pre 20: c # nil

@@ -3,6 +3,8 @@
 # 1. Программы test/X.m, проверки куч okc/xtest/gc/GcTest.m и XHeapTest.m, программы
 #    обменной кучи okc/xtest/LinearX.m: вывод COM1 сверяется с X.exp рядом с программой,
 #    первая строка COM2 -- с X.err (если файла нет -- COM2 пуст и код 0, иначе код 2).
+#    Если есть test/X.keys, его строки -- клавиши для команды sendkey монитора QEMU: они
+#    посылаются, когда в COM1 появился вывод.
 # 2. Модульные тесты okc (имена -- аргументы или все из TESTS в okc/Makefile): тест
 #    собирается для Linux (okc + rt/okcrt.c) и для ядра; вывод, первая строка ошибок и код
 #    должны совпасть. Тест, который не собирается для ядра (например, нужен Out.Real), --
@@ -12,7 +14,7 @@
 # Использование: sh ktest.sh [тест ...]
 OKC=${OKC:-../okc/build/okc}
 OUT=build
-KMODS="KCopy.m Serial.m KTrap.m KMem.m KGc.m KXHeap.m Out.m Err.m"
+KMODS="KCopy.m Serial.m KTrap.m KMem.m KGc.m KXHeap.m KCpu.m KIdt.m KPic.m KTimer.m KKbd.m Out.m Err.m Timer.m"
 STD="../okc/std/Strings.m ../okc/std/Bit.m ../okc/std/Conv.m"
 mkdir -p $OUT
 status=0
@@ -26,12 +28,25 @@ image() {
     llvm-objcopy -O binary $OUT/$1.elf $OUT/$1.bin; } >> $OUT/$1.log 2>&1
 }
 
+# Клавиши test/$1.keys для монитора QEMU, когда в COM1 появился вывод (не дольше 20 с).
+keys() {
+  i=0
+  while [ ! -s $OUT/$1.got ] && [ $i -lt 200 ]; do sleep 0.1; i=$((i + 1)); done
+  while read k; do echo "sendkey $k"; sleep 0.1; done < test/$1.keys
+}
+
 # Запустить образ $1: вывод -- $1.got (COM1) и $1.goterr (COM2), код -- в code.
 boot() {
   rm -f $OUT/$1.got $OUT/$1.goterr
-  timeout 120 qemu-system-x86_64 -cpu max -kernel $OUT/$1.bin -m 1024 -display none -no-reboot \
-    -serial file:$OUT/$1.got -serial file:$OUT/$1.goterr \
-    -device isa-debug-exit,iobase=0xf4,iosize=0x04 < /dev/null > /dev/null 2>&1
+  if [ -f test/$1.keys ]; then
+    keys $1 | timeout 120 qemu-system-x86_64 -cpu max -kernel $OUT/$1.bin -m 1024 -display none \
+      -no-reboot -serial file:$OUT/$1.got -serial file:$OUT/$1.goterr -monitor stdio \
+      -device isa-debug-exit,iobase=0xf4,iosize=0x04 > /dev/null 2>&1
+  else
+    timeout 120 qemu-system-x86_64 -cpu max -kernel $OUT/$1.bin -m 1024 -display none -no-reboot \
+      -serial file:$OUT/$1.got -serial file:$OUT/$1.goterr \
+      -device isa-debug-exit,iobase=0xf4,iosize=0x04 < /dev/null > /dev/null 2>&1
+  fi
   code=$?
   if [ $((code % 2)) = 1 ]; then code=$(((code - 1) / 2)); else code="qemu-$code"; fi
 }
