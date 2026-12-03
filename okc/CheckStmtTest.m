@@ -56,6 +56,7 @@ begin
   if PState.Failed(p) or (Diag.Errors(d) # 0) then Out.String(text); Out.Ln end;
   assert(~PState.Failed(p) & (Diag.Errors(d) = 0));
   c := CheckCtx.New(t, d, n, ty, sy);
+  c.firstType := 1;   (* записи окружения теста -- свои: их поля доступны *)
   o := Declare("i", Symbols.OVar, Int); o := Declare("l", Symbols.OVar, Long);
   o := Declare("r", Symbols.OVar, Real); o := Declare("b", Symbols.OVar, Bool);
   o := Declare("ch", Symbols.OVar, Chr); o := Declare("s", Symbols.OVar, Set);

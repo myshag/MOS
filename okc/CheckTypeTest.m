@@ -39,6 +39,7 @@ begin
   root := ParseType.Type(p);
   assert(~PState.Failed(p));
   c := CheckCtx.New(t, d, n, ty, sy);
+  c.firstType := 1;   (* записи окружения теста -- свои: их поля доступны *)
   Declare("R", Symbols.OType, rec);
   Declare("K", Symbols.OConst, Types.TInt);
   Symbols.Set(sy, Symbols.Find(sy, c.scope, Names.Intern(n, "K")), Symbols.FValue, 4);

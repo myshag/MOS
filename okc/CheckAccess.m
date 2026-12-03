@@ -2,7 +2,8 @@
     kind: lib
     purpose: Определить, обозначает ли узел переменную, которой можно присвоить.
     note: Переменная -- идентификатор объекта вида var или параметр, выбор поля, индекс или
-      разыменование от переменной; обращение через указатель всегда переменная. Типы и объекты
+      разыменование от переменной; обращение через указатель всегда переменная. Переменная
+      другого модуля (M.x, например Args.argc) доступна только для чтения. Типы и объекты
       узлов берутся из Sem, поэтому основа n должна быть уже проверена.
 *)
 module CheckAccess;
@@ -24,7 +25,8 @@ begin
   k := Ast.Kind(c.tree, n);
   o := Sem.ObjOf(c.sem, n);
   result := false;
-  if o # Symbols.NoObj then
+  if (o # Symbols.NoObj) & (k = Ast.NSelect) then (* переменная другого модуля: только чтение *)
+  elsif o # Symbols.NoObj then
     k := short(Symbols.Get(c.syms, o, Symbols.FKind));
     result := (k = Symbols.OVar) or (k = Symbols.OParam) or (k = Symbols.OVarParam)
   elsif k = Ast.NDeref then result := true

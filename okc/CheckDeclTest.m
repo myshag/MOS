@@ -94,11 +94,23 @@ begin
   bad := 0;
   Put("module Lib; const Max* = 10; Hidden = 1; Name* = 'abc';");
   Add("type T* = integer; Node* = pointer to NodeDesc;");
-  Add("NodeDesc* = record val*: integer; next*: Node end;");
+  Add("NodeDesc* = record val*: integer; next*: Node; hid: integer end;");
   Add("procedure Put*(x: integer); begin end Put;");
   Add("procedure Get*(): integer; begin return 1 end Get; end Lib.");
   copy(buf, lib);
   (* правильные модули *)
+  (* экспорт полей, неизвестный модуль, знаковая константа как строка *)
+  Put("module M; import Lib; var p: Lib.Node; begin new(p); p.hid := 1 end M.");
+  Bad(buf, "field is not exported");
+  Put("module M; type R = record h: integer end; var r: R; begin r.h := 1 end M.");
+  Ok(buf);
+  Bad("module M; import Nope; var x: integer; begin Nope.P; x := Nope.K end M.", "unknown module");
+  Put("module M; procedure P(s: array of char); begin end P;");
+  Add("const C = 0AX; begin P(0DX); P(C); P('a') end M.");
+  Ok(buf);
+  Put("module M; procedure P(s: array of char); begin end P;");
+  Add("var ch: char; begin P(ch) end M.");
+  Bad(buf, "argument does not match the parameter");
   Ok("module M; end M.");
   Ok("module M; import Lib; var x: integer; begin x := Lib.Max; Lib.Put(x); x := Lib.Get() end M.");
   Ok("module M; import Lib; var s: array 8 of char; begin copy(Lib.Name, s) end M.");

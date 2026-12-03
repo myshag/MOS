@@ -1,16 +1,21 @@
 (*@ module: Okc
     kind: main
-    purpose: Командная строка компилятора Оберона-К: команда check проверяет файлы линтером.
+    purpose: Командная строка компилятора Оберона-К: команда check проверяет файлы линтером и
+      семантически (вместе, как одну программу).
     note: Использование: okc check файл.m ... Для каждой диагностики печатается строка
-      файл:строка:столбец: error|warning: текст. Код возврата 1, если есть ошибки.
+      файл:строка:столбец: error|warning: текст; сначала ошибки линтера по файлам, затем
+      семантические. Код возврата 1, если есть ошибки.
 *)
 module Okc;
 
-import Args, Diag, Err, Files, Lint, Out;
+import Args, Diag, Err, Files, Lint, Out, Sema;
 
 const
   MaxFile = 400000;    (* наибольший размер читаемого файла в знаках *)
   NameBuf = 512;
+
+type
+  Text = pointer to array of char;
 
 var
   buf: array MaxFile + 1 of char;
@@ -18,6 +23,10 @@ var
   cmd: array 16 of char;
   arg: array NameBuf of char;
   i: integer;
+  sema: Sema.Sema;
+  count: integer;                                  (* число файлов в sema *)
+  names: array Sema.MaxUnits of array NameBuf of char;
+  sems: array Sema.MaxUnits of Diag.List;           (* семантические ошибки файлов *)
 
 (*@ purpose: Прочитать файл name в buf; ok = false, если файл не открылся или слишком велик.
     post 60: ~ok or (buf[len(buf) - 1] = 0X)
@@ -69,13 +78,36 @@ begin
   end
 end Report;
 
-(*@ purpose: Проверить один файл: разбор и линтер; ошибки печатаются, failed поднимается.
-    modifies: io, failed
+(*@ purpose: Копия текста из buf точной длины (параметры-значения копируются на стек, поэтому
+      передавать весь buf по цепочке вызовов нельзя).
+    post 60: (result # nil) & (result[len(result^) - 1] = 0X)
+    modifies: -
+    example: для buf = "ab" результат -- массив из 3 знаков
+*)
+procedure Exact(): Text;
+  var result: Text; n: integer;
+begin
+  n := 0;
+  (*@ invariant -: buf[0..n) не содержит 0X
+      variant: len(buf) - n
+  *)
+  while buf[n] # 0X do inc(n) end;
+  new(result, n + 1);
+  copy(buf, result^);
+  assert((result # nil) & (result[len(result^) - 1] = 0X), 60);
+  return result
+end Exact;
+
+(*@ purpose: Проверить один файл линтером (ошибки печатаются, failed поднимается) и добавить
+      его в семантическую проверку.
+    pre 20: (sema # nil) & (count >= 0) & (count < Sema.MaxUnits)
+    modifies: io, failed, sema^, count, names, sems
     example: файл с синтаксической ошибкой даёт одну строку диагностики и failed = true
 *)
 procedure CheckFile(name: array of char);
-  var ok: boolean; d: Diag.List;
+  var ok: boolean; d: Diag.List; text: Text;
 begin
+  assert((sema # nil) & (count >= 0) & (count < Sema.MaxUnits), 20);
   ReadFile(name, ok);
   if ~ok then
     Err.String(name); Err.String(": cannot read file"); Err.Ln;
@@ -84,12 +116,37 @@ begin
     d := Diag.New();
     Lint.Source(buf, d);
     Report(name, d);
-    if Diag.Errors(d) > 0 then failed := true end
+    if Diag.Errors(d) > 0 then failed := true end;
+    if ~Sema.CanAdd(sema) then
+      Err.String(name); Err.String(": too many files"); Err.Ln; failed := true
+    else
+      copy(name, names[count]); sems[count] := Diag.New();
+      text := Exact(); Sema.Add(sema, text^, sems[count]); inc(count)
+    end
   end
 end CheckFile;
 
+(*@ purpose: Семантически проверить добавленные файлы и напечатать ошибки.
+    pre 20: sema # nil
+    modifies: io, failed, sema^
+    example: присваивание переменной другого модуля даёт ошибку "variable expected"
+*)
+procedure CheckAll;
+  var k: integer;
 begin
-  failed := false;
+  assert(sema # nil, 20);
+  Sema.Run(sema);
+  if Sema.StdErrors(sema) > 0 then
+    Err.String("okc: internal error in standard module interfaces"); Err.Ln; failed := true
+  end;
+  for k := 0 to count - 1 do
+    Report(names[k], sems[k]);
+    if Diag.Errors(sems[k]) > 0 then failed := true end
+  end
+end CheckAll;
+
+begin
+  failed := false; count := 0; sema := Sema.New();
   if Args.argc < 3 then
     Err.String("usage: okc check file.m ..."); Err.Ln;
     halt(2)
@@ -103,5 +160,6 @@ begin
     Args.GetArg(i, arg);
     CheckFile(arg)
   end;
+  CheckAll;
   if failed then halt(1) end
 end Okc.

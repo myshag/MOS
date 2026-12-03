@@ -95,7 +95,8 @@ end Var;
     pre 21: Ast.IsNode(c.tree, n) & (Ast.Kind(c.tree, n) = Ast.NImport)
     pre 22: (registry >= Symbols.Universe) & (registry < Symbols.ScopeCount(c.syms))
     modifies: c.diag^, c.names^, c.syms^, c.sem^
-    example: import Out при Out в реестре объявляет имя Out
+    example: import Out при Out в реестре объявляет имя Out; неизвестный модуль тоже объявляется
+      (с Aux = 0), чтобы обращения к нему не давали лишних ошибок
 *)
 procedure Import*(c: CheckCtx.Ctx; n, registry: integer);
   var id, m, o: integer;
@@ -106,7 +107,9 @@ begin
   id := CheckCtx.NameId(c, n);
   m := Symbols.NoObj;
   if id >= 0 then m := Symbols.Find(c.syms, registry, id) end;
-  if m = Symbols.NoObj then CheckCtx.Fail(c, n, "unknown module")
+  if m = Symbols.NoObj then
+    CheckCtx.Fail(c, n, "unknown module");
+    o := CheckCtx.Declare(c, n, Symbols.OModule, Types.NoType, false) (* Aux = 0: без области *)
   else
     o := CheckCtx.Declare(c, n, Symbols.OModule, Types.NoType, false);
     if o # Symbols.NoObj then

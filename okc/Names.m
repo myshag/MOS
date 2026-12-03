@@ -39,6 +39,21 @@ begin
     & (len(t.slots^) = HashSize)
 end Valid;
 
+(*@ purpose: Число имён в таблице; номера имён -- 0 .. Count - 1.
+    pre 20: t # nil
+    post 60: (result >= 0) & (result <= MaxNames)
+    modifies: -
+    example: Count(New()) = 0
+*)
+procedure Count*(t: Table): integer;
+  var result: integer;
+begin
+  assert(t # nil, 20);
+  result := t.n;
+  assert((result >= 0) & (result <= MaxNames), 60);
+  return result
+end Count;
+
 (*@ purpose: Пустая таблица.
     post 60: result # nil
     post 61: Count(result) = 0
@@ -57,21 +72,6 @@ begin
   assert(Valid(result), 100);
   return result
 end New;
-
-(*@ purpose: Число имён в таблице; номера имён -- 0 .. Count - 1.
-    pre 20: t # nil
-    post 60: (result >= 0) & (result <= MaxNames)
-    modifies: -
-    example: Count(New()) = 0
-*)
-procedure Count*(t: Table): integer;
-  var result: integer;
-begin
-  assert(t # nil, 20);
-  result := t.n;
-  assert((result >= 0) & (result <= MaxNames), 60);
-  return result
-end Count;
 
 (*@ purpose: Длина текста имени номер i.
     pre 20: t # nil

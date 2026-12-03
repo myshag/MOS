@@ -53,6 +53,7 @@ begin
   root := ParseExpr.Expr(p);
   assert(~PState.Failed(p));
   c := CheckCtx.New(t, d, n, ty, sy);
+  c.firstType := 1;   (* записи окружения теста -- свои: их поля доступны *)
   Declare("i", Symbols.OVar, Int); Declare("l", Symbols.OVar, Long);
   Declare("r", Symbols.OVar, Real); Declare("b", Symbols.OVar, Bool);
   Declare("ch", Symbols.OVar, Chr); Declare("s", Symbols.OVar, Set);
@@ -73,7 +74,7 @@ end Prepare;
     modifies: state
 *)
 procedure T(text: array of char; typ: integer);
-  var got: integer; msg: array 80 of char;
+  var got: integer; msg: array Diag.MaxText of char;
 begin
   Prepare(text);
   got := CheckExpr.Expr(c, root);

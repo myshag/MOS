@@ -9,7 +9,7 @@
 *)
 module CheckCtx;
 
-import Ast, Diag, Names, Sem, Symbols, Types;
+import Ast, Diag, Names, Predef, Sem, Symbols, Types;
 
 const
   NameBuf = 256;     (* размер буфера имени *)
@@ -27,6 +27,7 @@ type
     scope*: integer;
     modScope*: integer;
     proc*: integer;
+    firstType*: integer;   (* типы с номерами от firstType созданы при проверке этого модуля *)
     strTypes*: array MaxStrLen + 1 of integer   (* типы строк по длине; 0 -- ещё не создан *)
   end;
 
@@ -51,11 +52,45 @@ begin
   result.modScope := Symbols.NewScope(s, Symbols.Universe);
   result.scope := result.modScope;
   result.proc := Symbols.NoObj;
+  result.firstType := Types.Count(ty);
   for k := 0 to MaxStrLen do result.strTypes[k] := Types.NoType end;
   assert(result # nil, 60);
   assert((result.scope = result.modScope) & (result.proc = Symbols.NoObj), 61);
   return result
 end New;
+
+(*@ purpose: Контекст с новыми общими таблицами (Universe заполнена Predef) и пустым деревом --
+      образец для Share при проверке нескольких модулей в общих таблицах.
+    post 60: (result # nil) & (result.scope = result.modScope)
+    modifies: -
+    example: proto := Fresh(); затем Share(proto, t, d) для каждого модуля
+*)
+procedure Fresh*(): Ctx;
+  var result: Ctx; n: Names.Table; s: Symbols.Table;
+begin
+  n := Names.New(); s := Symbols.New();
+  Predef.Install(n, s);
+  result := New(Ast.New(), Diag.New(), n, Types.New(), s);
+  assert((result # nil) & (result.scope = result.modScope), 60);
+  return result
+end Fresh;
+
+(*@ purpose: Контекст для дерева t с диагностиками d в общих таблицах образца proto.
+    pre 20: (proto # nil) & (t # nil) & (d # nil)
+    pre 21: Symbols.ScopeCount(proto.syms) < Symbols.MaxScopes
+    post 60: (result # nil) & (result.syms = proto.syms) & (result.types = proto.types)
+    modifies: proto.syms^
+    example: Share(proto, t, d) -- контекст модуля, видящий реестр модулей из proto
+*)
+procedure Share*(proto: Ctx; t: Ast.Tree; d: Diag.List): Ctx;
+  var result: Ctx;
+begin
+  assert((proto # nil) & (t # nil) & (d # nil), 20);
+  assert(Symbols.ScopeCount(proto.syms) < Symbols.MaxScopes, 21);
+  result := New(t, d, proto.names, proto.types, proto.syms);
+  assert((result # nil) & (result.syms = proto.syms) & (result.types = proto.types), 60);
+  return result
+end Share;
 
 (*@ purpose: Сообщить об ошибке с текстом text на позиции узла n.
     pre 20: c # nil

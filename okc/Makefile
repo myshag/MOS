@@ -4,7 +4,7 @@
 OBC = obc -rsb -j0
 BUILD = build
 
-TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest LintNamesTest LintFrameTest LintSizeTest LintTextTest NamesTest TypesTest TypeRelTest SymbolsTest SemTest PredefTest CheckOpsTest CheckExprTest CheckTypeTest CheckStmtTest CheckDeclTest
+TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest LintNamesTest LintFrameTest LintSizeTest LintTextTest NamesTest TypesTest TypeRelTest SymbolsTest SemTest PredefTest CheckOpsTest CheckExprTest CheckTypeTest CheckStmtTest CheckDeclTest SemaTest
 
 .PHONY: test clean lint all
 
@@ -80,7 +80,10 @@ $(BUILD)/PredefTest: Names.m Types.m Symbols.m Predef.m PredefTest.m | $(BUILD)
 $(BUILD)/CheckOpsTest: Types.m TypeRel.m Diag.m Scan.m CheckOps.m CheckOpsTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o CheckOpsTest $(addprefix ../,$^)
 
-$(BUILD)/okc: Diag.m Scan.m Annot.m Ast.m AstShow.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m LintContract.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m Okc.m | $(BUILD)
+$(BUILD)/SemaTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckBody.m CheckDecl.m StdText.m Unit.m Sema.m SemaTest.m | $(BUILD)
+	cd $(BUILD) && $(OBC) -o SemaTest $(addprefix ../,$^)
+
+$(BUILD)/okc: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckBody.m CheckDecl.m StdText.m Unit.m Sema.m AstShow.m LintContract.m LintModule.m LintNames.m LintFrame.m LintSize.m LintText.m LintRules.m Lint.m Okc.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o okc $(addprefix ../,$^)
 
 # Линтер проверяет сам проект.
@@ -94,12 +97,12 @@ test: $(addprefix $(BUILD)/,$(TESTS))
 clean:
 	rm -rf $(BUILD)
 
-$(BUILD)/CheckExprTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Ast.m PState.m ParseExpr.m CheckCtx.m CheckAccess.m CheckOps.m Predef.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckExprTest.m | $(BUILD)
+$(BUILD)/CheckExprTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Ast.m PState.m ParseExpr.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckExprTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o CheckExprTest $(addprefix ../,$^)
 
-$(BUILD)/CheckTypeTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Ast.m PState.m ParseExpr.m ParseType.m CheckCtx.m CheckAccess.m CheckOps.m Predef.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckType.m CheckTypeTest.m | $(BUILD)
+$(BUILD)/CheckTypeTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Ast.m PState.m ParseExpr.m ParseType.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckType.m CheckTypeTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o CheckTypeTest $(addprefix ../,$^)
-$(BUILD)/CheckStmtTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m CheckCtx.m CheckAccess.m CheckOps.m Predef.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckStmtTest.m | $(BUILD)
+$(BUILD)/CheckStmtTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckStmtTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o CheckStmtTest $(addprefix ../,$^)
-$(BUILD)/CheckDeclTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m CheckCtx.m CheckAccess.m CheckOps.m Predef.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckBody.m CheckDecl.m CheckDeclTest.m | $(BUILD)
+$(BUILD)/CheckDeclTest: Names.m Types.m TypeRel.m Symbols.m Sem.m Diag.m Scan.m Annot.m Ast.m PState.m ParseExpr.m ParseType.m ParseStmt.m ParseDecl.m Predef.m CheckCtx.m CheckAccess.m CheckOps.m CheckArg.m CheckFunc.m CheckProc.m CheckBuiltin.m CheckAtom.m CheckOpNode.m CheckSig.m CheckCall.m CheckExpr.m CheckType.m CheckSimple.m CheckCase.m CheckFor.m CheckStmt.m CheckData.m CheckTypeDecl.m CheckProcDecl.m CheckBody.m CheckDecl.m CheckDeclTest.m | $(BUILD)
 	cd $(BUILD) && $(OBC) -o CheckDeclTest $(addprefix ../,$^)

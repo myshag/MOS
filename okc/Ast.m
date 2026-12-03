@@ -189,6 +189,36 @@ begin
   assert(len(t.chars^) >= need, 60)
 end GrowChars;
 
+(*@ purpose: Следующий свободный номер узла; настоящие узлы -- 1 .. Count - 1.
+    pre 20: t # nil
+    post 60: (result >= 1) & (result <= MaxNodes)
+    modifies: -
+    example: Count(New()) = 1
+*)
+procedure Count*(t: Tree): integer;
+  var result: integer;
+begin
+  assert(t # nil, 20);
+  result := t.n;
+  assert((result >= 1) & (result <= MaxNodes), 60);
+  return result
+end Count;
+
+(*@ purpose: Число строк в пуле.
+    pre 20: t # nil
+    post 60: result >= 0
+    modifies: -
+    example: StringCount(New()) = 0
+*)
+procedure StringCount*(t: Tree): integer;
+  var result: integer;
+begin
+  assert(t # nil, 20);
+  result := t.ns;
+  assert(result >= 0, 60);
+  return result
+end StringCount;
+
 (*@ purpose: Создать пустое дерево: только зарезервированный нулевой узел, строк нет.
     post 60: result # nil
     post 61: (Count(result) = 1) & (StringCount(result) = 0)
@@ -207,21 +237,6 @@ begin
   assert(Valid(result), 100);
   return result
 end New;
-
-(*@ purpose: Следующий свободный номер узла; настоящие узлы -- 1 .. Count - 1.
-    pre 20: t # nil
-    post 60: (result >= 1) & (result <= MaxNodes)
-    modifies: -
-    example: Count(New()) = 1
-*)
-procedure Count*(t: Tree): integer;
-  var result: integer;
-begin
-  assert(t # nil, 20);
-  result := t.n;
-  assert((result >= 1) & (result <= MaxNodes), 60);
-  return result
-end Count;
 
 (*@ purpose: Пул узлов заполнен, Add недопустим.
     pre 20: t # nil
@@ -515,21 +530,6 @@ begin
   assert(Next(t, n) = m, 60);
   assert(Valid(t), 100)
 end SetNext;
-
-(*@ purpose: Число строк в пуле.
-    pre 20: t # nil
-    post 60: result >= 0
-    modifies: -
-    example: StringCount(New()) = 0
-*)
-procedure StringCount*(t: Tree): integer;
-  var result: integer;
-begin
-  assert(t # nil, 20);
-  result := t.ns;
-  assert(result >= 0, 60);
-  return result
-end StringCount;
 
 (*@ purpose: В пул можно добавить строку s.
     pre 20: t # nil

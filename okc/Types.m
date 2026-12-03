@@ -49,6 +49,21 @@ begin
     & (t.m >= 0) & (t.m <= MaxMembers) & (t.m <= len(t.members^))
 end Valid;
 
+(*@ purpose: Следующий свободный номер типа; настоящие типы -- 1 .. Count - 1.
+    pre 20: t # nil
+    post 60: (result >= TNil + 1) & (result <= MaxTypes)
+    modifies: -
+    example: Count(New()) = 10
+*)
+procedure Count*(t: Table): integer;
+  var result: integer;
+begin
+  assert(t # nil, 20);
+  result := t.n;
+  assert((result >= TNil + 1) & (result <= MaxTypes), 60);
+  return result
+end Count;
+
 (*@ purpose: Пул с одними базовыми типами.
     post 60: result # nil
     post 61: Count(result) = TNil + 1
@@ -70,21 +85,6 @@ begin
   assert(Valid(result), 100);
   return result
 end New;
-
-(*@ purpose: Следующий свободный номер типа; настоящие типы -- 1 .. Count - 1.
-    pre 20: t # nil
-    post 60: (result >= TNil + 1) & (result <= MaxTypes)
-    modifies: -
-    example: Count(New()) = 10
-*)
-procedure Count*(t: Table): integer;
-  var result: integer;
-begin
-  assert(t # nil, 20);
-  result := t.n;
-  assert((result >= TNil + 1) & (result <= MaxTypes), 60);
-  return result
-end Count;
 
 (*@ purpose: Вид типа i: базовый (1..9) или KArray, KRecord, KPointer, KProc.
     pre 20: t # nil

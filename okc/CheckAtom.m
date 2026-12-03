@@ -218,7 +218,9 @@ begin
   if (id >= 0) & (Symbols.Get(c.syms, mobj, Symbols.FAux) > 0) then
     m := Symbols.Find(c.syms, short(Symbols.Get(c.syms, mobj, Symbols.FAux)), id)
   end;
-  if (m = Symbols.NoObj) or (Symbols.Get(c.syms, m, Symbols.FFlags) mod 2 # Symbols.Exported) then
+  if Symbols.Get(c.syms, mobj, Symbols.FAux) <= 0 then (* модуль неизвестен: ошибка сообщена *)
+  elsif (m = Symbols.NoObj) or (Symbols.Get(c.syms, m, Symbols.FFlags) mod 2 # Symbols.Exported)
+  then
     CheckCtx.Fail(c, n, "name is not exported by the module")
   else
     result := UseObj(c, n, m)
@@ -232,7 +234,8 @@ end Member;
     pre 21: Ast.IsNode(c.tree, n) & (bt >= 1) & (bt < Types.Count(c.types))
     post 60: (result >= 0) & (result < Types.Count(c.types))
     modifies: c.diag^, c.sem^
-    example: для p.x с p: pointer to record x: integer -- integer
+    example: для p.x с p: pointer to record x: integer -- integer; неэкспортированное поле записи
+      другого модуля (её тип создан до c.firstType) -- ошибка
 *)
 procedure Field*(c: CheckCtx.Ctx; n, bt, id: integer): integer;
   var result, rt, k: integer;
@@ -245,6 +248,8 @@ begin
   else
     k := Types.FindMember(c.types, rt, id);
     if (id < 0) or (k < 0) then CheckCtx.Fail(c, n, "no such field")
+    elsif (rt < c.firstType) & (Types.MemberFlag(c.types, rt, k) # 1) then
+      CheckCtx.Fail(c, n, "field is not exported")
     else
       result := Types.MemberType(c.types, rt, k);
       Sem.SetType(c.sem, n, result)
