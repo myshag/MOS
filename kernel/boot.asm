@@ -4,6 +4,10 @@
 ; включает SSE и 64-битный режим, кладёт сведения загрузки в блок загрузки и вызывает
 ; okc_main -- тела модулей программы. После него -- выход из QEMU с кодом 0 (isa-debug-exit).
 ;
+; Стек -- 8 МиБ, как у задачи на Linux (okc/rt/okcproc.c). Под ним -- сторож: 2 МиБ, которые
+; не отображены (kernel.ld, _stack_guard). Переполнение стека -- страничный сбой, а не порча
+; памяти под стеком (раньше там лежали таблицы страниц).
+;
 ; Блок загрузки (читает KMem) -- сразу за заголовком Multiboot, по адресу 100020h:
 ; +0 -- адрес сведений Multiboot (8 байтов), +8 -- конец образа ядра с bss (8 байтов).
 
@@ -29,7 +33,7 @@ boot_block:                      ; 100020h
 
 section .text
 global _start
-extern okc_main, _load_end, _bss_end
+extern okc_main, _load_end, _bss_end, _stack_guard
 
 _start:
   cli
@@ -41,11 +45,17 @@ _start:
   mov eax, pd
   or eax, 3
   mov [pdpt], eax
+  mov edx, _stack_guard
+  shr edx, 21                    ; номер большой страницы сторожа
   xor ecx, ecx
 .page:                           ; pd[i] = i * 2 МиБ, есть, запись, большая страница
   mov eax, ecx
   shl eax, 21
   or eax, 0x83
+  cmp ecx, edx
+  jne .map
+  xor eax, eax                   ; сторож стека не отображён
+.map:
   mov [pd + ecx * 8], eax
   inc ecx
   cmp ecx, 512
@@ -99,5 +109,7 @@ align 4096
 pml4: resb 4096
 pdpt: resb 4096
 pd:   resb 4096
-stack: resb 262144
+
+section .stack nobits alloc noexec write align=4096
+stack: resb 8 << 20
 stack_top:
