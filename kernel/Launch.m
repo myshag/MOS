@@ -6,13 +6,10 @@
       (иначе 0), как okcsys на Linux. Неверный образ -- сообщение в COM2 и код 2. Слова
       строки модуля после имени файла (-initrd "echo.app /svc/echo") -- имена, которые
       пускач закрепляет за процессом (N-1, KChan.Bind).
-    note: KSys импортирован ради порядка тел модулей: до тела пускача должны быть настроены
-      системные вызовы и через KTimer -- IDT (KIdt), контроллер прерываний (KPic) и таймер;
-      иначе первое исключение процесса (страница стека по требованию) уходит в IDT BIOS.
 *)
 module Launch;
 
-import KChan, KExit, KMem, KSys, KTask, KUser, Serial;
+import KChan, KExit, KMem, KTask, KUser, Serial;
 
 const NoImage = 2;   (* код: образ неверен *)
 
