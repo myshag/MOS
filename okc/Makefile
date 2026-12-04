@@ -142,7 +142,7 @@ lint: $(BUILD)/okc
 	$(BUILD)/okc check std/Strings.m std/Deploy.m xtest/deploy/*.m
 	$(BUILD)/okc check xtest/low/*.m
 	$(BUILD)/okc check bench/*.m
-	$(BUILD)/okc check ../kernel/KGc.m ../kernel/KXHeap.m xtest/gc/*.m
+	$(BUILD)/okc check ../kernel/KGc.m ../kernel/KXHeap.m ../kernel/KTask.m ../kernel/KChan.m xtest/gc/*.m
 	$(BUILD)/okc check ../kernel/*.m ../kernel/test/*.m
 
 # Каждый тест запускается отдельно, чтобы был виден результат всех.

@@ -224,6 +224,7 @@ begin
   Add("procedure Put16*(a, v: longint); begin end Put16;", buf);
   Add("procedure Put32*(a, v: longint); begin end Put32;", buf);
   Add("procedure Put64*(a, v: longint); begin end Put64;", buf);
+  Add("procedure ProcAdr*(p: longint): longint; begin return 0 end ProcAdr;", buf);
   Add("procedure Copy*(src, dst, n: longint); begin end Copy;", buf);
   Add("procedure Fill*(dst, n, b: longint); begin end Fill;", buf);
   Add("procedure In8*(port: integer): integer; begin return 0 end In8;", buf);
@@ -243,6 +244,10 @@ begin
   Add("procedure RdMsr*(n: longint): longint; begin return 0 end RdMsr;", buf);
   Add("procedure WrMsr*(n, v: longint); begin end WrMsr;", buf);
   Add("procedure Rdtsc*(): longint; begin return 0 end Rdtsc;", buf);
+  Add("procedure Switch*(var from: longint; next: longint); begin end Switch;", buf);
+  Add("procedure Call*(fn, arg: longint); begin end Call;", buf);
+  Add("procedure Roots*(): longint; begin return 0 end Roots;", buf);
+  Add("procedure Trap*(kind, code: integer; name: longint; line: integer); begin end Trap;", buf);
   Add("end Machine.", buf)
 end Machine;
 

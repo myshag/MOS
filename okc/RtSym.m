@@ -9,7 +9,7 @@
 module RtSym;
 
 const
-  Count* = 9;       (* число функций *)
+  Count* = 20;      (* число функций *)
   NoSym* = -1;      (* нет такой функции *)
   NameLen* = 16;    (* наибольшая длина имени и сигнатуры с 0X *)
 
@@ -30,7 +30,18 @@ begin
   | 5: copy("memcpy", s)
   | 6: copy("memmove", s)
   | 7: copy("memset", s)
-  else copy("okc_gcnew", s)
+  | 8: copy("okc_gcnew", s)
+  | 9: copy("okc_spawn", s)
+  | 10: copy("okc_join", s)
+  | 11: copy("okc_channel", s)
+  | 12: copy("okc_peer", s)
+  | 13: copy("okc_close", s)
+  | 14: copy("okc_send", s)
+  | 15: copy("okc_receive", s)
+  | 16: copy("okc_closed", s)
+  | 17: copy("okc_select", s)
+  | 18: copy("okc_connect", s)
+  else copy("okc_accept", s)
   end
 end Name;
 
@@ -50,7 +61,16 @@ begin
   | 4: copy("v:p", s)
   | 5, 6: copy("p:ppl", s)
   | 7: copy("p:pil", s)
-  else copy("p:lpp", s)
+  | 8: copy("p:lpp", s)
+  | 9: copy("v:pp", s)
+  | 10: copy("v:", s)
+  | 11, 12: copy("p:p", s)
+  | 13: copy("v:p", s)
+  | 14: copy("v:pippi", s)
+  | 15: copy("p:pipi", s)
+  | 16: copy("i:ppi", s)
+  | 17: copy("i:ipppi", s)
+  else copy("p:pplpi", s)
   end
 end Sig;
 

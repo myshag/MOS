@@ -16,8 +16,9 @@
       [размер элемента, байты заголовка длин, число троек n, n троек (смещение, число,
       шаг)]. Помеченные блоки с описателем идут в стек пометки; если он переполнился, куча
       просматривается заново, пока переполнений нет. Затем проход по куче: непомеченные
-      блоки и соседние свободные сливаются; свободный хвост опускает top. Задачи (spawn) пока
-      не поддерживаются: теневой стек один.
+      блоки и соседние свободные сливаются; свободный хвост опускает top. У каждой задачи
+      свой теневой стек: вершину текущей держит @okc.gc, вершины остальных -- таблица,
+      которую даёт KTask (Stacks).
 *)
 module KGc;
 
@@ -33,6 +34,7 @@ const
 var
   lo, top, limit: longint;          (* куча [lo, limit), блоки -- [lo, top); lo = 0 -- нет *)
   roots: longint;                   (* адрес @okc.gc; 0 -- okc_gcnew ещё не вызывали *)
+  stacks, nstacks: longint;         (* вершины теневых стеков остальных задач (KTask) *)
   free: array Small div Hdr + 1 of longint;
   large: longint;
   allocated, threshold, live, count: longint;
@@ -231,16 +233,13 @@ begin
   while sp > 0 do dec(sp); Object(marks[sp]) end
 end Drain;
 
-(*@ purpose: Пометить корни: кадры теневого стека и глобальные переменные.
-    pre 20: roots # 0
+(*@ purpose: Пометить кадры теневого стека от вершины f (0 -- пустой стек).
     modifies: память заголовков, marks, sp, overflow
-    example: Roots в начале сборки
+    example: Frames(Machine.Get64(roots)) -- стек текущей задачи
 *)
-procedure Roots;
-  var f, g, k, n: longint;
+procedure Frames(f: longint);
+  var k, n: longint;
 begin
-  assert(roots # 0, 20);
-  f := Machine.Get64(roots);
   (*@ invariant -: кадры до f помечены
       variant: -
   *)
@@ -252,7 +251,21 @@ begin
         Machine.Get64(f + 48 + 24 * k))
     end;
     Drain; f := Machine.Get64(f)
-  end;
+  end
+end Frames;
+
+(*@ purpose: Пометить корни: кадры теневого стека текущей задачи и остальных (Stacks),
+      глобальные переменные.
+    pre 20: roots # 0
+    modifies: память заголовков, marks, sp, overflow
+    example: Roots в начале сборки
+*)
+procedure Roots;
+  var g, k, n: longint;
+begin
+  assert(roots # 0, 20);
+  Frames(Machine.Get64(roots));
+  for k := 0 to nstacks - 1 do Frames(Machine.Get64(stacks + 8 * k)) end;
   g := Machine.Get64(roots + 8); n := Machine.Get64(g);
   for k := 0 to n - 1 do
     Scan(Machine.Get64(g + 8 + 24 * k), Machine.Get64(g + 16 + 24 * k),
@@ -310,6 +323,18 @@ begin
   end;
   if run # 0 then top := run end
 end Sweep;
+
+(*@ purpose: Таблица вершин теневых стеков задач, которые сейчас не выполняются: n слов по
+      адресу table (0 -- задачи нет или она выполняется; KTask).
+    pre 20: (n >= 0) & ((n = 0) or (table # 0))
+    modifies: stacks, nstacks
+    example: Stacks(Machine.Adr(tops), len(tops))
+*)
+procedure Stacks*(table, n: longint);
+begin
+  assert((n >= 0) & ((n = 0) or (table # 0)), 20);
+  stacks := table; nstacks := n
+end Stacks;
 
 (*@ purpose: Собрать мусор (если корни известны): пометка, проход; новый порог -- не меньше
       живых байтов.

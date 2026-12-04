@@ -2,6 +2,9 @@
     kind: system
     purpose: Ошибки времени выполнения и halt в ядре (okc_trap, okc_halt): сообщение -- тем же
       текстом, что у рантайма Linux (okc/rt/okcrt.c), -- в COM2, затем выход из QEMU.
+      Исключения процессора (Fault, их ловит KIdt) -- тоже ловушки с кодом 2: первая строка
+      -- название (переполнение стека -- stack overflow), вторая -- номер, адрес команды, код
+      ошибки и адрес отказа страницы.
     note: Выход -- запись кода в порт isa-debug-exit (F4h): QEMU кончается с кодом
       2 * код + 1. Ловушка даёт код 2, как на Linux. Своих проверок у процедур с symbol
       нет (Y-3): ловушка внутри okc_trap не может о себе сообщить.
@@ -10,7 +13,10 @@ module KTrap;
 
 import Machine, Serial;
 
-const Exit = 0F4H;   (* порт isa-debug-exit *)
+const
+  Exit = 0F4H;          (* порт isa-debug-exit *)
+  Guard = 100030H;      (* в блоке загрузки boot.asm: начало сторожевой области под стеком *)
+  GuardSize = 200000H;  (* размер сторожевой области: 2 МиБ *)
 
 (*@ purpose: Вывести строку s в COM2.
     modifies: io
@@ -43,6 +49,31 @@ begin
   *)
   while k > 0 do dec(k); Serial.Put(Serial.Com2, d[k]) end
 end Num;
+
+(*@ purpose: Вывести в COM2 неотрицательное число n шестнадцатеричными цифрами с H на конце
+      (с 0 впереди, если первая цифра -- буква).
+    modifies: io
+    example: Hex(1080E3H) выводит 1080E3H; Hex(0A0H) выводит 0A0H
+*)
+procedure Hex(n: longint);
+  var d: array 17 of char; k: integer; v: integer;
+begin
+  k := 0;
+  (*@ invariant -: в d[0..k) -- младшие цифры числа
+      variant: len(d) - k
+  *)
+  repeat
+    v := short(n mod 16);
+    if v < 10 then d[k] := chr(ord("0") + v) else d[k] := chr(ord("A") + v - 10) end;
+    n := n div 16; inc(k)
+  until (n = 0) or (k = len(d) - 1);
+  if d[k - 1] > "9" then d[k] := "0"; inc(k) end;
+  (*@ invariant -: выведены цифры d[k..)
+      variant: k
+  *)
+  while k > 0 do dec(k); Serial.Put(Serial.Com2, d[k]) end;
+  Serial.Put(Serial.Com2, "H")
+end Hex;
 
 (*@ purpose: Кончить работу машины с кодом code.
     modifies: io
@@ -102,6 +133,64 @@ begin
   Serial.Put(Serial.Com2, 0AX);
   Stop(2)
 end Trap;
+
+(*@ purpose: Вывести в COM2 название исключения процессора номер v (Intel SDM, том 3,
+      раздел 6.15).
+    modifies: io
+    example: Name(14) выводит page fault
+*)
+procedure Name(v: integer);
+begin
+  case v of
+    0: Str("divide error")
+  | 1: Str("debug exception")
+  | 2: Str("NMI")
+  | 3: Str("breakpoint")
+  | 4: Str("overflow")
+  | 5: Str("BOUND range exceeded")
+  | 6: Str("invalid opcode")
+  | 7: Str("device not available")
+  | 8: Str("double fault")
+  | 10: Str("invalid TSS")
+  | 11: Str("segment not present")
+  | 12: Str("stack-segment fault")
+  | 13: Str("general protection fault")
+  | 14: Str("page fault")
+  | 16: Str("x87 floating-point error")
+  | 17: Str("alignment check")
+  | 18: Str("machine check")
+  | 19: Str("SIMD floating-point exception")
+  | 20: Str("virtualization exception")
+  | 21: Str("control protection exception")
+  else Str("processor exception")
+  end
+end Name;
+
+(*@ purpose: Исключение процессора номер vector с кадром прерывания по адресу frame (первое
+      слово -- адрес команды) и кодом ошибки code: сообщение в COM2 и выход с кодом 2. Отказ
+      страницы в сторожевой области под стеком -- переполнение стека.
+    pre 20: (vector >= 0) & (vector < 32) & (frame # 0)
+    modifies: io
+    example: Fault(14, frame, 2): Runtime error: page fault
+*)
+procedure Fault*(vector: integer; frame, code: longint);
+  var addr, guard: longint;
+begin
+  assert((vector >= 0) & (vector < 32) & (frame # 0), 20);
+  addr := 0;
+  if vector = 14 then addr := Machine.ReadCR(2) end;
+  guard := Machine.Get64(Guard);
+  Str("Runtime error: ");
+  if (vector = 14) & (addr >= guard) & (addr < guard + GuardSize) then Str("stack overflow")
+  else Name(vector)
+  end;
+  Serial.Put(Serial.Com2, 0AX);
+  Str("exception "); Num(vector); Str(" at "); Hex(Machine.Get64(frame));
+  Str(", code "); Hex(code);
+  if vector = 14 then Str(", address "); Hex(addr) end;
+  Serial.Put(Serial.Com2, 0AX);
+  Stop(2)
+end Fault;
 
 (*@ purpose: okc_halt: halt(code) -- кончить работу с кодом code.
     symbol: okc_halt

@@ -2,14 +2,15 @@
 ; Загрузчик Multiboot (QEMU -kernel) передаёт управление в 32-битном режиме без страниц;
 ; заглушка строит таблицы страниц (первый 1 ГиБ отображён сам на себя страницами по 2 МиБ),
 ; включает SSE и 64-битный режим, кладёт сведения загрузки в блок загрузки и вызывает
-; okc_main -- тела модулей программы. После него -- выход из QEMU с кодом 0 (isa-debug-exit).
+; okc_main -- тела модулей программы, затем okc_join (KTask: ждать, пока кончатся задачи).
+; После него -- выход из QEMU с кодом 0 (isa-debug-exit).
 ;
-; Стек -- 8 МиБ, как у задачи на Linux (okc/rt/okcproc.c). Под ним -- сторож: 2 МиБ, которые
-; не отображены (kernel.ld, _stack_guard). Переполнение стека -- страничный сбой, а не порча
-; памяти под стеком (раньше там лежали таблицы страниц).
+; Блок загрузки (читают KMem и KTrap) -- сразу за заголовком Multiboot, по адресу 100020h:
+; +0 -- адрес сведений Multiboot, +8 -- конец образа ядра с bss и стеком, +16 -- начало
+; сторожевой области (по 8 байтов).
 ;
-; Блок загрузки (читает KMem) -- сразу за заголовком Multiboot, по адресу 100020h:
-; +0 -- адрес сведений Multiboot (8 байтов), +8 -- конец образа ядра с bss (8 байтов).
+; Стек (8 МиБ) -- в своём разделе .stack; под ним сторожевая область 2 МиБ (kernel.ld) без
+; отображения: переполнение стека даёт отказ страницы, а не порчу памяти (KIdt, KTrap).
 
 MB_MAGIC equ 0x1BADB002
 MB_FLAGS equ 0x00010002          ; сведения о памяти; адреса загрузки в заголовке
@@ -30,10 +31,11 @@ mb_header:
 boot_block:                      ; 100020h
   dq 0
   dq _bss_end
+  dq _guard
 
 section .text
 global _start
-extern okc_main, _load_end, _bss_end, _stack_guard
+extern okc_main, okc_join, _load_end, _bss_end, _guard
 
 _start:
   cli
@@ -45,21 +47,18 @@ _start:
   mov eax, pd
   or eax, 3
   mov [pdpt], eax
-  mov edx, _stack_guard
-  shr edx, 21                    ; номер большой страницы сторожа
   xor ecx, ecx
 .page:                           ; pd[i] = i * 2 МиБ, есть, запись, большая страница
   mov eax, ecx
   shl eax, 21
   or eax, 0x83
-  cmp ecx, edx
-  jne .map
-  xor eax, eax                   ; сторож стека не отображён
-.map:
   mov [pd + ecx * 8], eax
   inc ecx
   cmp ecx, 512
   jne .page
+  mov eax, _guard                ; сторожевая область -- без отображения
+  shr eax, 21
+  mov dword [pd + eax * 8], 0
   mov eax, pml4
   mov cr3, eax
   mov eax, cr4
@@ -86,6 +85,7 @@ long_mode:
   mov gs, ax
   mov rsp, stack_top
   call okc_main
+  call okc_join
   mov dx, EXIT
   xor eax, eax
   out dx, eax
@@ -110,6 +110,6 @@ pml4: resb 4096
 pdpt: resb 4096
 pd:   resb 4096
 
-section .stack nobits alloc noexec write align=4096
-stack: resb 8 << 20
+section .stack nobits alloc write align=16
+stack: resb 8388608           ; 8 МиБ, как ulimit -s на Linux: тестам okc нужно > 384 КиБ
 stack_top:

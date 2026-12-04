@@ -133,9 +133,42 @@ begin
   assert(StdText.Count = 13)
 end Units;
 
+(*@ purpose: Machine.ProcAdr (Y-5): адрес входа берётся только у обработчика прерывания
+      этого модуля (знак ` в тексте -- перевод строки).
+    modifies: bad, buf, io
+*)
+procedure Handlers;
+  var s: Sema.Sema; d, e, f: Diag.List; k: integer;
+begin
+  s := Sema.New(); d := Diag.New(); e := Diag.New(); f := Diag.New();
+  copy("(*@ module: K`kind: system`purpose: x`*) module K; import Machine; var a: longint;", buf);
+  Add("(*@ purpose: x`interrupt: x`*) procedure T*; begin end T;");
+  Add("(*@ purpose: x`interrupt: x`*) procedure E(frame, code: longint); begin end E;");
+  Add("(*@ purpose: x`*) procedure P; begin end P;");
+  Add("begin a := Machine.ProcAdr(T) + Machine.ProcAdr(E) + Machine.ProcAdr(P) end K.");
+  for k := 0 to Strings.Length(buf) - 1 do if buf[k] = "`" then buf[k] := 0AX end end;
+  Sema.Add(s, buf, d);
+  copy("(*@ module: L`kind: system`purpose: x`*) module L; import Machine; var a: longint;", buf);
+  Add("(*@ purpose: x`*) procedure P(x: integer); begin end P;");
+  Add("begin a := Machine.ProcAdr(P) end L.");
+  for k := 0 to Strings.Length(buf) - 1 do if buf[k] = "`" then buf[k] := 0AX end end;
+  Sema.Add(s, buf, e);
+  copy("(*@ module: N`kind: system`purpose: x`*) module N; import K, Machine;", buf);
+  Add("var a: longint;");
+  Add("begin a := Machine.ProcAdr(K.T) end N.");
+  for k := 0 to Strings.Length(buf) - 1 do if buf[k] = "`" then buf[k] := 0AX end end;
+  Sema.Add(s, buf, f);
+  Sema.Run(s);
+  Expect("K", d, 0, "");
+  Expect("L", e, 1,
+    "Y-5: ProcAdr expects an interrupt or parameterless procedure of this module");
+  Expect("N", f, 1,
+    "Y-5: ProcAdr expects an interrupt or parameterless procedure of this module")
+end Handlers;
+
 begin
   bad := 0;
-  Std; UseStd; Order; Own; Units;
+  Std; UseStd; Order; Own; Units; Handlers;
   if bad = 0 then Out.String("SemaTest: ok") else Out.String("SemaTest: FAILED") end;
   Out.Ln
 end SemaTest.

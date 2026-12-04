@@ -1,4 +1,5 @@
-/* Раскладка ядра MOS: образ с адреса 1 МиБ, заголовок Multiboot -- первым. */
+/* Раскладка ядра MOS: образ с адреса 1 МиБ, заголовок Multiboot -- первым; стек -- за bss,
+   под ним сторожевая область 2 МиБ (_guard) без отображения (boot.asm). */
 ENTRY(_start)
 SECTIONS
 {
@@ -8,9 +9,8 @@ SECTIONS
   .data : ALIGN(16) { *(.data .data.*) }
   _load_end = .;
   .bss : ALIGN(4096) { *(.bss .bss.*) *(COMMON) }
-  /* Сторож стека: большая страница, которую boot.asm не отображает; стек -- сразу над ней. */
   . = ALIGN(2M);
-  _stack_guard = .;
+  _guard = .;
   . += 2M;
   .stack (NOLOAD) : { *(.stack) }
   _bss_end = ALIGN(4096);

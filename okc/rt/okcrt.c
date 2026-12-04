@@ -368,13 +368,16 @@ int Timer_Now(void) { return (int) (clock() / (CLOCKS_PER_SEC / 1000)); }
 
 void okc_main(void);   /* тела модулей программы в порядке импорта (из IR) */
 
+/* Ждать, пока кончатся задачи (K-4); слабая: задачи ядра kernel/KTask.m дают свою. */
+__attribute__((weak)) void okc_join(void) { tasks_join(); }
+
 int main(int argc, char **argv) {
   GC_init();
   saved_argc = argc; saved_argv = argv; Args_argc = argc;
   files_stdin = wrap(stdin); files_stdout = wrap(stdout); files_stderr = wrap(stderr);
   tasks_init();
   okc_main();
-  tasks_join();
+  okc_join();
   fflush(stdout);
   return 0;
 }

@@ -56,16 +56,16 @@ begin
   if ~(3 in skip) then L(b, "declare ptr @okc_xnew(i64, ptr)") end;
   if ~(4 in skip) then L(b, "declare void @okc_dispose(ptr)") end;
   if ~(8 in skip) then L(b, "declare ptr @okc_gcnew(i64, ptr, ptr)") end;
-  L(b, "declare void @okc_spawn(ptr, ptr)");
-  L(b, "declare ptr @okc_channel(ptr)");
-  L(b, "declare ptr @okc_peer(ptr)");
-  L(b, "declare void @okc_close(ptr)");
-  L(b, "declare void @okc_send(ptr, i32, ptr, ptr, i32)");
-  L(b, "declare ptr @okc_receive(ptr, i32, ptr, i32)");
-  L(b, "declare i32 @okc_closed(ptr, ptr, i32)");
-  L(b, "declare i32 @okc_select(i32, ptr, ptr, ptr, i32)");
-  L(b, "declare ptr @okc_connect(ptr, ptr, i64, ptr, i32)");
-  L(b, "declare ptr @okc_accept(ptr, ptr, i64, ptr, i32)");
+  if ~(9 in skip) then L(b, "declare void @okc_spawn(ptr, ptr)") end;
+  if ~(11 in skip) then L(b, "declare ptr @okc_channel(ptr)") end;
+  if ~(12 in skip) then L(b, "declare ptr @okc_peer(ptr)") end;
+  if ~(13 in skip) then L(b, "declare void @okc_close(ptr)") end;
+  if ~(14 in skip) then L(b, "declare void @okc_send(ptr, i32, ptr, ptr, i32)") end;
+  if ~(15 in skip) then L(b, "declare ptr @okc_receive(ptr, i32, ptr, i32)") end;
+  if ~(16 in skip) then L(b, "declare i32 @okc_closed(ptr, ptr, i32)") end;
+  if ~(17 in skip) then L(b, "declare i32 @okc_select(i32, ptr, ptr, ptr, i32)") end;
+  if ~(18 in skip) then L(b, "declare ptr @okc_connect(ptr, ptr, i64, ptr, i32)") end;
+  if ~(19 in skip) then L(b, "declare ptr @okc_accept(ptr, ptr, i64, ptr, i32)") end;
   L(b, "declare ptr @okc_svc_call(ptr, i32, ptr, ptr, i32)");
   L(b, "declare void @okc_svc_serve(ptr)");
   L(b, "@okc_svc_entry = external global i32");
@@ -91,7 +91,7 @@ end Decls;
 procedure Div32(b: IrBuf.Buf);
 begin
   assert(b # nil, 20);
-  L(b, "define internal i32 @okc.div.i32(i32 %x, i32 %y) alwaysinline {");
+  L(b, "define internal i32 @okc.div.i32(i32 %x, i32 %y) alwaysinline noredzone {");
   L(b, "  %m = icmp eq i32 %y, -1");
   L(b, "  br i1 %m, label %neg, label %go");
   L(b, "neg:");
@@ -108,7 +108,7 @@ begin
   L(b, "  %res = sub i32 %q, %a");
   L(b, "  ret i32 %res");
   L(b, "}");
-  L(b, "define internal i32 @okc.mod.i32(i32 %x, i32 %y) alwaysinline {");
+  L(b, "define internal i32 @okc.mod.i32(i32 %x, i32 %y) alwaysinline noredzone {");
   L(b, "  %m = icmp eq i32 %y, -1");
   L(b, "  br i1 %m, label %zero, label %go");
   L(b, "zero:");
@@ -132,7 +132,7 @@ end Div32;
 procedure Div64(b: IrBuf.Buf);
 begin
   assert(b # nil, 20);
-  L(b, "define internal i64 @okc.div.i64(i64 %x, i64 %y) alwaysinline {");
+  L(b, "define internal i64 @okc.div.i64(i64 %x, i64 %y) alwaysinline noredzone {");
   L(b, "  %m = icmp eq i64 %y, -1");
   L(b, "  br i1 %m, label %neg, label %go");
   L(b, "neg:");
@@ -149,7 +149,7 @@ begin
   L(b, "  %res = sub i64 %q, %a");
   L(b, "  ret i64 %res");
   L(b, "}");
-  L(b, "define internal i64 @okc.mod.i64(i64 %x, i64 %y) alwaysinline {");
+  L(b, "define internal i64 @okc.mod.i64(i64 %x, i64 %y) alwaysinline noredzone {");
   L(b, "  %m = icmp eq i64 %y, -1");
   L(b, "  br i1 %m, label %zero, label %go");
   L(b, "zero:");
@@ -173,7 +173,7 @@ end Div64;
 procedure Bits(b: IrBuf.Buf);
 begin
   assert(b # nil, 20);
-  L(b, "define internal i32 @okc.ash.i32(i32 %x, i32 %n) alwaysinline {");
+  L(b, "define internal i32 @okc.ash.i32(i32 %x, i32 %n) alwaysinline noredzone {");
   L(b, "  %neg = icmp slt i32 %n, 0");
   L(b, "  br i1 %neg, label %right, label %left");
   L(b, "left:");
@@ -188,7 +188,7 @@ begin
   L(b, "  %w = ashr i32 %x, %k");
   L(b, "  ret i32 %w");
   L(b, "}");
-  L(b, "define internal i32 @okc.range(i32 %a, i32 %b) alwaysinline {");
+  L(b, "define internal i32 @okc.range(i32 %a, i32 %b) alwaysinline noredzone {");
   L(b, "  %an = icmp slt i32 %a, 0");
   L(b, "  %a1 = select i1 %an, i32 0, i32 %a");
   L(b, "  %bb = icmp sgt i32 %b, 31");
@@ -210,7 +210,7 @@ end Bits;
 procedure Strs(b: IrBuf.Buf);
 begin
   assert(b # nil, 20);
-  L(b, "define internal i32 @okc.strcmp(ptr %a, i64 %na, ptr %b, i64 %nb) {");
+  L(b, "define internal i32 @okc.strcmp(ptr %a, i64 %na, ptr %b, i64 %nb) noredzone {");
   L(b, "entry:");
   L(b, "  br label %loop");
   L(b, "loop:");
@@ -253,7 +253,7 @@ end Strs;
 procedure Copy(b: IrBuf.Buf);
 begin
   assert(b # nil, 20);
-  L(b, "define internal i64 @okc.strlen(ptr %s, i64 %n) {");
+  L(b, "define internal i64 @okc.strlen(ptr %s, i64 %n) noredzone {");
   L(b, "entry:");
   L(b, "  br label %loop");
   L(b, "loop:");
@@ -272,7 +272,7 @@ begin
   L(b, "  ret i64 %i");
   L(b, "}");
   IrBuf.Str(b, "define internal void @okc.copy(ptr %src, i64 %ns, ");
-  L(b, "ptr %dst, i64 %nd, ptr %mod, i32 %line) {");
+  L(b, "ptr %dst, i64 %nd, ptr %mod, i32 %line) noredzone {");
   L(b, "entry:");
   L(b, "  %n = call i64 @okc.strlen(ptr %src, i64 %ns)");
   L(b, "  %fit = icmp ult i64 %n, %nd");

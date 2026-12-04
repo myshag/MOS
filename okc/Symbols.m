@@ -24,6 +24,7 @@ const
   FKind* = 0; FName* = 1; FType* = 2; FValue* = 3; FAux* = 4; FFlags* = 5; FScope* = 6; FNext* = 7;
   MaxField* = 7;
   Exported* = 1;           (* бит признака экспорта в FFlags *)
+  Interrupt* = 2;          (* бит FFlags процедуры: обработчик прерывания (Y-4) *)
 
 type
   Table* = pointer to TableDesc;
