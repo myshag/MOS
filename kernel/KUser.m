@@ -133,6 +133,18 @@ begin
   return result
 end Start;
 
+(*@ purpose: n байтов с адреса a лежат в пространстве процесса [KVm.Low, KVm.High) (страниц
+      может ещё не быть -- их даст отказ страницы, Fault).
+    modifies: -
+    example: Span(буфер Write, 5)
+*)
+procedure Span*(a, n: longint): boolean;
+  var result: boolean;
+begin
+  result := (n >= 0) & (a >= KVm.Low) & (a <= KVm.High - n);
+  return result
+end Span;
+
 (*@ purpose: n байтов с адреса a выровнены по 8 и лежат в данных образа текущего процесса
       [KVm.Low, конец bss) -- их страницы отображены всегда.
     pre 20: n > 0

@@ -7,6 +7,7 @@
       кончиться (Stopped), и говорит, что ждёт клиентов (Serving). Участки обменной области
       (Enter, Leave, Hush) важны только процессу, которого ядро вытесняет по таймеру
       (docs/KERNEL.md, раздел 15); ядро само не вытесняется, здесь они ничего не делают.
+      Хранилища состояния сервисов (Save, Load, раздел 16) здесь нет.
 *)
 module KIdle;
 
@@ -87,5 +88,33 @@ begin
   assert(result = 0, 60);
   return result
 end Hush;
+
+(*@ purpose: Сохранить данные длины bytes с адреса src под ключом из n байтов по адресу key --
+      здесь хранилища нет.
+    post 60: ~result
+    modifies: -
+    example: Save(путь, 10, адрес, 64) = ложь
+*)
+procedure Save*(key: longint; n: integer; src, bytes: longint): boolean;
+  var result: boolean;
+begin
+  result := false;
+  assert(~result, 60);
+  return result
+end Save;
+
+(*@ purpose: Прочитать данные под ключом (не больше room байтов) по адресу dst; результат --
+      их длина, -1 -- здесь хранилища нет.
+    post 60: result = -1
+    modifies: -
+    example: Load(путь, 10, адрес, 64) = -1
+*)
+procedure Load*(key: longint; n: integer; dst, room: longint): longint;
+  var result: longint;
+begin
+  result := -1;
+  assert(result = -1, 60);
+  return result
+end Load;
 
 end KIdle.

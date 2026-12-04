@@ -19,6 +19,7 @@ import Machine, Serial;
 
 const
   Sleep = 7; Quiet = 8;     (* KSys.Sleep, KSys.Quiet *)
+  Keep = 9; Fetch = 10;     (* KSys.Save, KSys.Load *)
   Doomed = -1; Stop = -2;   (* ответы Sleep: взаимная блокировка, сервису пора кончиться *)
 
 var
@@ -121,5 +122,29 @@ begin
   assert(result >= 0, 60);
   return result
 end Hush;
+
+(*@ purpose: Сохранить данные длины bytes с адреса src под ключом из n байтов по адресу key в
+      хранилище на диске (системный вызов Save, KStore); ложь -- не вышло.
+    modifies: io, диск
+    example: Save(путь, 10, адрес, 64)
+*)
+procedure Save*(key: longint; n: integer; src, bytes: longint): boolean;
+  var result: boolean;
+begin
+  result := Machine.Syscall(Keep, key, n, src, bytes) = 0;
+  return result
+end Save;
+
+(*@ purpose: Прочитать по адресу dst данные под ключом из n байтов по адресу key, если их не
+      больше room байтов (системный вызов Load); результат -- их длина, -1 -- не вышло.
+    modifies: память по dst, io
+    example: Load(путь, 10, адрес, 64) = 64 после Save того же
+*)
+procedure Load*(key: longint; n: integer; dst, room: longint): longint;
+  var result: longint;
+begin
+  result := Machine.Syscall(Fetch, key, n, dst, room);
+  return result
+end Load;
 
 end KIdle.

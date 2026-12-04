@@ -21,6 +21,10 @@
       KXMem [отпечаток состояния, его размер, число разговоров, концы, копия переменных
       программы (функция состояния okc, V-11)]; наследник ждёт, пока имя станет его, и
       продолжает разговоры с тем же состоянием, если отпечаток тот же.
+      Состояние (V-11): сервер, который не наследник, при старте восстанавливает переменные
+      программы из хранилища (KIdle.Load, ключ -- путь имени), а кончаясь владельцем имени,
+      сохраняет их (KIdle.Save) -- запись [отпечаток, размер, копия], как файл состояния
+      rt/okcproc.c (docs/KERNEL.md, раздел 16).
 *)
 module KSvc;
 
@@ -31,6 +35,7 @@ const
   SState = 56; SStateFp = 64;
   Hand = 24;           (* блок передачи: концы -- с Hand, за ними копия состояния *)
   StateIn = 0; StateOut = 1; StateSize = 2;   (* операции функции состояния @okc_state *)
+  Key = 48;            (* наибольшая длина ключа хранилища (KStore.Key) *)
   NameLen = 128;       (* наибольшая длина имени сервиса для KChan *)
   Max = 64;            (* разговоров у сервера *)
   Assert = 1;          (* вид ловушки okc_trap: assertion failed *)
@@ -253,12 +258,13 @@ end Handoff;
 
 (*@ purpose: Наследник имени x (D-5): ждать, пока сервер отдаст имя (или кончится), и
       принять разговоры и состояние программы, если её отпечаток тот же.
+      Результат -- блок передачи был.
     pre 20: (x # 0) & (svc # 0) & (count = 0)
     modifies: ends, count, имена, задачи, процессы, переменные программы, память области, io
-    example: Inherit(x) в начале Serve у наследника
+    example: heir := Inherit(x) в начале Serve у наследника
 *)
-procedure Inherit(x: longint);
-  var h, st, n, r: longint; k: integer;
+procedure Inherit(x: longint): boolean;
+  var result: boolean; h, st, n, r: longint; k: integer;
 begin
   assert((x # 0) & (svc # 0) & (count = 0), 20);
   KIdle.Serving(true);
@@ -269,7 +275,7 @@ begin
     KTask.Block(0, 0)
   end;
   KIdle.Serving(false);
-  h := KChan.Taken(x);
+  h := KChan.Taken(x); result := h # 0;
   if h # 0 then
     count := short(Machine.Get64(h + 16));
     for k := 0 to count - 1 do ends[k] := Machine.Get64(h + Hand + 8 * k) end;
@@ -281,8 +287,41 @@ begin
       end
     end;
     KXMem.Release(h)
-  end
+  end;
+  return result
 end Inherit;
+
+(*@ purpose: Сохранить (out) или восстановить (~out) переменные программы сервиса в хранилище
+      (KIdle.Save, Load) под ключом -- путём имени: запись [отпечаток, размер, копия];
+      восстанавливается только запись того же отпечатка и размера. Без функции состояния или
+      отпечатка, с путём длиннее Key -- ничего.
+    pre 20: svc # 0
+    modifies: переменные программы, память области, io, диск
+    example: Keep(false) при старте сервера, Keep(true) в конце
+*)
+procedure Keep(out: boolean);
+  var st, fp, n, h, r, path: longint; k: integer; ok: boolean;
+begin
+  assert(svc # 0, 20);
+  st := Machine.Get64(svc + SState); fp := 0; path := Machine.Get64(svc + SPath); k := 0;
+  if st # 0 then fp := Machine.Get64(Machine.Get64(svc + SStateFp)) end;
+  (*@ invariant -: знаки пути до k -- не 0X
+      variant: Key - k
+  *)
+  while (k <= Key) & (Machine.Get8(path + k) # 0) do inc(k) end;
+  if (fp # 0) & (k > 0) & (k <= Key) then
+    n := Machine.CallPI(st, 0, StateSize);
+    h := KXMem.New(16 + n, KXMem.Name, KXHeap.Mine());
+    if out then
+      Machine.Put64(h, fp); Machine.Put64(h + 8, n); r := Machine.CallPI(st, h + 16, StateOut);
+      ok := KIdle.Save(path, k, h, 16 + n)
+    elsif (KIdle.Load(path, k, h, 16 + n) = 16 + n) & (Machine.Get64(h) = fp)
+        & (Machine.Get64(h + 8) = n) then
+      r := Machine.CallPI(st, h + 16, StateIn)
+    end;
+    KXMem.Release(h)
+  end
+end Keep;
 
 (*@ purpose: Шаг сервера имени x: принять разговоры и выполнить один запрос или ждать;
       результат -- пора кончаться (без других процессов -- клиентов и задач нет).
@@ -303,22 +342,24 @@ begin
 end Step;
 
 (*@ purpose: okc_svc_serve: сервер сервиса s -- после тел модулей программы. Наследник имени
-      сначала принимает его от сервера (Inherit). Если имя закреплено за другим процессом или
-      у него другой контракт, сразу возвращается.
+      сначала принимает его от сервера (Inherit), другой сервер восстанавливает состояние
+      (Keep), а кончаясь владельцем имени, сохраняет его. Если имя закреплено за другим
+      процессом или у него другой контракт, сразу возвращается.
     symbol: okc_svc_serve
     modifies: ends, count, next, served, svc, re, ri, rp, host, busy, имена, каналы, задачи,
       процессы, память области, всё, что меняет процедура сервиса, io
     example: okc_main: тела модулей, затем okc_svc_serve(@"Store.%svc")
 *)
 procedure Serve*(s: longint);
-  var x: longint; k: integer; done: boolean;
+  var x: longint; k: integer; done, heir: boolean;
 begin
   KIdle.Enter;
   svc := s; count := 0; next := 0; served := 0;
-  x := KChan.Named(Machine.Get64(s + SPath), NameLen);
-  if (KChan.Heir(x) = KXHeap.Mine()) or (KChan.Server(x) = KXHeap.Mine()) then Inherit(x) end;
+  x := KChan.Named(Machine.Get64(s + SPath), NameLen); heir := KChan.Heir(x) = KXHeap.Mine();
+  if heir or (KChan.Server(x) = KXHeap.Mine()) then heir := Inherit(x) or heir end;
   x := KChan.Claim(s, Machine.Get64(s + SPath), NameLen);
   if x # 0 then
+    if ~heir then Keep(false) end;
     KTrap.Catch(Machine.ProcAdr(Caught)); done := false;
     (*@ invariant -: запросы выполнены по одному, разговоры -- в ends[0 .. count)
         variant: -
@@ -330,6 +371,7 @@ begin
       done := done or ~KChan.Owns(x, s) or KIdle.Stopped()
     end;
     if (KChan.Heir(x) # 0) & KChan.Owns(x, s) then Handoff(x) end;
+    if KChan.Owns(x, s) then Keep(true) end;
     for k := 0 to count - 1 do KXHeap.Close(ends[k]) end;
     count := 0; KTrap.Catch(0)
   end;
