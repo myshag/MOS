@@ -57,13 +57,15 @@ for exp in xtest/low/*.exp; do
   verdict xtest/low/$name $name $?
 done
 
-# Кучи, задачи и память ядра на Linux (docs/KERNEL.md, разделы 7-11): точный сборщик
-# kernel/KGc.m, обменная куча kernel/KXHeap.m, задачи kernel/KTask.m, каналы kernel/KChan.m,
-# страницы kernel/KFrame.m и адресные пространства kernel/KVm.m с памятью-массивом
-# xtest/gc/KMem.m. xtest/gc/X.exp -- программа с корнем xtest/gc/X.m;
-# xtest/LinearX.m и xtest/ChanX.m -- те же ожидаемые вывод и ошибки, что с рантаймом C.
-KHEAP="../kernel/KGc.m xtest/gc/KMem.m ../kernel/KXHeap.m ../kernel/KTask.m ../kernel/KChan.m
-  ../kernel/KFrame.m ../kernel/KVm.m"
+# Кучи, задачи и память ядра на Linux (docs/KERNEL.md, разделы 7-12): точный сборщик
+# kernel/KGc.m, обменная куча kernel/KXMem.m и kernel/KXHeap.m, задачи kernel/KTask.m, каналы
+# kernel/KChan.m, страницы kernel/KFrame.m и адресные пространства kernel/KVm.m с
+# памятью-массивом xtest/gc/KMem.m и процессами xtest/gc/KProc.m (один процесс ОС, проверка
+# может действовать от имени разных процессов). xtest/gc/X.exp -- программа с корнем
+# xtest/gc/X.m; xtest/LinearX.m и xtest/ChanX.m -- те же ожидаемые вывод и ошибки, что с
+# рантаймом C.
+KHEAP="../kernel/KGc.m xtest/gc/KMem.m xtest/gc/KProc.m ../kernel/KIdle.m ../kernel/KXMem.m
+  ../kernel/KXHeap.m ../kernel/KTask.m ../kernel/KChan.m ../kernel/KFrame.m ../kernel/KVm.m"
 for exp in xtest/gc/*.exp; do
   name=$(basename $exp .exp)
   build "$KHEAP xtest/gc/$name.m" gc-$name || { status=1; continue; }

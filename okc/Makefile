@@ -134,8 +134,8 @@ lint: $(BUILD)/okc
 	$(BUILD)/okc check xtest/sys/v2/*.m
 	$(BUILD)/okc check std/Strings.m std/Deploy.m xtest/deploy/*.m
 	$(BUILD)/okc check xtest/low/*.m
-	$(BUILD)/okc check ../kernel/KGc.m ../kernel/KXHeap.m ../kernel/KTask.m ../kernel/KChan.m ../kernel/KFrame.m \
-	  ../kernel/KVm.m xtest/gc/*.m
+	$(BUILD)/okc check ../kernel/KGc.m ../kernel/KXMem.m ../kernel/KIdle.m ../kernel/KXHeap.m ../kernel/KTask.m \
+	  ../kernel/KChan.m ../kernel/KFrame.m ../kernel/KVm.m xtest/gc/*.m
 	$(BUILD)/okc check ../kernel/*.m ../kernel/test/*.m ../kernel/test/proc/*.m
 	$(BUILD)/okc check ../kernel/user/*.m ../kernel/KTrap.m ../kernel/KGc.m ../kernel/KTask.m
 

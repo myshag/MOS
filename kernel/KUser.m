@@ -4,7 +4,9 @@
       кольца 3 (kernel/user), в своём адресном пространстве KVm. Start создаёт процесс из
       образа в памяти, его задача ядра (Run) строит пространство, копирует образ и входит в
       кольцо 3; Fault -- отказы страниц процесса (куча и стек -- по требованию, остальное --
-      ловушка процесса); Exit -- конец процесса с кодом.
+      ловушка процесса); Exit -- конец процесса с кодом: ядро убирает за ним в обменной куче
+      (KChan.Reap: имена, объекты, концы каналов -- K-4) и проверяет, не спят ли остальные
+      навсегда (KProc.End, K-19).
     note: Пространство процесса [KVm.Low, KVm.High): образ с адреса Low (заголовок Head:
       Magic, вход, конец данных файла, конец bss, okc_main -- его пишет kernel/user/user.ld),
       куча [HeapLow, HeapHigh) и стек [StackLow, KVm.High) -- страницы при первом обращении,
@@ -15,10 +17,10 @@
 *)
 module KUser;
 
-import KCpu, KTask, KTrap, KVm, Machine;
+import KChan, KCpu, KProc, KTask, KTrap, KVm, Machine;
 
 const
-  Max* = 32;                        (* процессов *)
+  Max* = KProc.Max;                 (* процессов *)
   None* = -1;                       (* нет процесса *)
   Tasks = KTask.Max;
   Magic* = 31534F4DH;               (* "MOS1" -- первое слово образа *)
@@ -66,10 +68,11 @@ begin
   return result
 end Valid;
 
-(*@ purpose: Конец текущего процесса с кодом status: освободить его пространство, отметить
-      код и кончить его задачу. Не возвращается.
+(*@ purpose: Конец текущего процесса с кодом status: убрать за ним в обменной куче (K-4),
+      освободить его пространство, отметить код и кончить его задачу. Не возвращается.
     pre 20: Current() # None
-    modifies: state, codes, space, owner, страницы, задачи, io
+    modifies: state, codes, space, owner, имена, каналы, память области, процессы, страницы,
+      задачи, io
     example: Exit(0) -- системный вызов Exit
 *)
 procedure Exit*(status: integer);
@@ -77,8 +80,10 @@ procedure Exit*(status: integer);
 begin
   assert(Current() # None, 20);
   p := Current();
+  KChan.Reap(p + 2);
   KTask.Leave; KVm.Free(space[p]); space[p] := 0;
   state[p] := Done; codes[p] := status; owner[KTask.Current()] := 0;
+  KProc.End(p);
   Machine.Sti;
   KTask.Exit
 end Exit;
@@ -107,7 +112,7 @@ end Run;
 (*@ purpose: Новый процесс из образа a длины n (образ остаётся на месте, процесс получает
       копию); результат -- номер процесса, None -- образ неверен или мест нет. Процесс
       начнётся, когда его задача получит процессор.
-    modifies: state, codes, image, bytes, owner, kernel, задачи, память кучи
+    modifies: state, codes, image, bytes, owner, kernel, процессы, задачи, память кучи
     example: Start(модуль Multiboot) = 0
 *)
 procedure Start*(a, n: longint): integer;
@@ -122,6 +127,7 @@ begin
   else
     if kernel = 0 then kernel := KVm.Kernel(Machine.ReadCR(3)); KTask.Kernel(KCpu.Rsp0()) end;
     state[result] := Running; codes[result] := 0; image[result] := a; bytes[result] := n;
+    KProc.Begin(result);
     KTask.Spawn(Machine.ProcAdr(Run), 0); owner[KTask.Newest()] := result + 1
   end;
   return result

@@ -4,8 +4,9 @@
       новая задача со своим стеком, okc_join -- главная задача ждёт, пока кончатся остальные
       (его вызывает boot.asm после тел модулей). Задачи переключаются только в блокирующих
       операциях (K-2): Block (операции каналов KChan, Join) и конец задачи. Если ждут все,
-      это взаимная блокировка (K-19): ловушка с местом ожидания последней созданной задачи,
-      которая ждёт в операции, как у rt/okcproc.c.
+      решает KIdle: процесс спит, пока его не разбудят извне (тогда ждущие проверяют условия
+      снова), а в ядре и на Linux это взаимная блокировка (K-19): ловушка с местом ожидания
+      последней созданной задачи, которая ждёт в операции, как у rt/okcproc.c.
     note: Задача 0 -- главная (стек boot.asm); остальные -- стек Size байт в закреплённом
       блоке KGc, на дне стека -- контрольное слово Canary (переполнение стека задачи --
       ловушка при переключении). Переключение -- Machine.Switch: регистры, которые сохраняет
@@ -22,7 +23,7 @@
 *)
 module KTask;
 
-import KGc, Machine;
+import KGc, KIdle, Machine;
 
 const
   Max* = 256;                  (* задач, включая главную *)
@@ -147,6 +148,30 @@ begin
   Arrive
 end Go;
 
+(*@ purpose: Разбудить все ждущие задачи (место в очереди connect освободилось) -- от
+      последней созданной к первой, главная -- последней, как wake_all rt/okcproc.c.
+    modifies: очередь готовых
+    example: WakeAll после accept
+*)
+procedure WakeAll*;
+  var t, best, last: integer;
+begin
+  last := max(integer);
+  (*@ invariant -: разбужены ждущие задачи с порядком создания не меньше last
+      variant: last
+  *)
+  repeat
+    best := None;
+    for t := 0 to Max - 1 do
+      if used[t] & waiting[t] & ~queued[t] & (seq[t] < last)
+          & ((best = None) or (seq[t] > seq[best])) then
+        best := t
+      end
+    end;
+    if best # None then last := seq[best]; Push(best) end
+  until best = None
+end WakeAll;
+
 (*@ purpose: Взаимная блокировка (K-19): ловушка с местом ожидания последней созданной
       задачи, которая ждёт в операции (как у rt/okcproc.c), иначе -- с местом where, at.
     modifies: io
@@ -165,8 +190,9 @@ begin
   Machine.Trap(Deadlock, 0, where, at)
 end Stuck;
 
-(*@ purpose: Отдать процессор следующей готовой задаче; если готовых нет -- взаимная
-      блокировка (место where, at -- у ждущей без места в операции).
+(*@ purpose: Отдать процессор следующей готовой задаче; если готовых нет -- ждать в KIdle и
+      разбудить все ждущие, а если KIdle говорит, что будить некому, -- взаимная блокировка
+      (место where, at -- у ждущей без места в операции).
     modifies: cur, sp, tops, dead, used, очередь готовых, @okc.gc, стеки задач, io
     example: Next(0, 0) в конце задачи
 *)
@@ -174,6 +200,10 @@ procedure Next(where: longint; at: integer);
   var n: integer;
 begin
   n := Pop();
+  (*@ invariant -: готовых задач нет, их могли разбудить
+      variant: -
+  *)
+  while (n = None) & KIdle.Idle() do WakeAll; n := Pop() end;
   if n = None then Stuck(where, at)
   elsif n # cur then Go(n)
   end
@@ -205,30 +235,6 @@ begin
   assert((t >= 0) & (t < Max), 20);
   if used[t] & waiting[t] & ~queued[t] then Push(t) end
 end Wake;
-
-(*@ purpose: Разбудить все ждущие задачи (место в очереди connect освободилось) -- от
-      последней созданной к первой, главная -- последней, как wake_all rt/okcproc.c.
-    modifies: очередь готовых
-    example: WakeAll после accept
-*)
-procedure WakeAll*;
-  var t, best, last: integer;
-begin
-  last := max(integer);
-  (*@ invariant -: разбужены ждущие задачи с порядком создания не меньше last
-      variant: last
-  *)
-  repeat
-    best := None;
-    for t := 0 to Max - 1 do
-      if used[t] & waiting[t] & ~queued[t] & (seq[t] < last)
-          & ((best = None) or (seq[t] > seq[best])) then
-        best := t
-      end
-    end;
-    if best # None then last := seq[best]; Push(best) end
-  until best = None
-end WakeAll;
 
 (*@ purpose: Номер текущей задачи (0 -- главная).
     post 60: (result >= 0) & (result < Max)

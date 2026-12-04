@@ -1,9 +1,10 @@
 (*@ module: KMem
     kind: system
     purpose: Память ядра: от конца образа и модулей Multiboot до конца памяти (не дальше 1 ГиБ,
-      отображённого boot.asm). Нижнюю половину забирает куча сборщика KGc (Region), верхнюю --
-      страницы процессов KFrame (Pages). Модули Multiboot (образы процессов, QEMU -initrd) --
-      Modules, Module, Name.
+      отображённого boot.asm). Нижнюю треть забирает куча сборщика KGc (Region), среднюю --
+      обменная куча KXMem (Exchange, края -- по 2 МиБ: её большие страницы отображаются в
+      процессы), верхнюю -- страницы процессов KFrame (Pages). Модули Multiboot (образы
+      процессов, QEMU -initrd) -- Modules, Module, Name.
     note: Сведения берутся из блока загрузки boot.asm (100020h -- адрес сведений Multiboot,
       100028h -- конец образа) при первом обращении. Строки Multiboot QEMU кладёт сразу за
       образом и модулями, поэтому куча начинается на Gap байтов дальше.
@@ -18,9 +19,11 @@ const
   Gap = 10000H;         (* место сведений Multiboot за образом *)
   Page = 1000H;         (* выравнивание начала и границы куч *)
   Mods = 8;             (* бит флагов Multiboot: есть модули *)
+  Large = 200000H;      (* большая страница: края обменной кучи *)
 
 var
-  next, split, limit: longint;   (* куча [next, split), страницы [split, limit) *)
+  next, split, limit: longint;   (* куча [next, xlo), страницы [split, limit) *)
+  xlo, xhi: longint;             (* обменная куча [xlo, xhi) между ними *)
   given, paged: boolean;          (* куча и страницы отданы *)
 
 (*@ purpose: Адрес описателя модуля Multiboot номер i (16 байтов: начало, конец, строка); 0 --
@@ -41,8 +44,9 @@ begin
 end Entry;
 
 (*@ purpose: Настроить память по блоку загрузки и сведениям Multiboot (поле mem_upper -- КиБ
-      памяти выше 1 МиБ): начало -- за образом и модулями, половина -- куче.
-    modifies: next, split, limit
+      памяти выше 1 МиБ): начало -- за образом и модулями, треть -- куче, треть -- обменной
+      куче.
+    modifies: next, split, limit, xlo, xhi
     example: при -m 128 у QEMU: limit = 128 МиБ
 *)
 procedure Init;
@@ -61,29 +65,32 @@ begin
     inc(i)
   end;
   next := (low + Gap + Page - 1) div Page * Page;
-  split := (next + (limit - next) div 2) div Page * Page
+  xlo := (next + (limit - next) div 3 + Large - 1) div Large * Large;
+  xhi := (next + (limit - next) div 3 * 2) div Large * Large;
+  if xhi <= xlo then xhi := xlo + Large end;
+  split := xhi
 end Init;
 
-(*@ purpose: Отдать нижнюю половину свободной памяти [start, lim) куче сборщика (KGc); второй
+(*@ purpose: Отдать нижнюю треть свободной памяти [start, lim) куче сборщика (KGc); второй
       раз -- пустая область.
     post 60: start <= lim
-    modifies: next, split, limit, given, start, lim
-    example: Region(lo, hi) -- от конца образа до середины памяти
+    modifies: next, split, limit, xlo, xhi, given, start, lim
+    example: Region(lo, hi) -- от конца образа до трети памяти
 *)
 procedure Region*(var start, lim: longint);
 begin
   if next = 0 then Init end;
-  start := next; lim := split;
+  start := next; lim := xlo;
   if given then lim := start end;
   given := true;
   assert(start <= lim, 60)
 end Region;
 
-(*@ purpose: Отдать верхнюю половину свободной памяти [start, lim) страницам процессов
+(*@ purpose: Отдать верхнюю треть свободной памяти [start, lim) страницам процессов
       (KFrame); второй раз -- пустая область.
     post 60: start <= lim
-    modifies: next, split, limit, paged, start, lim
-    example: Pages(lo, hi) -- от середины до конца памяти
+    modifies: next, split, limit, xlo, xhi, paged, start, lim
+    example: Pages(lo, hi) -- от двух третей до конца памяти
 *)
 procedure Pages*(var start, lim: longint);
 begin
@@ -93,6 +100,19 @@ begin
   paged := true;
   assert(start <= lim, 60)
 end Pages;
+
+(*@ purpose: Область обменной кучи [start, lim) (KXMem) -- всегда одна и та же; края -- по
+      2 МиБ.
+    post 60: (start < lim) & (start mod Large = 0) & (lim mod Large = 0)
+    modifies: next, split, limit, xlo, xhi, start, lim
+    example: Exchange(lo, hi) -- средняя треть памяти
+*)
+procedure Exchange*(var start, lim: longint);
+begin
+  if next = 0 then Init end;
+  start := xlo; lim := xhi;
+  assert((start < lim) & (start mod Large = 0) & (lim mod Large = 0), 60)
+end Exchange;
 
 (*@ purpose: Число модулей Multiboot.
     post 60: result >= 0
