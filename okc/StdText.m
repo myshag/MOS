@@ -248,6 +248,10 @@ begin
   Add("procedure Call*(fn, arg: longint); begin end Call;", buf);
   Add("procedure Roots*(): longint; begin return 0 end Roots;", buf);
   Add("procedure Trap*(kind, code: integer; name: longint; line: integer); begin end Trap;", buf);
+  Add("procedure Syscall*(n, a, b, c, d: longint): longint; begin return 0 end Syscall;", buf);
+  Add("procedure SysEntry*(): longint; begin return 0 end SysEntry;", buf);
+  Add("procedure SysStack*(top: longint); begin end SysStack;", buf);
+  Add("procedure User*(ip, sp, cs, ss: longint); begin end User;", buf);
   Add("end Machine.", buf)
 end Machine;
 

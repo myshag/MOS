@@ -5,16 +5,17 @@
       Исключения процессора (Fault, их ловит KIdt) -- тоже ловушки с кодом 2: первая строка
       -- название (переполнение стека -- stack overflow), вторая -- номер, адрес команды, код
       ошибки и адрес отказа страницы.
-    note: Выход -- запись кода в порт isa-debug-exit (F4h): QEMU кончается с кодом
-      2 * код + 1. Ловушка даёт код 2, как на Linux. Своих проверок у процедур с symbol
+    note: Выход -- KExit.Stop: в ядре -- запись кода в порт isa-debug-exit (F4h, QEMU
+      кончается с кодом 2 * код + 1), в процессе -- системный вызов Exit. Ловушка даёт код 2,
+      как на Linux. Report -- сообщение об исключении без выхода (исключение процесса --
+      KUser). Своих проверок у процедур с symbol
       нет (Y-3): ловушка внутри okc_trap не может о себе сообщить.
 *)
 module KTrap;
 
-import Machine, Serial;
+import KExit, Machine, Serial;
 
 const
-  Exit = 0F4H;          (* порт isa-debug-exit *)
   Guard = 100030H;      (* в блоке загрузки boot.asm: начало сторожевой области под стеком *)
   GuardSize = 200000H;  (* размер сторожевой области: 2 МиБ *)
 
@@ -75,15 +76,13 @@ begin
   Serial.Put(Serial.Com2, "H")
 end Hex;
 
-(*@ purpose: Кончить работу машины с кодом code.
+(*@ purpose: Кончить работу с кодом code.
     modifies: io
     example: Stop(2)
 *)
 procedure Stop(code: integer);
-  var i: integer;
 begin
-  Machine.Out32(Exit, code);
-  for i := 1 to max(integer) - 1 do Machine.Cli; Machine.Hlt end (* без isa-debug-exit *)
+  KExit.Stop(code)
 end Stop;
 
 (*@ purpose: Вывести в COM2 текст ловушки вида kind с кодом code (без места).
@@ -166,9 +165,28 @@ begin
   end
 end Name;
 
-(*@ purpose: Исключение процессора номер vector с кадром прерывания по адресу frame (первое
-      слово -- адрес команды) и кодом ошибки code: сообщение в COM2 и выход с кодом 2. Отказ
-      страницы в сторожевой области под стеком -- переполнение стека.
+(*@ purpose: Сообщить в COM2 об исключении процессора номер vector с кадром прерывания по адресу
+      frame (первое слово -- адрес команды), кодом ошибки code и адресом отказа страницы addr:
+      первая строка -- название (overflow -- stack overflow), вторая -- подробности.
+    pre 20: (vector >= 0) & (vector < 32) & (frame # 0)
+    modifies: io
+    example: Report(14, frame, 6, 0, false): Runtime error: page fault
+*)
+procedure Report*(vector: integer; frame, code, addr: longint; overflow: boolean);
+begin
+  assert((vector >= 0) & (vector < 32) & (frame # 0), 20);
+  Str("Runtime error: ");
+  if overflow then Str("stack overflow") else Name(vector) end;
+  Serial.Put(Serial.Com2, 0AX);
+  Str("exception "); Num(vector); Str(" at "); Hex(Machine.Get64(frame));
+  Str(", code "); Hex(code);
+  if vector = 14 then Str(", address "); Hex(addr) end;
+  Serial.Put(Serial.Com2, 0AX)
+end Report;
+
+(*@ purpose: Исключение процессора в ядре (номер vector, кадр frame, код ошибки code):
+      сообщение (Report) и выход с кодом 2. Отказ страницы в сторожевой области под стеком --
+      переполнение стека.
     pre 20: (vector >= 0) & (vector < 32) & (frame # 0)
     modifies: io
     example: Fault(14, frame, 2): Runtime error: page fault
@@ -180,15 +198,7 @@ begin
   addr := 0;
   if vector = 14 then addr := Machine.ReadCR(2) end;
   guard := Machine.Get64(Guard);
-  Str("Runtime error: ");
-  if (vector = 14) & (addr >= guard) & (addr < guard + GuardSize) then Str("stack overflow")
-  else Name(vector)
-  end;
-  Serial.Put(Serial.Com2, 0AX);
-  Str("exception "); Num(vector); Str(" at "); Hex(Machine.Get64(frame));
-  Str(", code "); Hex(code);
-  if vector = 14 then Str(", address "); Hex(addr) end;
-  Serial.Put(Serial.Com2, 0AX);
+  Report(vector, frame, code, addr, (vector = 14) & (addr >= guard) & (addr < guard + GuardSize));
   Stop(2)
 end Fault;
 

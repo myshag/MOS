@@ -6,16 +6,25 @@
 #    Если есть test/X.keys, его строки -- клавиши для команды sendkey монитора QEMU: они
 #    посылаются, когда в COM1 появился вывод. Если есть test/X.disk, QEMU получает диск
 #    virtio-blk в 1 МиБ, в начале которого -- содержимое X.disk.
-# 2. Модульные тесты okc (имена -- аргументы или все из TESTS в okc/Makefile): тест
-#    собирается для Linux (okc + rt/okcrt.c) и для ядра; вывод, первая строка ошибок и код
-#    должны совпасть. Тест, который не собирается для ядра (например, нужен Out.Real), --
-#    пропущен.
+# 2. Процессы (docs/KERNEL.md, раздел 11): те же программы (кроме тех, что работают с
+#    устройствами ядра) и test/proc/X.m собираются образами процессов kernel/user (X.app) и
+#    запускаются пускачом Launch (QEMU -initrd); test/proc/X.sys -- несколько процессов (по
+#    программе в строке, путь -- от test/proc). Ожидаемое -- те же X.exp и X.err, код --
+#    из X.code, если он есть.
+# 3. Модульные тесты okc (имена -- аргументы или все из TESTS в okc/Makefile): тест
+#    собирается для Linux (okc + rt/okcrt.c), для ядра и процессом; вывод, первая строка
+#    ошибок и код должны совпасть. Тест, который не собирается для ядра (например, нужен
+#    Out.Real), -- пропущен.
 # Ядро собирается для x86-64-v2 (SSE4.1: floor без libm), QEMU -- с -cpu max.
 # Код QEMU с isa-debug-exit: 2 * код + 1; код программы -- (код QEMU - 1) / 2.
 # Использование: sh ktest.sh [тест ...]
 OKC=${OKC:-../okc/build/okc}
 OUT=build
-KMODS="KCopy.m Serial.m KTrap.m KMem.m KGc.m KXHeap.m KTask.m KChan.m KCpu.m KIdt.m KPic.m KTimer.m KKbd.m KPci.m KVirtio.m KBlk.m Out.m Err.m Timer.m"
+KMODS="KCopy.m Serial.m KExit.m KTrap.m KMem.m KGc.m KXHeap.m KTask.m KChan.m KCpu.m KIdt.m KPic.m
+  KTimer.m KKbd.m KPci.m KVirtio.m KBlk.m KFrame.m KVm.m KUser.m KSys.m Out.m Err.m Timer.m"
+UMODS="KCopy.m user/Serial.m KTrap.m user/KExit.m user/KMem.m KGc.m KXHeap.m KTask.m KChan.m Out.m
+  Err.m user/Timer.m user/UStart.m"
+CC="clang -O2 -c -w --target=x86_64-unknown-none-elf -march=x86-64-v2 -fno-pic"
 STD="../okc/std/Strings.m ../okc/std/Bit.m ../okc/std/Conv.m"
 mkdir -p $OUT
 status=0
@@ -23,10 +32,17 @@ status=0
 # Собрать образ ядра $OUT/$1.bin с программой из файлов $2 (корень -- последний).
 image() {
   $OKC build $OUT/$1.ll $KMODS $2 > $OUT/$1.log 2>&1 || return 1
-  { clang -O2 -c -w --target=x86_64-unknown-none-elf -march=x86-64-v2 -fno-pic $OUT/$1.ll \
-      -o $OUT/$1.o &&
+  { $CC $OUT/$1.ll -o $OUT/$1.o &&
     ld.lld -T kernel.ld -static -nostdlib $OUT/boot.o $OUT/$1.o -o $OUT/$1.elf &&
     llvm-objcopy -O binary $OUT/$1.elf $OUT/$1.bin; } >> $OUT/$1.log 2>&1
+}
+
+# Собрать образ процесса $OUT/$1.app с программой из файлов $2 (корень -- последний).
+app() {
+  $OKC build $OUT/$1.ll $UMODS $2 > $OUT/$1.log 2>&1 || return 1
+  { $CC $OUT/$1.ll -o $OUT/$1.o &&
+    ld.lld -T user/user.ld -static -nostdlib $OUT/$1.o -o $OUT/$1.elf &&
+    llvm-objcopy -O binary $OUT/$1.elf $OUT/$1.app; } >> $OUT/$1.log 2>&1
 }
 
 # Клавиши test/$1.keys для монитора QEMU, когда в COM1 появился вывод (не дольше 20 с).
@@ -36,16 +52,22 @@ keys() {
   while read k; do echo "sendkey $k"; sleep 0.1; done < test/$1.keys
 }
 
-# Запустить образ $1: вывод -- $1.got (COM1) и $1.goterr (COM2), код -- в code.
+# Запустить образ $1 (с модулями -initrd $3, если есть) под именем $2 (по умолчанию $1): вывод
+# -- $2.got (COM1) и $2.goterr (COM2), код -- в code.
 boot() {
-  rm -f $OUT/$1.got $OUT/$1.goterr
+  set -- $1 ${2:-$1} $3
+  rm -f $OUT/$2.got $OUT/$2.goterr
   dev=""
   if [ -f test/$1.disk ]; then
     rm -f $OUT/$1.img; truncate -s 1M $OUT/$1.img
     dd if=test/$1.disk of=$OUT/$1.img conv=notrunc status=none
     dev="-drive file=$OUT/$1.img,if=none,id=d0,format=raw -device virtio-blk-pci,drive=d0"
   fi
-  if [ -f test/$1.keys ]; then
+  if [ -n "$3" ]; then
+    timeout 120 qemu-system-x86_64 -cpu max -kernel $OUT/$1.bin -initrd "$3" -m 1024 \
+      -display none -no-reboot -serial file:$OUT/$2.got -serial file:$OUT/$2.goterr \
+      -device isa-debug-exit,iobase=0xf4,iosize=0x04 < /dev/null > /dev/null 2>&1
+  elif [ -f test/$1.keys ]; then
     keys $1 | timeout 120 qemu-system-x86_64 -cpu max -kernel $OUT/$1.bin -m 1024 -display none \
       -no-reboot $dev -serial file:$OUT/$1.got -serial file:$OUT/$1.goterr -monitor stdio \
       -device isa-debug-exit,iobase=0xf4,iosize=0x04 > /dev/null 2>&1
@@ -56,6 +78,19 @@ boot() {
   fi
   code=$?
   if [ $((code % 2)) = 1 ]; then code=$(((code - 1) / 2)); else code="qemu-$code"; fi
+}
+
+# Сверить результат $2 (вывод $2.got и $2.goterr, код -- code) с ожидаемым $1.exp, $1.err и
+# $1.code.
+check() {
+  if [ -f $1.err ]; then want=2; err=$(cat $1.err); else want=0; err=""; fi
+  [ -f $1.code ] && want=$(cat $1.code)
+  if cmp -s $1.exp $OUT/$2.got && [ "$code" = $want ] &&
+      [ "$(head -1 $OUT/$2.goterr)" = "$err" ]; then
+    echo "$2: ok"
+  else
+    echo "$2: DIFFERENT (code $code)"; head -3 $OUT/$2.goterr; status=1
+  fi
 }
 
 nasm -f elf64 boot.asm -o $OUT/boot.o || exit 1
@@ -69,14 +104,29 @@ if [ $# = 0 ]; then
     if ! image $name $src; then echo "$name: build failed"; cat $OUT/$name.log; status=1; continue; fi
     [ -n "$noqemu" ] && { echo "$name: built"; continue; }
     boot $name
-    dir=$(dirname $src)
-    if [ -f $dir/$name.err ]; then want=2; err=$(cat $dir/$name.err); else want=0; err=""; fi
-    if cmp -s $dir/$name.exp $OUT/$name.got && [ "$code" = $want ] &&
-        [ "$(head -1 $OUT/$name.goterr)" = "$err" ]; then
-      echo "$name: ok"
-    else
-      echo "$name: DIFFERENT (code $code)"; head -3 $OUT/$name.goterr; status=1
-    fi
+    check $(dirname $src)/$name $name
+  done
+  image Launch Launch.m || { echo "Launch: build failed"; cat $OUT/Launch.log; exit 1; }
+  for src in test/Hello.m test/Stack.m test/Tick.m test/Trap.m test/proc/*.m \
+      ../okc/xtest/gc/GcTest.m ../okc/xtest/gc/XHeapTest.m ../okc/xtest/gc/TaskTest.m \
+      ../okc/xtest/Linear*.m ../okc/xtest/Chan*.m; do
+    name=$(basename $src .m)
+    if ! app p-$name $src; then echo "p-$name: build failed"; cat $OUT/p-$name.log; status=1; continue; fi
+    [ -n "$noqemu" ] && { echo "p-$name: built"; continue; }
+    boot Launch p-$name $OUT/p-$name.app
+    check $(dirname $src)/$name p-$name
+  done
+  for sys in test/proc/*.sys; do
+    name=$(basename $sys .sys); mods=""; i=0
+    while read prog; do
+      i=$((i + 1))
+      app p-$name-$i test/proc/$prog || { echo "p-$name: build failed ($prog)"; mods=""; break; }
+      mods="$mods${mods:+,}$OUT/p-$name-$i.app"
+    done < $sys
+    [ -z "$mods" ] && { status=1; continue; }
+    [ -n "$noqemu" ] && { echo "p-$name: built"; continue; }
+    boot Launch p-$name "$mods"
+    check test/proc/$name p-$name
   done
   set -- $(sed -n 's/^TESTS = //p' ../okc/Makefile)
 fi
@@ -93,6 +143,8 @@ for t in "$@"; do
   fi
   $OUT/$t.linux > $OUT/$t.exp 2> $OUT/$t.experr < /dev/null; want=$?
   if ! image $t "$STD $files"; then echo "$t: skipped ($(grep -m1 error $OUT/$t.log))"; continue; fi
+  [ -f $OUT/Launch.bin ] || image Launch Launch.m || { echo "Launch: build failed"; exit 1; }
+  if ! app p-$t "$STD $files"; then echo "p-$t: build failed"; status=1; continue; fi
   [ -n "$noqemu" ] && { echo "$t: built"; continue; }
   boot $t
   if cmp -s $OUT/$t.exp $OUT/$t.got && [ "$code" = $want ] &&
@@ -100,6 +152,13 @@ for t in "$@"; do
     echo "$t: same"
   else
     echo "$t: DIFFERENT (code $code, Linux $want)"; head -3 $OUT/$t.goterr; status=1
+  fi
+  boot Launch p-$t $OUT/p-$t.app
+  if cmp -s $OUT/$t.exp $OUT/p-$t.got && [ "$code" = $want ] &&
+      [ "$(head -1 $OUT/p-$t.goterr)" = "$(head -1 $OUT/$t.experr)" ]; then
+    echo "p-$t: same"
+  else
+    echo "p-$t: DIFFERENT (code $code, Linux $want)"; head -3 $OUT/p-$t.goterr; status=1
   fi
 done
 exit $status

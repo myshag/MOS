@@ -1,7 +1,8 @@
 (*@ module: LowMem
     kind: system
     purpose: Проверка процедур Machine, которые работают и на Linux: адреса, чтение и запись
-      по адресу, копирование, заполнение, счётчик тактов (docs/KERNEL.md, раздел 3).
+      по адресу, копирование, заполнение, счётчик тактов, системный вызов (docs/KERNEL.md,
+      раздел 3).
 *)
 module LowMem;
 
@@ -56,5 +57,25 @@ begin
   if t1 >= t0 then Out.String("tsc ok") else Out.String("tsc back") end;
   Out.Ln
 end Clock;
+
+(*@ purpose: Machine.Syscall на Linux: getpid (39) дважды -- одно и то же число > 0; write (1)
+      в несуществующий файл -1 -- -EBADF (-9); write нуля байтов в stdout -- 0; регистры,
+      которые портит вызов, не портят значений вокруг него.
+    modifies: io
+    example: syscall 1 -9 0 55
+*)
+procedure Calls*;
+  var p, q, e, z, sum: longint; i: integer;
+begin
+  p := Machine.Syscall(39, 0, 0, 0, 0); sum := 0;
+  for i := 1 to 10 do sum := sum + i; q := Machine.Syscall(39, 0, 0, 0, 0) end;
+  e := Machine.Syscall(1, -1, Machine.Adr(s), 1, 0);
+  z := Machine.Syscall(1, 1, Machine.Adr(s), 0, 0);
+  Out.String("syscall ");
+  if (p > 0) & (p = q) then Out.Char("1") else Out.Char("0") end;
+  Out.Char(" ");
+  Out.Int(short(e), 0); Out.Char(" "); Out.Int(short(z), 0); Out.Char(" ");
+  Out.Int(short(sum), 0); Out.Ln
+end Calls;
 
 end LowMem.

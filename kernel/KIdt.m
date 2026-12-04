@@ -1,7 +1,9 @@
 (*@ module: KIdt
     kind: system
     purpose: Таблица прерываний IDT: шлюзы прерываний по номерам векторов (Set) и обработчики
-      исключений процессора 0..21 -- ловушки с сообщением (KTrap.Fault, docs/KERNEL.md).
+      исключений процессора 0..21: исключение процесса разбирает KUser.Fault (страница по
+      требованию или конец процесса), исключение ядра -- ловушка с сообщением (KTrap.Fault,
+      docs/KERNEL.md).
     note: Шлюз -- 16 байтов: адрес входа, селектор кода KCpu.Code, номер стека IST, тип 8Eh
       (шлюз прерывания: на входе прерывания запрещены). Двойная ошибка идёт на стек
       KCpu.Double, отказ страницы -- на KCpu.Paging: так сообщается и о переполнении стека.
@@ -9,7 +11,7 @@
 *)
 module KIdt;
 
-import KCpu, KTrap, Machine;
+import KCpu, KTrap, KUser, Machine;
 
 const
   Vectors* = 256;       (* число векторов *)
@@ -35,13 +37,23 @@ begin
   idt[vector * 2 + 1] := 0
 end Set;
 
+(*@ purpose: Исключение vector с кадром frame и кодом ошибки code: процесса -- KUser.Fault,
+      иначе (или если KUser вернул ложь) -- ловушка ядра KTrap.Fault.
+    modifies: страницы, процессы, io
+    example: Fail(14, frame, code) в PageFault
+*)
+procedure Fail(vector: integer; frame, code: longint);
+begin
+  if ~KUser.Fault(vector, frame, code) then KTrap.Fault(vector, frame, code) end
+end Fail;
+
 (*@ purpose: Исключение 0: деление на нуль (#DE).
     interrupt: вектор 0
     modifies: io
 *)
 procedure DivideError(frame: longint);
 begin
-  KTrap.Fault(0, frame, 0)
+  Fail(0, frame, 0)
 end DivideError;
 
 (*@ purpose: Исключение 1: отладка (#DB).
@@ -50,7 +62,7 @@ end DivideError;
 *)
 procedure Debug(frame: longint);
 begin
-  KTrap.Fault(1, frame, 0)
+  Fail(1, frame, 0)
 end Debug;
 
 (*@ purpose: Исключение 2: немаскируемое прерывание (NMI).
@@ -59,7 +71,7 @@ end Debug;
 *)
 procedure Nmi(frame: longint);
 begin
-  KTrap.Fault(2, frame, 0)
+  Fail(2, frame, 0)
 end Nmi;
 
 (*@ purpose: Исключение 3: точка останова (#BP).
@@ -68,7 +80,7 @@ end Nmi;
 *)
 procedure Breakpoint(frame: longint);
 begin
-  KTrap.Fault(3, frame, 0)
+  Fail(3, frame, 0)
 end Breakpoint;
 
 (*@ purpose: Исключение 4: переполнение INTO (#OF).
@@ -77,7 +89,7 @@ end Breakpoint;
 *)
 procedure Overflow(frame: longint);
 begin
-  KTrap.Fault(4, frame, 0)
+  Fail(4, frame, 0)
 end Overflow;
 
 (*@ purpose: Исключение 5: выход за границы BOUND (#BR).
@@ -86,7 +98,7 @@ end Overflow;
 *)
 procedure Bound(frame: longint);
 begin
-  KTrap.Fault(5, frame, 0)
+  Fail(5, frame, 0)
 end Bound;
 
 (*@ purpose: Исключение 6: недопустимая команда (#UD).
@@ -95,7 +107,7 @@ end Bound;
 *)
 procedure InvalidOpcode(frame: longint);
 begin
-  KTrap.Fault(6, frame, 0)
+  Fail(6, frame, 0)
 end InvalidOpcode;
 
 (*@ purpose: Исключение 7: нет сопроцессора (#NM).
@@ -104,7 +116,7 @@ end InvalidOpcode;
 *)
 procedure NoDevice(frame: longint);
 begin
-  KTrap.Fault(7, frame, 0)
+  Fail(7, frame, 0)
 end NoDevice;
 
 (*@ purpose: Исключение 8: двойная ошибка (#DF).
@@ -113,7 +125,7 @@ end NoDevice;
 *)
 procedure DoubleFault(frame, code: longint);
 begin
-  KTrap.Fault(8, frame, code)
+  Fail(8, frame, code)
 end DoubleFault;
 
 (*@ purpose: Исключение 10: неверный TSS (#TS).
@@ -122,7 +134,7 @@ end DoubleFault;
 *)
 procedure InvalidTss(frame, code: longint);
 begin
-  KTrap.Fault(10, frame, code)
+  Fail(10, frame, code)
 end InvalidTss;
 
 (*@ purpose: Исключение 11: нет сегмента (#NP).
@@ -131,7 +143,7 @@ end InvalidTss;
 *)
 procedure NoSegment(frame, code: longint);
 begin
-  KTrap.Fault(11, frame, code)
+  Fail(11, frame, code)
 end NoSegment;
 
 (*@ purpose: Исключение 12: ошибка сегмента стека (#SS).
@@ -140,7 +152,7 @@ end NoSegment;
 *)
 procedure StackFault(frame, code: longint);
 begin
-  KTrap.Fault(12, frame, code)
+  Fail(12, frame, code)
 end StackFault;
 
 (*@ purpose: Исключение 13: общая ошибка защиты (#GP).
@@ -149,7 +161,7 @@ end StackFault;
 *)
 procedure Protection(frame, code: longint);
 begin
-  KTrap.Fault(13, frame, code)
+  Fail(13, frame, code)
 end Protection;
 
 (*@ purpose: Исключение 14: отказ страницы (#PF).
@@ -158,7 +170,7 @@ end Protection;
 *)
 procedure PageFault(frame, code: longint);
 begin
-  KTrap.Fault(14, frame, code)
+  Fail(14, frame, code)
 end PageFault;
 
 (*@ purpose: Исключение 16: ошибка x87 (#MF).
@@ -167,7 +179,7 @@ end PageFault;
 *)
 procedure X87(frame: longint);
 begin
-  KTrap.Fault(16, frame, 0)
+  Fail(16, frame, 0)
 end X87;
 
 (*@ purpose: Исключение 17: невыровненный доступ (#AC).
@@ -176,7 +188,7 @@ end X87;
 *)
 procedure Alignment(frame, code: longint);
 begin
-  KTrap.Fault(17, frame, code)
+  Fail(17, frame, code)
 end Alignment;
 
 (*@ purpose: Исключение 18: ошибка машины (#MC).
@@ -185,7 +197,7 @@ end Alignment;
 *)
 procedure MachineCheck(frame: longint);
 begin
-  KTrap.Fault(18, frame, 0)
+  Fail(18, frame, 0)
 end MachineCheck;
 
 (*@ purpose: Исключение 19: ошибка SIMD (#XM).
@@ -194,7 +206,7 @@ end MachineCheck;
 *)
 procedure Simd(frame: longint);
 begin
-  KTrap.Fault(19, frame, 0)
+  Fail(19, frame, 0)
 end Simd;
 
 (*@ purpose: Исключение 20: виртуализация (#VE).
@@ -203,7 +215,7 @@ end Simd;
 *)
 procedure Virtualization(frame: longint);
 begin
-  KTrap.Fault(20, frame, 0)
+  Fail(20, frame, 0)
 end Virtualization;
 
 (*@ purpose: Исключение 21: защита потока управления (#CP).
@@ -212,7 +224,7 @@ end Virtualization;
 *)
 procedure ControlProtection(frame, code: longint);
 begin
-  KTrap.Fault(21, frame, code)
+  Fail(21, frame, code)
 end ControlProtection;
 
 (*@ purpose: Поставить шлюзы исключений процессора и загрузить IDT.
