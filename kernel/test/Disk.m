@@ -2,7 +2,7 @@
     kind: main
     purpose: Диск ядра (KBlk): ktest.sh запускает QEMU с диском из Disk.disk (текст в
       секторе 0). Программа выводит размер и текст сектора 0, пишет сектор 1 и читает его
-      обратно, затем проверяет, что сектор 0 не изменился.
+      обратно, затем проверяет, что сектор 0 не изменился и что диск прерывал.
 *)
 module Disk;
 
@@ -31,6 +31,9 @@ begin
   while (i < KBlk.Sector) & (a[i] = b[i]) do inc(i) end;
   if (i = KBlk.Sector) & ok & KBlk.Read(0, b) & (b[0] = "M") then Out.String("same")
   else Out.String("different at "); Out.Int(i, 0)
+  end;
+  Out.Ln;
+  if KBlk.Interrupts() > 0 then Out.String("interrupts: yes") else Out.String("interrupts: no")
   end;
   Out.Ln
 end Disk.

@@ -20,18 +20,19 @@ const
 var
   found, tried: boolean;   (* диск есть; поиск уже был *)
   io, irq: integer;        (* порты и линия прерывания диска *)
+  count: longint;          (* прерываний диска *)
   q: KVirtio.Queue;
   head: array 2 of longint;   (* заголовок запроса: вид (младшие 4 байта), сектор *)
   status: array 1 of longint; (* байт состояния запроса *)
 
 (*@ purpose: Прерывание диска: снять его у устройства и у контроллера.
     interrupt: линия диска (KPci.Irq), вектор KPic.Base + irq
-    modifies: io
+    modifies: count, io
 *)
 procedure Isr;
   var c: integer;
 begin
-  c := KVirtio.Cause(io);
+  c := KVirtio.Cause(io); inc(count);
   KPic.Done(irq)
 end Isr;
 
@@ -68,6 +69,19 @@ begin
   result := found;
   return result
 end Present;
+
+(*@ purpose: Прерываний диска с запуска.
+    post 60: result >= 0
+    modifies: -
+    example: Interrupts() > 0 после первого Read
+*)
+procedure Interrupts*(): longint;
+  var result: longint;
+begin
+  result := Machine.Get64(Machine.Adr(count));
+  assert(result >= 0, 60);
+  return result
+end Interrupts;
 
 (*@ purpose: Размер диска в секторах.
     pre 20: Present()
