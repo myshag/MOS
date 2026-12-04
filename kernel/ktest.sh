@@ -9,8 +9,10 @@
 # 2. Процессы (docs/KERNEL.md, раздел 11): те же программы (кроме тех, что работают с
 #    устройствами ядра) и test/proc/X.m собираются образами процессов kernel/user (X.app) и
 #    запускаются пускачом Launch (QEMU -initrd); test/proc/X.sys -- несколько процессов (по
-#    программе в строке, путь -- от test/proc). Ожидаемое -- те же X.exp и X.err, код --
-#    из X.code, если он есть.
+#    программе в строке, путь -- от test/proc; слова после пути -- имена, которые пускач
+#    закрепляет за процессом). Ожидаемое -- те же X.exp и X.err, код -- из X.code, если он
+#    есть. Системы процессов okc/xtest/sys из SYS (строка .sys -- имя модуля и имена) --
+#    каналы между процессами (раздел 12) с теми же ожидаемыми, что у okcsys на Linux.
 # 3. Модульные тесты okc (имена -- аргументы или все из TESTS в okc/Makefile): тест
 #    собирается для Linux (okc + rt/okcrt.c), для ядра и процессом; вывод, первая строка
 #    ошибок и код должны совпасть. Тест, который не собирается для ядра (например, нужен
@@ -20,12 +22,14 @@
 # Использование: sh ktest.sh [тест ...]
 OKC=${OKC:-../okc/build/okc}
 OUT=build
-KMODS="KCopy.m Serial.m KExit.m KTrap.m KMem.m KGc.m KXHeap.m KTask.m KChan.m KCpu.m KIdt.m KPic.m
-  KTimer.m KKbd.m KPci.m KVirtio.m KBlk.m KFrame.m KVm.m KUser.m KSys.m Out.m Err.m Timer.m"
-UMODS="KCopy.m user/Serial.m KTrap.m user/KExit.m user/KMem.m KGc.m KXHeap.m KTask.m KChan.m Out.m
-  Err.m user/Timer.m user/UStart.m"
+KMODS="KCopy.m Serial.m KExit.m KTrap.m KMem.m KGc.m KXMem.m KProc.m KIdle.m KXHeap.m KTask.m KChan.m
+  KCpu.m KIdt.m KPic.m KTimer.m KKbd.m KPci.m KVirtio.m KBlk.m KFrame.m KVm.m KUser.m KSys.m Out.m
+  Err.m Timer.m"
+UMODS="KCopy.m user/Serial.m KTrap.m user/KExit.m user/KMem.m KGc.m KXMem.m user/KProc.m user/KIdle.m
+  KXHeap.m KTask.m KChan.m Out.m Err.m user/Timer.m user/UStart.m"
 CC="clang -O2 -c -w --target=x86_64-unknown-none-elf -march=x86-64-v2 -fno-pic"
 STD="../okc/std/Strings.m ../okc/std/Bit.m ../okc/std/Conv.m"
+SYS="Echo Graph Flood Crash Cycle"
 mkdir -p $OUT
 status=0
 
@@ -52,11 +56,11 @@ keys() {
   while read k; do echo "sendkey $k"; sleep 0.1; done < test/$1.keys
 }
 
-# Запустить образ $1 (с модулями -initrd $3, если есть) под именем $2 (по умолчанию $1): вывод
-# -- $2.got (COM1) и $2.goterr (COM2), код -- в code.
+# Запустить образ $1 (с модулями -initrd $3, если есть; в строке модуля могут быть пробелы)
+# под именем $2 (по умолчанию $1): вывод -- $2.got (COM1) и $2.goterr (COM2), код -- в code.
 boot() {
-  set -- $1 ${2:-$1} $3
-  rm -f $OUT/$2.got $OUT/$2.goterr
+  label=${2:-$1}
+  rm -f $OUT/$label.got $OUT/$label.goterr
   dev=""
   if [ -f test/$1.disk ]; then
     rm -f $OUT/$1.img; truncate -s 1M $OUT/$1.img
@@ -65,7 +69,7 @@ boot() {
   fi
   if [ -n "$3" ]; then
     timeout 120 qemu-system-x86_64 -cpu max -kernel $OUT/$1.bin -initrd "$3" -m 1024 \
-      -display none -no-reboot -serial file:$OUT/$2.got -serial file:$OUT/$2.goterr \
+      -display none -no-reboot -serial file:$OUT/$label.got -serial file:$OUT/$label.goterr \
       -device isa-debug-exit,iobase=0xf4,iosize=0x04 < /dev/null > /dev/null 2>&1
   elif [ -f test/$1.keys ]; then
     keys $1 | timeout 120 qemu-system-x86_64 -cpu max -kernel $OUT/$1.bin -m 1024 -display none \
@@ -101,6 +105,7 @@ fi
 if [ $# = 0 ]; then
   for src in test/*.m ../okc/xtest/gc/*Test.m ../okc/xtest/Linear*.m ../okc/xtest/Chan*.m; do
     name=$(basename $src .m)
+    [ $name = XProcTest ] && continue   # только Linux: процессы изображает xtest/gc/KProc.m
     if ! image $name $src; then echo "$name: build failed"; cat $OUT/$name.log; status=1; continue; fi
     [ -n "$noqemu" ] && { echo "$name: built"; continue; }
     boot $name
@@ -116,17 +121,18 @@ if [ $# = 0 ]; then
     boot Launch p-$name $OUT/p-$name.app
     check $(dirname $src)/$name p-$name
   done
-  for sys in test/proc/*.sys; do
-    name=$(basename $sys .sys); mods=""; i=0
-    while read prog; do
+  for sys in test/proc/*.sys $(for s in $SYS; do echo ../okc/xtest/sys/$s.sys; done); do
+    name=$(basename $sys .sys); dir=$(dirname $sys); mods=""; i=0
+    while read prog names; do
       i=$((i + 1))
-      app p-$name-$i test/proc/$prog || { echo "p-$name: build failed ($prog)"; mods=""; break; }
-      mods="$mods${mods:+,}$OUT/p-$name-$i.app"
+      case $prog in *.m) src=$dir/$prog ;; *) src=$dir/$prog.m ;; esac
+      app p-$name-$i $src || { echo "p-$name: build failed ($prog)"; mods=""; break; }
+      mods="$mods${mods:+,}$OUT/p-$name-$i.app${names:+ $names}"
     done < $sys
     [ -z "$mods" ] && { status=1; continue; }
     [ -n "$noqemu" ] && { echo "p-$name: built"; continue; }
     boot Launch p-$name "$mods"
-    check test/proc/$name p-$name
+    check $dir/$name p-$name
   done
   set -- $(sed -n 's/^TESTS = //p' ../okc/Makefile)
 fi

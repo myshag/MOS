@@ -1,16 +1,18 @@
 (*@ module: KMem
     kind: system
-    purpose: Память процесса для его кучи KGc (docs/KERNEL.md, раздел 11): область
-      [KUser.HeapLow, KUser.HeapHigh) пространства процесса; страницы в ней ядро даёт при
-      первом обращении. В ядре тот же интерфейс даёт kernel/KMem.m.
+    purpose: Память процесса (docs/KERNEL.md, разделы 11 и 12): для его кучи KGc -- область
+      [KUser.HeapLow, KUser.HeapHigh) пространства процесса (страницы в ней ядро даёт при
+      первом обращении), для обменной кучи KXMem -- общая область, которую называет ядро
+      (системный вызов Exchange). В ядре тот же интерфейс даёт kernel/KMem.m.
 *)
 module KMem;
 
-import KTrap;
+import KTrap, Machine;
 
 const
   Low = 48000000H;    (* KUser.HeapLow *)
   High = 78000000H;   (* KUser.HeapHigh *)
+  Call = 4;           (* KSys.Exchange: 0 -- начало обменной кучи, 1 -- конец *)
 
 var given: boolean;   (* область отдана *)
 
@@ -26,6 +28,17 @@ begin
   given := true;
   assert(start <= lim, 60)
 end Region;
+
+(*@ purpose: Область обменной кучи [start, lim) -- у ядра (KSys.Exchange).
+    post 60: start < lim
+    modifies: start, lim
+    example: Exchange(lo, hi) -- средняя треть памяти машины
+*)
+procedure Exchange*(var start, lim: longint);
+begin
+  start := Machine.Syscall(Call, 0, 0, 0, 0); lim := Machine.Syscall(Call, 1, 0, 0, 0);
+  assert(start < lim, 60)
+end Exchange;
 
 (*@ purpose: Памяти нет: ловушка 7.
     modifies: io

@@ -5,12 +5,15 @@
       второй [Low, High) -- память процесса страницами по 4 КиБ (кольцо 3).
     note: Пространство -- адрес таблицы PML4 (значение CR3). PML4[0] -> своя PDPT: PDPT[0] --
       общий каталог ядра (запись kernel из New), PDPT[1] -- каталог процесса, его записи --
-      таблицы страниц. Таблицы и страницы -- от KFrame. Привилегированных команд модуль не
-      выполняет (CR3 грузит KTask), поэтому его проверяют и на Linux (VmTest; kernel = 0).
+      таблицы страниц. Таблицы и страницы -- от KFrame. Обменная куча (KMem.Exchange) лежит в
+      памяти ядра, и процессы видят её по тем же адресам: в общем каталоге ядра её большие
+      страницы помечены битом User (Share), остальные -- только для кольца 0. Привилегированных
+      команд модуль не выполняет (CR3 грузит KTask), поэтому его проверяют и на Linux
+      (VmTest; kernel = 0).
 *)
 module KVm;
 
-import KFrame, Machine;
+import KFrame, KMem, Machine;
 
 const
   Low* = 40000000H;     (* начало памяти процесса: 1 ГиБ *)
@@ -19,6 +22,7 @@ const
   Present = 1; Write = 2; User = 4;   (* биты записи таблицы *)
   Table = Present + Write + User;     (* запись, ведущая к следующей таблице *)
   AdrMask = 1000000000000H;           (* адрес в записи -- биты 12..51 *)
+  Large = 200000H;                    (* большая страница каталога ядра *)
 
 (*@ purpose: Адрес таблицы или страницы в записи e (0 -- записи нет).
     modifies: -
@@ -32,17 +36,42 @@ begin
   return result
 end Target;
 
+(*@ purpose: Открыть процессам обменную кучу в каталоге ядра kernel: её большим страницам --
+      бит User.
+    pre 20: kernel # 0
+    modifies: каталог ядра
+    example: Share(kernel) в New
+*)
+procedure Share(kernel: longint);
+  var pd, va, lo, hi, e: longint;
+begin
+  assert(kernel # 0, 20);
+  KMem.Exchange(lo, hi); pd := Target(kernel); va := lo;
+  (*@ invariant -: большие страницы [lo, va) открыты
+      variant: hi - va
+  *)
+  while va < hi do
+    e := Machine.Get64(pd + 8 * (va div Large));
+    if e div User mod 2 = 0 then Machine.Put64(pd + 8 * (va div Large), e + User) end;
+    va := va + Large
+  end
+end Share;
+
 (*@ purpose: Новое пустое пространство; kernel -- запись PDPT[0] (каталог ядра; 0 -- без
-      ядра, на Linux).
+      ядра, на Linux). Обменная куча в нём открыта кольцу 3.
     post 60: (result > 0) & (result mod Page = 0)
-    modifies: память страниц
+    modifies: память страниц, каталог ядра
     example: cr3 := New(Kernel())
 *)
 procedure New*(kernel: longint): longint;
-  var result, pdpt: longint;
+  var result, pdpt, k: longint;
 begin
-  result := KFrame.Alloc(); pdpt := KFrame.Alloc();
-  Machine.Put64(result, pdpt + Table); Machine.Put64(pdpt, kernel);
+  result := KFrame.Alloc(); pdpt := KFrame.Alloc(); k := kernel;
+  if k # 0 then
+    Share(k);
+    if k div User mod 2 = 0 then k := k + User end
+  end;
+  Machine.Put64(result, pdpt + Table); Machine.Put64(pdpt, k);
   assert((result > 0) & (result mod Page = 0), 60);
   return result
 end New;
