@@ -1,0 +1,4 @@
+sectors: 2048
+sector 0: MOS disk
+sector 1: AZA 512
+same
