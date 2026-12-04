@@ -135,20 +135,22 @@ begin
   return result
 end Start;
 
-(*@ purpose: Карта портов процесса p -- KCpu.MapSize байтов с адреса a ядра (KDev): со
-      следующего переключения на его задачу кольцу 3 открыты порты с битом 0.
-    pre 20: (p >= 0) & (p < Max) & (state[p] = Running) & (a > 0)
-    modifies: карта портов задачи
-    example: Ports(p, карта) в KDev.Bind
+(*@ purpose: Открыть процессу p кольцу 3 порты [port, port + n) (устройство процесса-драйвера,
+      KDev): в карте портов его задачи (KTask.Open).
+    pre 20: (p >= 0) & (p < Max) & (state[p] = Running)
+    pre 21: (port >= 0) & (n > 0) & (port + n <= 10000H)
+    modifies: карта портов задачи, память кучи
+    example: Open(p, 0C040H, 64) в KDev.Bind
 *)
-procedure Ports*(p: integer; a: longint);
+procedure Open*(p, port, n: integer);
   var t: integer;
 begin
-  assert((p >= 0) & (p < Max) & (state[p] = Running) & (a > 0), 20);
+  assert((p >= 0) & (p < Max) & (state[p] = Running), 20);
+  assert((port >= 0) & (n > 0) & (port + n <= 10000H), 21);
   for t := 1 to Tasks - 1 do
-    if owner[t] = p + 1 then KTask.Ports(t, a) end
+    if owner[t] = p + 1 then KTask.Open(t, port, n) end
   end
-end Ports;
+end Open;
 
 (*@ purpose: n байтов с адреса a лежат в пространстве процесса [KVm.Low, KVm.High) (страниц
       может ещё не быть -- их даст отказ страницы, Fault).

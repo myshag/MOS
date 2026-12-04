@@ -3,9 +3,10 @@
     purpose: Системные вызовы хранилища и устройств (docs/KERNEL.md, разделы 16 и 18; их
       номера разбирает KSys): Save (9) и Load (10) -- состояние сервиса на диске под ключом a
       длины b, данные -- c, длина (наибольшая длина) -- d (KStore: результат Save -- 0, Load --
-      длина данных); Device (11) -- сведение a об устройстве процесса (0 -- первый порт, 1 --
-      число портов, 2 -- линия прерывания), Pending (12) -- прерываний устройства с прошлого
-      вопроса, Unmask (13) -- снова разрешить его линию (KDev). Неверный вызов -- результат -1.
+      длина данных); Device (11) -- сведение a об устройстве номер b процесса (0 -- первый
+      порт, 1 -- число портов, 2 -- линия прерывания, 3 -- число устройств процесса), Pending
+      (12) -- прерываний устройства номер a с прошлого вопроса, Unmask (13) -- устройству a
+      снова можно просить прерывания (KDev). Неверный вызов -- результат -1.
     note: Буферы Save и Load -- внутри пространства процесса (KUser.Span); на время Save и
       Load прерывания разрешены (диск будит hlt). Диск, отданный процессу-драйверу (KDev),
       хранилище не трогает: Save и Load тогда -- -1.
@@ -50,9 +51,9 @@ begin
   assert((p >= 0) & (n >= Save) & (n <= Unmask), 20);
   result := Bad;
   if (n = Save) or (n = Load) then result := Keep(n = Save, a, b, c, d)
-  elsif n = Device then result := KDev.Info(p, a)
-  elsif n = Pending then result := KDev.Pending(p)
-  elsif KDev.Unmask(p) then result := 0
+  elsif n = Device then result := KDev.Info(p, b, a)
+  elsif n = Pending then result := KDev.Pending(p, a)
+  elsif KDev.Unmask(p, a) then result := 0
   end;
   return result
 end Call;

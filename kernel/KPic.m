@@ -52,6 +52,34 @@ begin
   if mask div ash(1, bit) mod 2 = 0 then Machine.Out8(port, mask + ash(1, bit)) end
 end Disable;
 
+(*@ purpose: Линия irq в обслуживании (бит регистра ISR своего контроллера): прерывание 7 или
+      15 без него -- ложное.
+    pre 20: (irq >= 0) & (irq < 16)
+    modifies: io
+    example: if ~Serving(7) then ложное end
+*)
+procedure Serving*(irq: integer): boolean;
+  var result: boolean; port, bit: integer;
+begin
+  assert((irq >= 0) & (irq < 16), 20);
+  if irq < 8 then port := Master; bit := irq else port := Slave; bit := irq - 8 end;
+  Machine.Out8(port, 0BH);
+  result := Machine.In8(port) div ash(1, bit) mod 2 = 1;
+  return result
+end Serving;
+
+(*@ purpose: Конец ложного прерывания линии irq (7 или 15, Serving -- ложь): ведомый его не
+      обслуживает, ведущему (каскад) -- EOI, если irq у ведомого.
+    pre 20: (irq >= 0) & (irq < 16)
+    modifies: io
+    example: Stray(15)
+*)
+procedure Stray*(irq: integer);
+begin
+  assert((irq >= 0) & (irq < 16), 20);
+  if irq >= 8 then Machine.Out8(Master, Eoi) end
+end Stray;
+
 (*@ purpose: Конец обработки прерывания линии irq (ведомому -- тоже, если irq >= 8).
     pre 20: (irq >= 0) & (irq < 16)
     modifies: io

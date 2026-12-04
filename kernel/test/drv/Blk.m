@@ -1,8 +1,8 @@
 (*@ module: Blk
     kind: service
-    purpose: Диск как сервис (docs/KERNEL.md, раздел 18): драйвер VBlk работает в процессе
-      этого сервиса, клиенты читают и пишут секторы через заглушку по каналу ядра и не
-      знают, где устройство.
+    purpose: Диски как сервис (docs/KERNEL.md, раздел 18): драйвер VBlk работает в процессе
+      этого сервиса, клиенты читают и пишут секторы дисков процесса через заглушку по каналу
+      ядра и не знают, где устройство.
     invariant 100: Valid
 *)
 module Blk;
@@ -24,46 +24,62 @@ begin
   return true
 end Valid;
 
-(*@ purpose: Размер диска в секторах; нет диска -- 0 и errDevice.
+(*@ purpose: Дисков у сервиса.
+    post 60: result >= 0
     modifies: err, io
-    example: Size(err) = 2048, err = ok
+    example: Units(err) = 2
 *)
-procedure Size*(var err: integer): longint;
+procedure Units*(var err: integer): integer;
+  var result: integer;
+begin
+  result := VBlk.Units(); err := ok;
+  assert(result >= 0, 60);
+  assert(Valid(), 100);
+  return result
+end Units;
+
+(*@ purpose: Размер диска u в секторах; нет диска -- 0 и errDevice.
+    pre 20: u >= 0
+    modifies: err, io
+    example: Size(0, err) = 2048, err = ok
+*)
+procedure Size*(u: integer; var err: integer): longint;
   var result: longint;
 begin
+  assert(u >= 0, 20);
   result := 0; err := errDevice;
-  if VBlk.Present() then result := VBlk.Size(); err := ok end;
+  if u < VBlk.Units() then result := VBlk.Size(u); err := ok end;
   assert(Valid(), 100);
   return result
 end Size;
 
-(*@ purpose: Прочитать сектор s в data.
-    pre 20: s >= 0
+(*@ purpose: Прочитать сектор s диска u в data.
+    pre 20: (u >= 0) & (s >= 0)
     modifies: data, err, io
-    example: Read(0, data, err) -- err = ok
+    example: Read(0, 0, data, err) -- err = ok
 *)
-procedure Read*(s: longint; var data: Data; var err: integer);
+procedure Read*(u: integer; s: longint; var data: Data; var err: integer);
 begin
-  assert(s >= 0, 20);
-  if ~VBlk.Present() then err := errDevice
-  elsif s >= VBlk.Size() then err := errRange
-  elsif VBlk.Read(s, data) then err := ok
+  assert((u >= 0) & (s >= 0), 20);
+  if u >= VBlk.Units() then err := errDevice
+  elsif s >= VBlk.Size(u) then err := errRange
+  elsif VBlk.Read(u, s, data) then err := ok
   else err := errDevice
   end;
   assert(Valid(), 100)
 end Read;
 
-(*@ purpose: Записать data в сектор s.
-    pre 20: s >= 0
+(*@ purpose: Записать data в сектор s диска u.
+    pre 20: (u >= 0) & (s >= 0)
     modifies: err, io, диск
-    example: Write(1, data, err) -- err = ok
+    example: Write(1, 1, data, err) -- err = ok
 *)
-procedure Write*(s: longint; data: Data; var err: integer);
+procedure Write*(u: integer; s: longint; data: Data; var err: integer);
 begin
-  assert(s >= 0, 20);
-  if ~VBlk.Present() then err := errDevice
-  elsif s >= VBlk.Size() then err := errRange
-  elsif VBlk.Write(s, data) then err := ok
+  assert((u >= 0) & (s >= 0), 20);
+  if u >= VBlk.Units() then err := errDevice
+  elsif s >= VBlk.Size(u) then err := errRange
+  elsif VBlk.Write(u, s, data) then err := ok
   else err := errDevice
   end;
   assert(Valid(), 100)

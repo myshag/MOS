@@ -101,8 +101,8 @@ begin
   return result
 end Pop;
 
-(*@ purpose: Освободить стеки кончившейся задачи, если уже выполняется другая.
-    modifies: dead, used, tops, space, trap, память кучи
+(*@ purpose: Освободить стеки и карту портов кончившейся задачи, если уже выполняется другая.
+    modifies: dead, used, tops, space, trap, ports, shown, память кучи
     example: Reap после переключения
 *)
 procedure Reap;
@@ -110,7 +110,10 @@ begin
   if (dead # None) & (dead # cur) then
     KGc.Free(stack[dead]); used[dead] := false; tops[dead] := 0; space[dead] := 0;
     if trap[dead] # 0 then KGc.Free(trap[dead]); trap[dead] := 0 end;
-    ports[dead] := 0;
+    if ports[dead] # 0 then
+      if ports[dead] = shown then shown := -1 end;
+      KGc.Free(ports[dead]); ports[dead] := 0
+    end;
     dead := None
   end
 end Reap;
@@ -339,17 +342,27 @@ begin
   iomap := a
 end IoMap;
 
-(*@ purpose: Карта портов задачи t -- Map байтов с адреса a (бит 0 -- порт открыт кольцу 3;
-      0 -- все закрыты); действует со следующего переключения на t.
-    pre 20: (t > 0) & (t < Max) & used[t] & (a >= 0)
-    modifies: ports
-    example: Ports(t, карта драйвера)
+(*@ purpose: Открыть задаче t кольцу 3 порты [port, port + n) (процесс-драйвер, KDev): её карта
+      портов (закреплённый блок KGc; сначала все порты закрыты) -- бит 0 у этих портов;
+      действует со следующего переключения на t. Карту освобождает конец задачи.
+    pre 20: (t > 0) & (t < Max) & used[t]
+    pre 21: (port >= 0) & (n > 0) & (port + n <= 10000H)
+    modifies: ports, shown, память кучи
+    example: Open(t, 0C040H, 64)
 *)
-procedure Ports*(t: integer; a: longint);
+procedure Open*(t, port, n: integer);
+  var m, a, bit: longint; i: integer;
 begin
-  assert((t > 0) & (t < Max) & used[t] & (a >= 0), 20);
-  ports[t] := a
-end Ports;
+  assert((t > 0) & (t < Max) & used[t], 20);
+  assert((port >= 0) & (n > 0) & (port + n <= 10000H), 21);
+  if ports[t] = 0 then ports[t] := KGc.New(Map); Machine.Fill(ports[t], Map, 0FFH) end;
+  m := ports[t];
+  for i := port to port + n - 1 do
+    a := m + i div 8; bit := ash(1, i mod 8);
+    Machine.Put8(a, Machine.Get8(a) - Machine.Get8(a) div bit mod 2 * bit)
+  end;
+  shown := -1
+end Open;
 
 (*@ purpose: Последняя созданная задача (её номер -- для KUser после Spawn).
     modifies: -

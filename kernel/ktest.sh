@@ -18,7 +18,7 @@
 #    один за другим (вывод общий, код -- первый ненулевой) с общим диском в 1 МиБ -- на нём
 #    сервисы хранят состояние (раздел 16). test/drv/X.sys -- системы с драйверами в кольце 3
 #    (раздел 18, слово "pci:VVVV:DDDD" -- устройство процесса); диск системы есть и при одном
-#    запуске, если есть X.disk (его начало).
+#    запуске, если есть X.disk (его начало); X.disk2, X.disk3 -- второй и третий диски.
 # 3. Модульные тесты okc (имена -- аргументы или все из TESTS в okc/Makefile): тест
 #    собирается для Linux (okc + rt/okcrt.c), для ядра и процессом; вывод, первая строка
 #    ошибок и код должны совпасть. Тест, который не собирается для ядра (например, нужен
@@ -64,7 +64,7 @@ keys() {
 }
 
 # Запустить образ $1 (с модулями -initrd $3, если есть; в строке модуля могут быть пробелы, с
-# модулями -- диск $sysdisk, если задан) под именем $2 (по умолчанию $1): вывод -- $2.got (COM1)
+# модулями -- диски из списка $sysdisk, если задан) под именем $2 (по умолчанию $1): вывод -- $2.got (COM1)
 # и $2.goterr (COM2), код -- в code.
 boot() {
   label=${2:-$1}
@@ -77,7 +77,11 @@ boot() {
   fi
   [ -f test/$1.net ] && dev="$dev -netdev user,id=n0 -device virtio-net-pci,netdev=n0"
   if [ -n "$3" ] && [ -n "$sysdisk" ]; then
-    dev="-drive file=$sysdisk,if=none,id=d0,format=raw -device virtio-blk-pci,drive=d0"
+    dev=""; k=0
+    for img in $sysdisk; do
+      dev="$dev -drive file=$img,if=none,id=d$k,format=raw -device virtio-blk-pci,drive=d$k"
+      k=$((k + 1))
+    done
   fi
   if [ -n "$3" ]; then
     timeout 120 qemu-system-x86_64 -cpu max -kernel $OUT/$1.bin -initrd "$3" -m 1024 $dev \
@@ -150,11 +154,15 @@ if [ $# = 0 ]; then
     [ $ok = 0 ] && { status=1; continue; }
     [ -n "$noqemu" ] && { echo "p-$name: built"; continue; }
     # Запуски по очереди с общим диском (если их несколько или есть $dir/$name.disk -- начало
-    # диска); вывод -- общий.
+    # диска; $name.disk2, $name.disk3 -- ещё диски); вывод -- общий.
     sysdisk=""
     if [ $(wc -l < $OUT/p-$name.parts) -gt 1 ] || [ -f $dir/$name.disk ]; then
-      sysdisk=$OUT/p-$name.img; rm -f $sysdisk; truncate -s 1M $sysdisk
-      [ -f $dir/$name.disk ] && dd if=$dir/$name.disk of=$sysdisk conv=notrunc status=none
+      for part in disk disk2 disk3; do
+        [ $part != disk ] && [ ! -f $dir/$name.$part ] && continue
+        img=$OUT/p-$name.$part.img; rm -f $img; truncate -s 1M $img
+        [ -f $dir/$name.$part ] && dd if=$dir/$name.$part of=$img conv=notrunc status=none
+        sysdisk="$sysdisk${sysdisk:+ }$img"
+      done
     fi
     : > $OUT/p-$name.all; : > $OUT/p-$name.allerr; first=0; k=0
     while read m; do
