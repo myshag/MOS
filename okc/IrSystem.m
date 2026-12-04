@@ -231,7 +231,9 @@ end Msr;
 (*@ purpose: Функции задач ядра (KTask): Machine.Switch -- обёртка функции @okc.switch
       (naked: кладёт на стек регистры, которые сохраняет вызываемая функция, MXCSR и слово
       управления x87, пишет rsp в from, переходит на стек to, снимает с него то же и выходит
-      ret), Machine.Call -- вызов функции по адресу с одним указателем, Machine.Roots -- адрес
+      ret), Machine.Call -- вызов функции по адресу с одним указателем, Machine.CallIP и
+      Machine.CallPI -- вызов функции void (i32, ptr) и ptr (ptr, i32) по адресу (сервисы
+      KSvc: выполнить запрос, копия состояния), Machine.Roots -- адрес
       корней сборщика @okc.gc (вершина теневого стека задачи), Machine.Trap -- ловушка
       okc_trap (KTask, KChan: взаимная блокировка, нарушение контракта).
     pre 20: b # nil
@@ -254,6 +256,13 @@ begin
   Head(b, "void", "Call", "i64 %fn, i64 %arg");
   L(b, "  %f = inttoptr i64 %fn to ptr"); L(b, "  %a = inttoptr i64 %arg to ptr");
   L(b, "  call void %f(ptr %a)"); L(b, "  ret void"); L(b, "}");
+  Head(b, "void", "CallIP", "i64 %fn, i32 %i, i64 %p");
+  L(b, "  %f = inttoptr i64 %fn to ptr"); L(b, "  %a = inttoptr i64 %p to ptr");
+  L(b, "  call void %f(i32 %i, ptr %a)"); L(b, "  ret void"); L(b, "}");
+  Head(b, "i64", "CallPI", "i64 %fn, i64 %p, i32 %i");
+  L(b, "  %f = inttoptr i64 %fn to ptr"); L(b, "  %a = inttoptr i64 %p to ptr");
+  L(b, "  %q = call ptr %f(ptr %a, i32 %i)"); L(b, "  %r = ptrtoint ptr %q to i64");
+  L(b, "  ret i64 %r"); L(b, "}");
   Head(b, "i64", "Roots", "");
   L(b, "  %r = ptrtoint ptr @okc.gc to i64"); L(b, "  ret i64 %r"); L(b, "}");
   Head(b, "void", "Trap", "i32 %k, i32 %c, i64 %n, i32 %l");

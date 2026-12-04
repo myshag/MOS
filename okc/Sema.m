@@ -164,7 +164,8 @@ begin
 end Status;
 
 (*@ purpose: Один проход: проверить или пропустить все готовые единицы; progress -- было ли
-      изменение.
+      изменение. Последняя добавленная единица (корень программы) ждёт, пока в проходе
+      проверяются другие: она проверяется последней, если её никто не импортирует.
     pre 20: Valid(s)
     pre 21: proto # nil
     modifies: s^, proto.syms^, proto.types^, proto.names^, progress
@@ -178,6 +179,7 @@ begin
   progress := false;
   for i := 0 to s.count - 1 do
     if s.state[i] = Pending then st := Status(s, i) else st := Wait end;
+    if (st = Ready) & (i = s.count - 1) & progress then st := Wait end;
     if st = Ready then
       Unit.Check(s.units[i], proto, registry, s.diags[i]);
       s.state[i] := Checked; progress := true;

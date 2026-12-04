@@ -16,7 +16,8 @@
       места, Cap серверных концов, длина текста, текст]; список имён -- общее слово KXMem.
       Пока сервер не принял имя впервые, контракт неизвестен, и connect ждёт; connect
       другого контракта или к неизвестному имени -- 0. accept закрепляет незакреплённое имя
-      за своим процессом; accept имени чужого процесса -- 0.
+      за своим процессом; accept имени чужого процесса -- 0. Сервер сервиса (KSvc) берёт
+      имя (Claim, Owns), разговоры (Take, Watch) и запросы (Ready, Head, Done) так же.
 *)
 module KChan;
 
@@ -111,7 +112,7 @@ end Kind;
     modifies: каналы, задачи, процессы, память кучи, память области, io
     example: send(c, q) -- Send(c, 0, q, @"M.%name", 12)
 *)
-procedure Send(e: longint; idx: integer; p, where: longint; at: integer);
+procedure Send*(e: longint; idx: integer; p, where: longint; at: integer);
   var ch, s, y, d, a: longint;
 begin
   Check(e, where, at);
@@ -140,7 +141,7 @@ end Send;
     modifies: каналы, задачи, процессы, память кучи, память области, io
     example: receive(s, r) -- r := Receive(s, 0, @"M.%name", 14)
 *)
-procedure Receive(e: longint; idx: integer; where: longint; at: integer): longint;
+procedure Receive*(e: longint; idx: integer; where: longint; at: integer): longint;
   var result, ch, d, a, h: longint;
 begin
   Check(e, where, at);
@@ -166,7 +167,7 @@ end Receive;
     modifies: -
     example: Done(s) -- closed(s)
 *)
-procedure Done(e: longint): boolean;
+procedure Done*(e: longint): boolean;
   var result: boolean; ch, d: longint;
 begin
   assert(e # 0, 20);
@@ -174,6 +175,34 @@ begin
   result := ~Open(ch + KXHeap.EndSize * d) & (Count(ch, d) = 0);
   return result
 end Done;
+
+(*@ purpose: В конец e пришло сообщение (очередь собеседника не пуста).
+    pre 20: e # 0
+    modifies: -
+    example: if Ready(e) then i := Head(e) end
+*)
+procedure Ready*(e: longint): boolean;
+  var result: boolean; ch: longint;
+begin
+  assert(e # 0, 20);
+  ch := Machine.Get64(e);
+  result := Count(ch, 1 - Machine.Get64(e + KXHeap.ESide)) > 0;
+  return result
+end Ready;
+
+(*@ purpose: Номер первого сообщения, пришедшего в конец e.
+    pre 20: (e # 0) & Ready(e)
+    modifies: -
+    example: r := Receive(e, Head(e), 0, 0)
+*)
+procedure Head*(e: longint): integer;
+  var result: integer; ch: longint;
+begin
+  assert((e # 0) & Ready(e), 20);
+  ch := Machine.Get64(e);
+  result := short(Kind(Slot(ch, 1 - Machine.Get64(e + KXHeap.ESide), 0)));
+  return result
+end Head;
 
 (*@ purpose: okc_closed (K-13): 1 -- собеседник конца e закрыл канал и очередь пуста.
     symbol: okc_closed
@@ -349,6 +378,73 @@ begin
   end
 end Room;
 
+(*@ purpose: Имя x обслуживает процесс, который действует, с контрактом c.
+    pre 20: (x # 0) & (c # 0)
+    modifies: -
+    example: while Owns(x, sv) do обслуживать end
+*)
+procedure Owns*(x, c: longint): boolean;
+  var result: boolean;
+begin
+  assert((x # 0) & (c # 0), 20);
+  result := (Machine.Get64(x + NServer) = KXHeap.Mine())
+    & (Machine.Get64(x + NFp) = Machine.Get64(c + 16));
+  return result
+end Owns;
+
+(*@ purpose: Имя s (до 0X, не длиннее n знаков) для сервера с контрактом c: создать, если
+      его нет, закрепить за своим процессом, если оно не закреплено, запомнить контракт, если
+      он ещё неизвестен (connect, ждущие этого, будятся); результат -- имя, если оно своё и
+      контракт тот же, иначе 0.
+    pre 20: c # 0
+    modifies: имена, задачи, процессы, память области
+    example: x := Claim(@okc.contract.T, "times", 6)
+*)
+procedure Claim*(c, s, n: longint): longint;
+  var result: longint;
+begin
+  assert(c # 0, 20);
+  result := Find(s, n, true);
+  if Machine.Get64(result + NServer) = 0 then Machine.Put64(result + NServer, KXHeap.Mine()) end;
+  if (Machine.Get64(result + NServer) = KXHeap.Mine()) & (Machine.Get64(result + NFp) = 0) then
+    Machine.Put64(result + NFp, Machine.Get64(c + 16)); Room(result)
+  end;
+  if ~Owns(result, c) then result := 0 end;
+  return result
+end Claim;
+
+(*@ purpose: Отметить, что имя x ждёт задача с кодом w (KXHeap.Waiter; 0 -- никто): её
+      разбудит connect.
+    pre 20: x # 0
+    modifies: имена
+    example: Watch(x, KXHeap.Waiter()); KTask.Block(0, 0); Watch(x, 0)
+*)
+procedure Watch*(x, w: longint);
+begin
+  assert(x # 0, 20);
+  Machine.Put64(x + NWait, w)
+end Watch;
+
+(*@ purpose: Следующий ожидающий разговор имени x (серверный конец, теперь свой) или 0, если
+      ожидающих нет; connect, ждущие места, будятся.
+    pre 20: x # 0
+    modifies: имена, каналы, задачи, процессы
+    example: e := Take(x)
+*)
+procedure Take*(x: longint): longint;
+  var result: longint;
+begin
+  assert(x # 0, 20);
+  result := 0;
+  if Machine.Get64(x + NCount) > 0 then
+    result := Machine.Get64(x + NPending); KXHeap.Hold(result, KXHeap.Mine());
+    Machine.Copy(x + NPending + 8, x + NPending, 8 * (Machine.Get64(x + NCount) - 1));
+    Machine.Put64(x + NCount, Machine.Get64(x + NCount) - 1);
+    Room(x)
+  end;
+  return result
+end Take;
+
 (*@ purpose: okc_connect (K-9): соединиться с сервером имени s (n -- длина массива); 0 --
       имя никто не обслуживает, его сервер кончился или контракт другой.
     symbol: okc_connect
@@ -356,7 +452,7 @@ end Room;
     modifies: имена, каналы, задачи, процессы, память области, io
     example: connect(c, "times") -- Connect(@okc.contract.T, "times", 6, ...)
 *)
-procedure Connect(c, s, n, where: longint; at: integer): longint;
+procedure Connect*(c, s, n, where: longint; at: integer): longint;
   var result, x, fp: longint;
 begin
   assert(c # 0, 20);
@@ -385,26 +481,18 @@ end Connect;
     example: accept(s, "times") -- Accept(@okc.contract.T, "times", 6, ...)
 *)
 procedure Accept(c, s, n, where: longint; at: integer): longint;
-  var result, x, fp: longint;
+  var result, x: longint;
 begin
   assert(c # 0, 20);
-  x := Find(s, n, true); fp := Machine.Get64(c + 16); result := 0;
-  if Machine.Get64(x + NServer) = 0 then Machine.Put64(x + NServer, KXHeap.Mine()) end;
-  if (Machine.Get64(x + NServer) = KXHeap.Mine()) & (Machine.Get64(x + NFp) = 0) then
-    Machine.Put64(x + NFp, fp); Room(x)
-  end;
-  if (Machine.Get64(x + NServer) = KXHeap.Mine()) & (Machine.Get64(x + NFp) = fp) then
+  x := Claim(c, s, n); result := 0;
+  if x # 0 then
     (*@ invariant -: клиент ещё не принят
         variant: -
     *)
     while Machine.Get64(x + NCount) = 0 do
-      Machine.Put64(x + NWait, KXHeap.Waiter()); KTask.Block(where, at);
-      Machine.Put64(x + NWait, 0)
+      Watch(x, KXHeap.Waiter()); KTask.Block(where, at); Watch(x, 0)
     end;
-    result := Machine.Get64(x + NPending); KXHeap.Hold(result, KXHeap.Mine());
-    Machine.Copy(x + NPending + 8, x + NPending, 8 * (Machine.Get64(x + NCount) - 1));
-    Machine.Put64(x + NCount, Machine.Get64(x + NCount) - 1);
-    Room(x)
+    result := Take(x)
   end;
   return result
 end Accept;

@@ -246,6 +246,8 @@ begin
   Add("procedure Rdtsc*(): longint; begin return 0 end Rdtsc;", buf);
   Add("procedure Switch*(var from: longint; next: longint); begin end Switch;", buf);
   Add("procedure Call*(fn, arg: longint); begin end Call;", buf);
+  Add("procedure CallIP*(fn: longint; i: integer; p: longint); begin end CallIP;", buf);
+  Add("procedure CallPI*(fn, p: longint; i: integer): longint; begin return 0 end CallPI;", buf);
   Add("procedure Roots*(): longint; begin return 0 end Roots;", buf);
   Add("procedure Trap*(kind, code: integer; name: longint; line: integer); begin end Trap;", buf);
   Add("procedure Syscall*(n, a, b, c, d: longint): longint; begin return 0 end Syscall;", buf);

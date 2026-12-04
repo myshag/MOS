@@ -6,8 +6,9 @@
       (fd 2), Now (2) -- миллисекунды таймера; для обменной кучи и каналов между процессами
       (раздел 12): Self (3) -- номер процесса, Exchange (4) -- начало (a = 0) или конец
       (a = 1) обменной кучи, Signal (5) -- разбудить процесс a, SignalAll (6) -- все
-      процессы, кроме a, Sleep (7) -- спать, пока счётчик пробуждений равен a (результат --
-      новый счётчик или -1 при взаимной блокировке, KProc.Sleep).
+      процессы, кроме a, Sleep (7) -- спать, пока счётчик пробуждений равен a (b # 0 --
+      сервис ждёт клиентов; результат -- новый счётчик, -1 при взаимной блокировке или -2,
+      если сервису пора кончиться, KProc.Sleep).
     note: Адреса процесса проверяются: буфер Write -- внутри [KVm.Low, KVm.High); страницы
       кучи и стека, которых ещё нет, даёт отказ страницы (KUser.Fault), чужой адрес --
       ловушка процесса. Неизвестный номер или неверный аргумент -- результат -1.
@@ -81,7 +82,7 @@ begin
   elsif n = Exchange then result := Region(a)
   elsif n = Signal then KProc.Signal(Proc(a)); result := 0
   elsif n = SignalAll then KProc.SignalAll(Proc(a)); result := 0
-  elsif n = Sleep then result := KProc.Sleep(KUser.Current(), a)
+  elsif n = Sleep then result := KProc.Sleep(KUser.Current(), a, b # 0)
   end;
   return result
 end Call;

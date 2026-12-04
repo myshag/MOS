@@ -51,7 +51,7 @@ void okc_trap(int kind, int code, const char *mod, int line) {
   case 14: fprintf(stderr, "Runtime error: deadlock"); break;
   default: fprintf(stderr, "Runtime error: file is not open\n"); exit(2);
   }
-  if (mod[0]) fprintf(stderr, " on line %d in module %s", line, mod);
+  if (mod && mod[0]) fprintf(stderr, " on line %d in module %s", line, mod);
   fprintf(stderr, "\n");
   exit(2);
 }

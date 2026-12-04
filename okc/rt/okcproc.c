@@ -483,7 +483,7 @@ static void svc_snapshot(Service *sv) {
 
 /* Заглушка клиента: послать запрос i (блок m) и вернуть ответ; NULL -- сервис недоступен
    (V-7), блок m тогда освобождён. */
-void *okc_svc_call(Service *sv, int i, void *m, const char *mod, int line) {
+__attribute__((weak)) void *okc_svc_call(Service *sv, int i, void *m, const char *mod, int line) {
   void *r;
   if (sv->conn == NULL) sv->conn = okc_connect(&sv->c, sv->path, XNAMELEN, mod, line);
   if (sv->conn == NULL) { okc_dispose(m); return NULL; }
@@ -547,7 +547,7 @@ static int svc_inherit(Service *sv, Name *x, End ***cl, int *cap) {
 /* Сервер: принимать разговоры по имени сервиса и выполнять запросы строго по одному (V-8),
    по кругу между клиентами. Кончается, когда пускач велит (все процессы ждут), а без
    пускача -- когда клиентов больше не будет. */
-void okc_svc_serve(Service *sv) {
+__attribute__((weak)) void okc_svc_serve(Service *sv) {
   End **cl = NULL;
   int ncl = 0, cap = 0, next = 0;
   Name *x;

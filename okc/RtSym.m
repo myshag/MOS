@@ -9,7 +9,7 @@
 module RtSym;
 
 const
-  Count* = 22;      (* число функций *)
+  Count* = 24;      (* число функций *)
   NoSym* = -1;      (* нет такой функции *)
   Syscall* = 20;    (* okc_syscall: системный вызов ядра MOS (вход Machine.SysEntry) *)
   NameLen* = 16;    (* наибольшая длина имени и сигнатуры с 0X *)
@@ -44,7 +44,9 @@ begin
   | 18: copy("okc_connect", s)
   | 19: copy("okc_accept", s)
   | 20: copy("okc_syscall", s)
-  else copy("okc_start", s)
+  | 21: copy("okc_start", s)
+  | 22: copy("okc_svc_call", s)
+  else copy("okc_svc_serve", s)
   end
 end Name;
 
@@ -75,7 +77,9 @@ begin
   | 17: copy("i:ipppi", s)
   | 18, 19: copy("p:pplpi", s)
   | 20: copy("l:lllll", s)
-  else copy("v:", s)
+  | 21: copy("v:", s)
+  | 22: copy("p:pippi", s)
+  else copy("v:p", s)
   end
 end Sig;
 

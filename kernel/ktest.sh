@@ -10,8 +10,9 @@
 #    запускаются пускачом Launch (QEMU -initrd); test/proc/X.sys -- несколько процессов (по
 #    программе в строке, путь -- от test/proc; слова после пути -- имена, которые пускач
 #    закрепляет за процессом). Ожидаемое -- те же X.exp и X.err, код -- из X.code, если он
-#    есть. Системы процессов okc/xtest/sys из SYS (строка .sys -- имя модуля и имена) --
-#    каналы между процессами (раздел 12) с теми же ожидаемыми, что у okcsys на Linux.
+#    есть. Системы процессов okc/xtest/sys из SYS (строка .sys -- модули образа через
+#    запятую, корень -- последний, и имена) -- каналы между процессами и сервисы (разделы 12
+#    и 13) с теми же ожидаемыми, что у okcsys на Linux.
 # 3. Модульные тесты okc (имена -- аргументы или все из TESTS в okc/Makefile): тест
 #    собирается для Linux (okc + rt/okcrt.c), для ядра и процессом; вывод, первая строка
 #    ошибок и код должны совпасть. Тест, который не собирается для ядра (например, нужен
@@ -24,10 +25,10 @@ OUT=build
 KMODS="KCopy.m Serial.m KExit.m KTrap.m KMem.m KGc.m KXMem.m KProc.m KIdle.m KXHeap.m KTask.m KChan.m
   KCpu.m KIdt.m KPic.m KTimer.m KKbd.m KFrame.m KVm.m KUser.m KSys.m Out.m Err.m Timer.m"
 UMODS="KCopy.m user/Serial.m KTrap.m user/KExit.m user/KMem.m KGc.m KXMem.m user/KProc.m user/KIdle.m
-  KXHeap.m KTask.m KChan.m Out.m Err.m user/Timer.m user/UStart.m"
+  KXHeap.m KTask.m KChan.m KSvc.m Out.m Err.m user/Timer.m user/UStart.m"
 CC="clang -O2 -c -w --target=x86_64-unknown-none-elf -march=x86-64-v2 -fno-pic"
 STD="../okc/std/Strings.m ../okc/std/Bit.m ../okc/std/Conv.m"
-SYS="Echo Graph Flood Crash Cycle"
+SYS="Echo Graph Flood Crash Cycle Store Users Pre Down"
 mkdir -p $OUT
 status=0
 
@@ -97,7 +98,7 @@ fi
 if [ $# = 0 ]; then
   for src in test/*.m ../okc/xtest/gc/*Test.m ../okc/xtest/Linear*.m ../okc/xtest/Chan*.m; do
     name=$(basename $src .m)
-    [ $name = XProcTest ] && continue   # только Linux: процессы изображает xtest/gc/KProc.m
+    case $name in XProcTest|SvcTest) continue ;; esac   # только Linux (xtest/gc/KProc.m, KTrap.m)
     if ! image $name $src; then echo "$name: build failed"; cat $OUT/$name.log; status=1; continue; fi
     [ -n "$noqemu" ] && { echo "$name: built"; continue; }
     boot $name
@@ -117,8 +118,11 @@ if [ $# = 0 ]; then
     name=$(basename $sys .sys); dir=$(dirname $sys); mods=""; i=0
     while read prog names; do
       i=$((i + 1))
-      case $prog in *.m) src=$dir/$prog ;; *) src=$dir/$prog.m ;; esac
-      app p-$name-$i $src || { echo "p-$name: build failed ($prog)"; mods=""; break; }
+      case $prog in
+        *.m) src=$dir/$prog ;;
+        *) src=$(echo $prog | tr ',' '\n' | sed "s#.*#$dir/&.m#" | tr '\n' ' ') ;;
+      esac
+      app p-$name-$i "$src" || { echo "p-$name: build failed ($prog)"; mods=""; break; }
       mods="$mods${mods:+,}$OUT/p-$name-$i.app${names:+ $names}"
     done < $sys
     [ -z "$mods" ] && { status=1; continue; }
