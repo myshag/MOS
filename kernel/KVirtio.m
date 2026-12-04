@@ -9,6 +9,9 @@
       лежит в закреплённом блоке KGc с выравниванием на страницу: описатели (16n байтов),
       доступные (6 + 2n), с новой страницы -- использованные (6 + 8n). Память ядра
       отображена сама на себя, поэтому адрес -- физический. Цепочки исполняются по одной.
+      Процесс-драйвер (docs/KERNEL.md, раздел 18) кладёт очередь в буфер обменной кучи
+      (Bytes, Place: её адреса тоже физические) и ждёт не в Wait (hlt -- команда ядра), а
+      прерывания через Dev.Wait.
 *)
 module KVirtio;
 
@@ -70,24 +73,53 @@ begin
   Machine.Out8(io + 12H, Ack + Driver + Ok)
 end Ready;
 
-(*@ purpose: Настроить очередь index устройства с портами io: память, номер страницы.
+(*@ purpose: Байтов памяти под очередь index устройства с портами io (кратно странице).
+    pre 20: (io > 0) & (index >= 0)
+    post 60: (result > 0) & (result mod Page = 0)
+    modifies: io
+    example: Bytes(0C040H, 0) = 10000H у диска QEMU (256 описателей)
+*)
+procedure Bytes*(io, index: integer): longint;
+  var result, n: longint;
+begin
+  assert((io > 0) & (index >= 0), 20);
+  Machine.Out16(io + 0EH, index); n := Machine.In16(io + 0CH);
+  result := Up(16 * n + 6 + 2 * n) + Up(6 + 8 * n);
+  if n = 0 then result := Page end;
+  assert((result > 0) & (result mod Page = 0), 60);
+  return result
+end Bytes;
+
+(*@ purpose: Настроить очередь index устройства с портами io в памяти a (Bytes(io, index)
+      байтов с начала страницы; адрес физический): обнулить её, сообщить номер страницы.
+    pre 20: (io > 0) & (index >= 0) & (a > 0) & (a mod Page = 0)
+    post 60: q.size > 0
+    modifies: q, память по a, io
+    example: Place(io, 0, буфер, q)
+*)
+procedure Place*(io, index: integer; a: longint; var q: Queue);
+  var n: longint;
+begin
+  assert((io > 0) & (index >= 0) & (a > 0) & (a mod Page = 0), 20);
+  q.io := io; q.index := index; q.next := 0; q.seen := 0;
+  Machine.Fill(a, Bytes(io, index), 0);
+  q.size := Machine.In16(io + 0CH); n := q.size;
+  q.desc := a; q.avail := a + 16 * n; q.used := a + Up(16 * n + 6 + 2 * n);
+  Machine.Out32(io + 8, short(a div Page));
+  assert(q.size > 0, 60)
+end Place;
+
+(*@ purpose: Настроить очередь index устройства с портами io в памяти ядра (закреплённый блок
+      KGc).
     pre 20: (io > 0) & (index >= 0)
     post 60: q.size > 0
     modifies: q, io
     example: Setup(0C040H, 0, q) -- q.size = 256 у диска QEMU
 *)
 procedure Setup*(io, index: integer; var q: Queue);
-  var n, a, bytes: longint;
 begin
   assert((io > 0) & (index >= 0), 20);
-  q.io := io; q.index := index; q.next := 0; q.seen := 0;
-  Machine.Out16(io + 0EH, index);
-  q.size := Machine.In16(io + 0CH); n := q.size;
-  bytes := Up(16 * n + 6 + 2 * n) + Up(6 + 8 * n);
-  a := Up(KGc.New(bytes + Page));
-  Machine.Fill(a, bytes, 0);
-  q.desc := a; q.avail := a + 16 * n; q.used := a + Up(16 * n + 6 + 2 * n);
-  Machine.Out32(io + 8, short(a div Page));
+  Place(io, index, Up(KGc.New(Bytes(io, index) + Page)), q);
   assert(q.size > 0, 60)
 end Setup;
 

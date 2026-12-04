@@ -125,13 +125,30 @@ begin
   while (result < Max) & (state[result] # 0) do inc(result) end;
   if (result = Max) or ~Valid(a, n) then result := None
   else
-    if kernel = 0 then kernel := KVm.Kernel(Machine.ReadCR(3)); KTask.Kernel(KCpu.Rsp0()) end;
+    if kernel = 0 then
+      kernel := KVm.Kernel(Machine.ReadCR(3)); KTask.Kernel(KCpu.Rsp0()); KTask.IoMap(KCpu.IoMap())
+    end;
     state[result] := Running; codes[result] := 0; image[result] := a; bytes[result] := n;
     KProc.Begin(result);
     KTask.Spawn(Machine.ProcAdr(Run), 0); owner[KTask.Newest()] := result + 1
   end;
   return result
 end Start;
+
+(*@ purpose: Карта портов процесса p -- KCpu.MapSize байтов с адреса a ядра (KDev): со
+      следующего переключения на его задачу кольцу 3 открыты порты с битом 0.
+    pre 20: (p >= 0) & (p < Max) & (state[p] = Running) & (a > 0)
+    modifies: карта портов задачи
+    example: Ports(p, карта) в KDev.Bind
+*)
+procedure Ports*(p: integer; a: longint);
+  var t: integer;
+begin
+  assert((p >= 0) & (p < Max) & (state[p] = Running) & (a > 0), 20);
+  for t := 1 to Tasks - 1 do
+    if owner[t] = p + 1 then KTask.Ports(t, a) end
+  end
+end Ports;
 
 (*@ purpose: n байтов с адреса a лежат в пространстве процесса [KVm.Low, KVm.High) (страниц
       может ещё не быть -- их даст отказ страницы, Fault).

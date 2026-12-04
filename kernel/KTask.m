@@ -19,7 +19,8 @@
       следующая (на нём ещё выполняется сам конец задачи). Задача процесса (KUser, Enter)
       живёт в своём адресном пространстве (space -- значение CR3) и имеет стек ядра trap для
       системных вызовов и прерываний в кольце 3: при переключении на неё KTask грузит CR3 и
-      ставит вершину trap в TSS (rsp0) и в Machine.SysStack. Задачи без пространства --
+      ставит вершину trap в TSS (rsp0) и в Machine.SysStack, а карту портов задачи ports
+      (процесс-драйвер, раздел 18; 0 -- все закрыты) -- в карту TSS. Задачи без пространства --
       в пространстве ядра home. На Linux пространств нет, и эти команды не выполняются.
 *)
 module KTask;
@@ -34,6 +35,7 @@ const
   Canary = 5AFE0C0DE5AFE00H;   (* контрольное слово на дне стека задачи *)
   Control = 37F00001F80H;      (* MXCSR 1F80H и слово управления x87 37FH, как при запуске *)
   None = -1;                   (* нет задачи *)
+  Map = 8192;                  (* байтов карты портов, KCpu.MapSize *)
 
 var
   sp, stack, fn, env: array Max of longint;   (* сохранённый rsp, стек, переходник, окружение *)
@@ -46,6 +48,8 @@ var
   head, tail, cur, dead, live, count: integer; (* очередь, текущая, кончившаяся, живые *)
   newest: integer;                            (* последняя созданная задача *)
   home, loaded, rsp0: longint;                (* CR3 ядра, загруженный CR3, поле RSP0 TSS *)
+  ports: array Max of longint;                (* карта портов задачи (0 -- все закрыты) *)
+  iomap, shown: longint;                      (* карта портов TSS; какая в ней сейчас *)
   joining, started: boolean;                  (* главная ждёт в Join; Init выполнен *)
 
 (*@ purpose: Настроить таблицу задач при первом обращении: главная задача -- 0.
@@ -59,7 +63,7 @@ begin
   if ~started then
     for i := 0 to Max - 1 do
       used[i] := false; queued[i] := false; waiting[i] := false; tops[i] := 0; link[i] := None;
-      space[i] := 0; trap[i] := 0
+      space[i] := 0; trap[i] := 0; ports[i] := 0
     end;
     used[0] := true; cur := 0; head := None; tail := None; dead := None; live := 0; count := 0;
     joining := false; started := true;
@@ -106,13 +110,15 @@ begin
   if (dead # None) & (dead # cur) then
     KGc.Free(stack[dead]); used[dead] := false; tops[dead] := 0; space[dead] := 0;
     if trap[dead] # 0 then KGc.Free(trap[dead]); trap[dead] := 0 end;
+    ports[dead] := 0;
     dead := None
   end
 end Reap;
 
 (*@ purpose: Текущая задача получила процессор: освободить кончившуюся (Reap); если есть
       пространства процессов -- загрузить CR3 задачи (или ядра) и стек ядра для кольца 3.
-    modifies: dead, used, tops, space, trap, loaded, память кучи, CR3, TSS, @okc.ksp
+    modifies: dead, used, tops, space, trap, loaded, shown, память кучи, CR3, TSS (rsp0, карта
+      портов), @okc.ksp
     example: Arrive после Machine.Switch и в начале Start
 *)
 procedure Arrive;
@@ -127,6 +133,12 @@ begin
       top := trap[cur] + TrapSize;
       Machine.SysStack(top);
       if rsp0 # 0 then Machine.Put64(rsp0, top) end
+    end;
+    if (iomap # 0) & (ports[cur] # shown) then
+      if ports[cur] = 0 then Machine.Fill(iomap, Map, 0FFH)
+      else Machine.Copy(ports[cur], iomap, Map)
+      end;
+      shown := ports[cur]
     end
   end
 end Arrive;
@@ -315,6 +327,29 @@ begin
   assert(a > 0, 20);
   rsp0 := a
 end Kernel;
+
+(*@ purpose: Адрес карты портов TSS (KCpu.IoMap): туда KTask пишет карту задачи.
+    pre 20: a > 0
+    modifies: iomap
+    example: IoMap(KCpu.IoMap())
+*)
+procedure IoMap*(a: longint);
+begin
+  assert(a > 0, 20);
+  iomap := a
+end IoMap;
+
+(*@ purpose: Карта портов задачи t -- Map байтов с адреса a (бит 0 -- порт открыт кольцу 3;
+      0 -- все закрыты); действует со следующего переключения на t.
+    pre 20: (t > 0) & (t < Max) & used[t] & (a >= 0)
+    modifies: ports
+    example: Ports(t, карта драйвера)
+*)
+procedure Ports*(t: integer; a: longint);
+begin
+  assert((t > 0) & (t < Max) & used[t] & (a >= 0), 20);
+  ports[t] := a
+end Ports;
 
 (*@ purpose: Последняя созданная задача (её номер -- для KUser после Spawn).
     modifies: -

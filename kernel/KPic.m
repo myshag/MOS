@@ -38,6 +38,20 @@ begin
   if mask div ash(1, bit) mod 2 = 1 then Machine.Out8(port, mask - ash(1, bit)) end
 end Enable;
 
+(*@ purpose: Запретить линию irq: поставить её бит в маске своего контроллера.
+    pre 20: (irq >= 0) & (irq < 16)
+    modifies: io
+    example: Disable(11) -- линия процесса-драйвера до его ответа
+*)
+procedure Disable*(irq: integer);
+  var port, bit, mask: integer;
+begin
+  assert((irq >= 0) & (irq < 16), 20);
+  if irq < 8 then port := Master + 1; bit := irq else port := Slave + 1; bit := irq - 8 end;
+  mask := Machine.In8(port);
+  if mask div ash(1, bit) mod 2 = 0 then Machine.Out8(port, mask + ash(1, bit)) end
+end Disable;
+
 (*@ purpose: Конец обработки прерывания линии irq (ведомому -- тоже, если irq >= 8).
     pre 20: (irq >= 0) & (irq < 16)
     modifies: io

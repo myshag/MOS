@@ -12,6 +12,8 @@
       его в прерывании таймера, поэтому depth читается и пишется volatile (Machine.Get64,
       Put64) -- в том же порядке, что и обменная область. В ожидании (KTask.Block) участок
       прерывается (Hush): там блоки согласованы, а другие задачи процесса работают.
+      Процесс-драйвер, ждущий прерывания устройства (Device, Dev.Wait), спит в режиме
+      устройства: ядро не считает его сон взаимной блокировкой (docs/KERNEL.md, раздел 18).
 *)
 module KIdle;
 
@@ -19,14 +21,16 @@ import Machine, Serial;
 
 const
   Sleep = 7; Quiet = 8;     (* KSys.Sleep, KSys.Quiet *)
-  Keep = 9; Fetch = 10;     (* KSys.Save, KSys.Load *)
+  Keep = 9; Fetch = 10;     (* KCall.Save, KCall.Load *)
   Doomed = -1; Stop = -2;   (* ответы Sleep: взаимная блокировка, сервису пора кончиться *)
+  Serve = 1; Wire = 2;      (* режимы сна: KProc.Serving, KProc.Device *)
 
 var
   seen: longint;      (* счётчик пробуждений, который процесс уже видел *)
   serving: boolean;   (* сервис ждёт клиентов *)
   stopped: boolean;   (* сервису пора кончиться *)
   depth: longint;     (* вложенность участков обменной области *)
+  devices: integer;   (* задач, ждущих прерывания устройства *)
 
 (*@ purpose: Спать до пробуждения: истина -- разбудили (задачам проверить условия снова),
       ложь -- взаимная блокировка.
@@ -38,7 +42,7 @@ procedure Idle*(): boolean;
 begin
   Serial.Flush;
   s := 0;
-  if serving then s := 1 end;
+  if devices > 0 then s := Wire elsif serving then s := Serve end;
   r := Machine.Syscall(Sleep, seen, s, 0, 0); result := r # Doomed;
   if r = Stop then stopped := true elsif r >= 0 then seen := r end;
   return result
@@ -66,6 +70,18 @@ procedure Serving*(b: boolean);
 begin
   serving := b
 end Serving;
+
+(*@ purpose: Задач, ждущих прерывания устройства, стало больше на d (Dev.Wait: 1 перед
+      ожиданием, -1 после): пока они есть, процесс спит в режиме устройства.
+    pre 20: devices + d >= 0
+    modifies: devices
+    example: Device(1); ждать; Device(-1)
+*)
+procedure Device*(d: integer);
+begin
+  assert(devices + d >= 0, 20);
+  devices := devices + d
+end Device;
 
 (*@ purpose: Ждут все процессы, и сервису пора кончиться.
     modifies: -

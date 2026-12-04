@@ -18,6 +18,10 @@
       прерванный в кольце 3 процесса p; когда процесс отработал Slice тиков подряд и не
       внутри участка обменной области (слово по адресу quiet[p], KIdle.Enter -- Leave),
       KTask.Yield отдаёт процессор следующей готовой задаче, а он встаёт в конец очереди.
+      Процесс-драйвер спит в ожидании прерывания устройства (Sleep с режимом Device,
+      docs/KERNEL.md, раздел 18): такой сон -- не взаимная блокировка, его разбудит
+      прерывание; пока спит он, Stall никого не отмечает, а простой ядра ждёт прерываний
+      (Waiting, KDev).
 *)
 module KProc;
 
@@ -26,12 +30,14 @@ import KTask, Machine;
 const
   Max* = 32;          (* процессов, как KUser.Max *)
   Slice* = 10;        (* тиков (мс) подряд, после которых процесс уступает процессор *)
+  Normal* = 0; Serving* = 1; Device* = 2;   (* режимы сна: обычный, сервис, устройство *)
 
 var
   count, want: array Max of longint;   (* пробуждения; значение, при котором процесс спит *)
   sleeper: array Max of integer;       (* задача ядра, ждущая в Sleep, + 1 (0 -- нет) *)
   alive, doomed: array Max of boolean; (* процесс жив; отмечен взаимной блокировкой *)
   idle, stopped: array Max of boolean; (* спит простаивающий сервис; ему пора кончиться *)
+  device: array Max of boolean;        (* спит драйвер, ждущий прерывания *)
   quiet: array Max of longint;         (* адрес вложенности участков процесса (0 -- нет) *)
   run: array Max of integer;           (* тиков подряд в кольце 3 *)
 
@@ -61,16 +67,40 @@ begin
   return result
 end Asleep;
 
-(*@ purpose: Если живые процессы есть и все спят: первый, который не простаивающий сервис,
-      -- взаимная блокировка (K-19); если такого нет, всем сервисам пора кончиться. Отмеченные
-      процессы будятся.
+(*@ purpose: Есть процесс-драйвер, который спит в ожидании прерывания устройства.
+    modifies: -
+    example: if Waiting() then ждать прерываний end -- KDev
+*)
+procedure Waiting*(): boolean;
+  var result: boolean; p: integer;
+begin
+  result := false;
+  for p := 0 to Max - 1 do result := result or Asleep(p) & device[p] end;
+  return result
+end Waiting;
+
+(*@ purpose: Процесс p жив.
+    modifies: -
+    example: Alive(0) после Begin(0)
+*)
+procedure Alive*(p: integer): boolean;
+  var result: boolean;
+begin
+  result := (p >= 0) & (p < Max);
+  if result then result := alive[p] end;
+  return result
+end Alive;
+
+(*@ purpose: Если живые процессы есть и все спят и ни один не ждёт прерывания устройства:
+      первый, который не простаивающий сервис, -- взаимная блокировка (K-19); если такого нет,
+      всем сервисам пора кончиться. Отмеченные процессы будятся.
     modifies: doomed, stopped, очередь готовых KTask
     example: Stall в Sleep и End
 *)
 procedure Stall;
   var p, first, busy: integer; all: boolean;
 begin
-  first := -1; busy := -1; all := true;
+  first := -1; busy := -1; all := ~Waiting();
   for p := Max - 1 to 0 by -1 do
     if alive[p] then
       first := p; all := all & Asleep(p);
@@ -114,13 +144,14 @@ end SignalAll;
 
 (*@ purpose: Процесс p начинает жить.
     pre 20: (p >= 0) & (p < Max)
-    modifies: count, want, sleeper, alive, doomed, idle, stopped, quiet, run
+    modifies: count, want, sleeper, alive, doomed, idle, stopped, device, quiet, run
     example: Begin(p) в KUser.Start
 *)
 procedure Begin*(p: integer);
 begin
   assert((p >= 0) & (p < Max), 20);
   alive[p] := true; doomed[p] := false; idle[p] := false; stopped[p] := false;
+  device[p] := false;
   count[p] := 0; want[p] := 0; sleeper[p] := 0; quiet[p] := 0; run[p] := 0
 end Begin;
 
@@ -137,25 +168,27 @@ begin
 end End;
 
 (*@ purpose: Процесс p, все задачи которого ждут, спит, пока счётчик пробуждений равен seen
-      (serving -- это сервис, который ждёт клиентов); результат -- новое значение счётчика,
-      -1 (взаимная блокировка, K-19) или -2 (сервису пора кончиться).
+      (mode: Normal; Serving -- сервис, который ждёт клиентов; Device -- драйвер ждёт
+      прерывания); результат -- новое значение счётчика, -1 (взаимная блокировка, K-19) или
+      -2 (сервису пора кончиться).
     pre 20: (p >= 0) & (p < Max) & alive[p]
     post 60: result >= -2
-    modifies: want, sleeper, idle, doomed, stopped, задачи, очередь готовых KTask, io
-    example: системный вызов Sleep: seen := Sleep(p, seen, false)
+    modifies: want, sleeper, idle, device, doomed, stopped, задачи, очередь готовых KTask, io
+    example: системный вызов Sleep: seen := Sleep(p, seen, Normal)
 *)
-procedure Sleep*(p: integer; seen: longint; serving: boolean): longint;
+procedure Sleep*(p: integer; seen: longint; mode: integer): longint;
   var result: longint;
 begin
   assert((p >= 0) & (p < Max) & alive[p], 20);
   if (count[p] = seen) & ~doomed[p] & ~stopped[p] then
-    want[p] := seen; sleeper[p] := KTask.Current() + 1; idle[p] := serving;
+    want[p] := seen; sleeper[p] := KTask.Current() + 1;
+    idle[p] := mode = Serving; device[p] := mode = Device;
     Stall;
     (*@ invariant -: пробуждений не было, отметок нет
         variant: -
     *)
     while (count[p] = seen) & ~doomed[p] & ~stopped[p] do KTask.Block(0, 0) end;
-    sleeper[p] := 0; idle[p] := false
+    sleeper[p] := 0; idle[p] := false; device[p] := false
   end;
   if doomed[p] then doomed[p] := false; result := -1
   elsif stopped[p] then stopped[p] := false; result := -2

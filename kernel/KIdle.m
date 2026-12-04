@@ -1,8 +1,10 @@
 (*@ module: KIdle
     kind: system
-    purpose: Что делать KTask, когда все задачи ждут (docs/KERNEL.md, раздел 12): в ядре и на
-      Linux будить их некому, это взаимная блокировка (K-19). В процессе тот же интерфейс
-      даёт kernel/user/KIdle.m: процесс спит в ядре, пока его не разбудит другой процесс.
+    purpose: Что делать KTask, когда все задачи ждут (docs/KERNEL.md, раздел 12): на Linux
+      будить их некому, это взаимная блокировка (K-19); в ядре спросить обработчик Hook
+      (KDev: процесс-драйвер ждёт прерывания устройства -- ждать его, раздел 18). В процессе
+      тот же интерфейс даёт kernel/user/KIdle.m: процесс спит в ядре, пока его не разбудит
+      другой процесс.
       Сервис (KSvc) спрашивает здесь, есть ли другие процессы (Alone) и не пора ли ему
       кончиться (Stopped), и говорит, что ждёт клиентов (Serving). Участки обменной области
       (Enter, Leave, Hush) важны только процессу, которого ядро вытесняет по таймеру
@@ -11,19 +13,37 @@
 *)
 module KIdle;
 
+import Machine;
+
+var
+  hook: longint;   (* обработчик простоя fn(0, адрес woke) (0 -- нет) *)
+  woke: longint;   (* ответ обработчика: не 0 -- задачи могли разбудить *)
+
 (*@ purpose: Все задачи ждут: истина -- их могли разбудить извне (проверить условия снова),
-      ложь -- взаимная блокировка.
-    post 60: ~result
-    modifies: -
+      ложь -- взаимная блокировка. Решает обработчик hook (без него -- ложь).
+    modifies: woke, всё, что меняет hook
     example: if ~Idle() then ловушка deadlock end
 *)
 procedure Idle*(): boolean;
   var result: boolean;
 begin
   result := false;
-  assert(~result, 60);
+  if hook # 0 then
+    woke := 0; Machine.CallIP(hook, 0, Machine.Adr(woke));
+    result := Machine.Get64(Machine.Adr(woke)) # 0
+  end;
   return result
 end Idle;
+
+(*@ purpose: Простой (Idle) зовёт fn(0, a) -- адрес процедуры с параметрами (integer,
+      longint), Machine.ProcAdr; она пишет по адресу a слово: не 0 -- задачи могли разбудить.
+    modifies: hook
+    example: Hook(Machine.ProcAdr(Pump)) в теле KDev
+*)
+procedure Hook*(fn: longint);
+begin
+  hook := fn
+end Hook;
 
 (*@ purpose: Других процессов нет: сервис кончается, когда у него нет клиентов и других
       задач (клиентов больше не будет).

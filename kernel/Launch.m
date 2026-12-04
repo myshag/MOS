@@ -5,11 +5,12 @@
       кончатся, и кончает работу машины с кодом первого процесса, кончившегося неудачно
       (иначе 0), как okcsys на Linux. Неверный образ -- сообщение в COM2 и код 2. Слова
       строки модуля после имени файла (-initrd "echo.app /svc/echo") -- имена, которые
-      пускач закрепляет за процессом (N-1, KChan.Bind).
+      пускач закрепляет за процессом (N-1, KChan.Bind), а слово "pci:VVVV:DDDD" -- устройство
+      PCI, которое процесс получает как драйвер (KDev.Bind, docs/KERNEL.md, раздел 18).
 *)
 module Launch;
 
-import KChan, KExit, KMem, KTask, KUser, Serial;
+import KChan, KDev, KExit, KMem, KTask, KUser, Serial;
 
 const NoImage = 2;   (* код: образ неверен *)
 
@@ -20,7 +21,7 @@ var
 (*@ purpose: Закрепить за процессом p имена из строки модуля Multiboot номер k (слова после
       первого; слово длиннее 127 знаков делится).
     pre 20: (k >= 0) & (k < KMem.Modules()) & (p >= 0)
-    modifies: имена, память области
+    modifies: имена, устройства, память области, io
     example: Names(0, 0) для строки "build/echo.app /svc/echo"
 *)
 procedure Names(k, p: integer);
@@ -48,7 +49,7 @@ begin
       word[j] := line[c]; inc(c); inc(j)
     end;
     word[j] := 0X;
-    if j > 0 then KChan.Bind(word, p) end
+    if (j > 0) & ~KDev.Bind(word, p) then KChan.Bind(word, p) end
   end
 end Names;
 

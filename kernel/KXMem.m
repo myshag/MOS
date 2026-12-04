@@ -28,6 +28,7 @@ const
   Lists = 64;                (* свободный список класса c -- слово Lists + 8 * c *)
   Live* = 24; Names* = 32; Layouts* = 40;   (* общие слова заголовка (Slot) *)
   Free* = 0; Object* = 1; Channel* = 2; Name* = 3; Layout* = 4;   (* виды блоков *)
+  Buffer* = 5;               (* буфер драйвера для DMA (docs/KERNEL.md, раздел 18) *)
   NoMemory = 7;              (* вид ловушки okc_trap: out of memory *)
 
 var

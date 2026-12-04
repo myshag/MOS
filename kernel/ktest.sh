@@ -16,7 +16,9 @@
 #    запятую, корень -- последний, и имена) -- каналы между процессами и сервисы (разделы 12
 #    и 14) с теми же ожидаемыми, что у okcsys на Linux. Строка "--" делит систему на запуски
 #    один за другим (вывод общий, код -- первый ненулевой) с общим диском в 1 МиБ -- на нём
-#    сервисы хранят состояние (раздел 16).
+#    сервисы хранят состояние (раздел 16). test/drv/X.sys -- системы с драйверами в кольце 3
+#    (раздел 18, слово "pci:VVVV:DDDD" -- устройство процесса); диск системы есть и при одном
+#    запуске, если есть X.disk (его начало).
 # 3. Модульные тесты okc (имена -- аргументы или все из TESTS в okc/Makefile): тест
 #    собирается для Linux (okc + rt/okcrt.c), для ядра и процессом; вывод, первая строка
 #    ошибок и код должны совпасть. Тест, который не собирается для ядра (например, нужен
@@ -28,10 +30,10 @@ OKC=${OKC:-../okc/build/okc}
 OUT=build
 KMODS="KCopy.m Serial.m KExit.m KTrap.m KMem.m KGc.m KXMem.m KProc.m KIdle.m KXHeap.m KTask.m KChan.m
   KCpu.m KIdt.m KPic.m KTimer.m KKbd.m KPci.m KVirtio.m KBlk.m KStore.m KNet.m
-  KFrame.m KVm.m KUser.m KSys.m Out.m
+  KFrame.m KVm.m KUser.m KDev.m KCall.m KSys.m Out.m
   Err.m Timer.m"
 UMODS="KCopy.m user/Serial.m KTrap.m user/KExit.m user/KMem.m KGc.m KXMem.m user/KProc.m user/KIdle.m
-  KXHeap.m KTask.m KChan.m KSvc.m Out.m Err.m user/Timer.m user/UStart.m"
+  KXHeap.m KTask.m KChan.m KSvc.m KVirtio.m user/Dev.m Out.m Err.m user/Timer.m user/UStart.m"
 CC="clang -O2 -c -w --target=x86_64-unknown-none-elf -march=x86-64-v2 -fno-pic"
 STD="../okc/std/Strings.m ../okc/std/Bit.m ../okc/std/Conv.m"
 SYS="Echo Graph Flood Crash Cycle Store Users Pre Down Upgrade Persist"
@@ -131,7 +133,7 @@ if [ $# = 0 ]; then
     boot Launch p-$name $OUT/p-$name.app
     check $(dirname $src)/$name p-$name
   done
-  for sys in test/proc/*.sys $(for s in $SYS; do echo ../okc/xtest/sys/$s.sys; done); do
+  for sys in test/proc/*.sys test/drv/*.sys $(for s in $SYS; do echo ../okc/xtest/sys/$s.sys; done); do
     name=$(basename $sys .sys); dir=$(dirname $sys); mods=""; i=0; ok=1
     rm -f $OUT/p-$name.parts
     while read prog names; do
@@ -147,10 +149,12 @@ if [ $# = 0 ]; then
     echo "$mods" >> $OUT/p-$name.parts
     [ $ok = 0 ] && { status=1; continue; }
     [ -n "$noqemu" ] && { echo "p-$name: built"; continue; }
-    # Запуски по очереди с общим диском (если их несколько); вывод -- общий.
+    # Запуски по очереди с общим диском (если их несколько или есть $dir/$name.disk -- начало
+    # диска); вывод -- общий.
     sysdisk=""
-    if [ $(wc -l < $OUT/p-$name.parts) -gt 1 ]; then
+    if [ $(wc -l < $OUT/p-$name.parts) -gt 1 ] || [ -f $dir/$name.disk ]; then
       sysdisk=$OUT/p-$name.img; rm -f $sysdisk; truncate -s 1M $sysdisk
+      [ -f $dir/$name.disk ] && dd if=$dir/$name.disk of=$sysdisk conv=notrunc status=none
     fi
     : > $OUT/p-$name.all; : > $OUT/p-$name.allerr; first=0; k=0
     while read m; do

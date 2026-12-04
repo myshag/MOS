@@ -13,8 +13,8 @@ import KIdt, KPic, KPci, KVirtio, Machine;
 
 const
   Sector* = 512;        (* байтов в секторе *)
-  Vendor = 1AF4H;       (* производитель virtio *)
-  Id = 1001H;           (* номер диска virtio (legacy) *)
+  Vendor* = 1AF4H;      (* производитель virtio *)
+  Id* = 1001H;          (* номер диска virtio (legacy) *)
   In = 0; Out = 1;      (* виды запроса: чтение, запись *)
 
 var

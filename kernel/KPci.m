@@ -122,6 +122,25 @@ begin
   return result
 end Io;
 
+(*@ purpose: Число портов окна BAR0 устройства dev (проба: записать единицы, прочитать,
+      вернуть прежнее значение); 0 -- BAR0 не порты.
+    post 60: (result >= 0) & (result <= 10000H)
+    modifies: io
+    example: Ports(dev) = 64 у диска virtio QEMU
+*)
+procedure Ports*(dev: longint): integer;
+  var result: integer; bar, probe: longint;
+begin
+  bar := Read(dev, 10H); result := 0;
+  if bar mod 2 = 1 then
+    Write(dev, 10H, 0FFFFFFFFH); probe := Read(dev, 10H); Write(dev, 10H, bar);
+    probe := (probe - probe mod 4) mod 10000H;
+    if probe # 0 then result := short(10000H - probe) end
+  end;
+  assert((result >= 0) & (result <= 10000H), 60);
+  return result
+end Ports;
+
 (*@ purpose: Линия прерывания устройства dev (регистр 3Ch, назначает BIOS); -1 -- нет.
     post 60: (result >= -1) & (result < 16)
     modifies: io

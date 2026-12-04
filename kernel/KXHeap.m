@@ -414,8 +414,8 @@ begin
 end Ends;
 
 (*@ purpose: Уборка за кончившимся процессом с кодом code (K-4): освободить его объекты (без
-      обхода: вложенные -- тоже его) и закрыть его концы каналов; собеседники видят закрытый
-      канал, сообщения в пути остаются получателям.
+      обхода: вложенные -- тоже его) и буферы драйвера (KXMem.Buffer), закрыть его концы
+      каналов; собеседники видят закрытый канал, сообщения в пути остаются получателям.
     pre 20: code >= 2
     modifies: stack, cap, sp, каналы, очередь готовых KTask, процессы, память кучи, память
       области
@@ -433,6 +433,7 @@ begin
     next := KXMem.Next(p);
     if (KXMem.Kind(p) = KXMem.Object) & (KXMem.Owner(p) = code) then
       KXMem.Release(p); Count(-1)
+    elsif (KXMem.Kind(p) = KXMem.Buffer) & (KXMem.Owner(p) = code) then KXMem.Release(p)
     elsif KXMem.Kind(p) = KXMem.Channel then Ends(p, code)
     end;
     p := next
