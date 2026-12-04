@@ -1,6 +1,6 @@
 (*@ module: KSvc
     kind: system
-    purpose: Сервисы в процессах MOS (PROCESSES.md, раздел 6; docs/KERNEL.md, раздел 13):
+    purpose: Сервисы в процессах MOS (PROCESSES.md, раздел 6; docs/KERNEL.md, раздел 14):
       okc_svc_call -- заглушка клиента посылает запрос и ждёт ответа, okc_svc_serve --
       сервер принимает разговоры по имени сервиса и выполняет запросы строго по одному (V-8),
       по кругу между клиентами. Перенос rt/okcproc.c на Оберон-К поверх KChan.

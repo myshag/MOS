@@ -1,7 +1,7 @@
 (*@ module: KTrap
     kind: system
     purpose: Перехват ловушки предусловия сервиса для проверки KSvc на Linux (docs/KERNEL.md,
-      раздел 13): тот же интерфейс Catch и Last, что у kernel/KTrap.m, а ловушку вида 15
+      раздел 14): тот же интерфейс Catch и Last, что у kernel/KTrap.m, а ловушку вида 15
       изображает Fire -- на Linux okc_trap даёт рантайм C.
 *)
 module KTrap;

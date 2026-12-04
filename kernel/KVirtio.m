@@ -1,0 +1,167 @@
+(*@ module: KVirtio
+    kind: system
+    purpose: Устройства virtio по PCI (старый интерфейс, legacy, -- регистры в портах BAR0):
+      запуск устройства, очереди (descriptor table, available ring, used ring), выдача
+      цепочки описателей устройству и ожидание её исполнения.
+    note: Регистры в портах io: +0 возможности устройства, +4 принятые возможности, +8 номер
+      страницы очереди, +0Ch размер очереди, +0Eh выбор очереди, +10h уведомление, +12h
+      состояние, +13h причина прерывания, +14h настройки устройства. Очередь размера n
+      лежит в закреплённом блоке KGc с выравниванием на страницу: описатели (16n байтов),
+      доступные (6 + 2n), с новой страницы -- использованные (6 + 8n). Память ядра
+      отображена сама на себя, поэтому адрес -- физический. Цепочки исполняются по одной.
+*)
+module KVirtio;
+
+import KGc, Machine;
+
+const
+  Page = 4096;
+  Next* = 1;            (* флаг описателя: есть следующий *)
+  Written* = 2;         (* флаг описателя: устройство пишет в буфер *)
+  Config* = 14H;        (* смещение настроек устройства в портах *)
+  Ack = 1; Driver = 2; Ok = 4;   (* биты состояния *)
+
+type
+  Queue* = record       (* очередь устройства *)
+    io: integer;        (* порты устройства *)
+    index: integer;     (* номер очереди *)
+    size*: integer;     (* описателей *)
+    desc, avail, used: longint;   (* адреса частей очереди *)
+    next: integer;      (* следующий номер в доступных (по модулю 10000h) *)
+    seen: integer       (* последний просмотренный номер в использованных *)
+  end;
+
+(*@ purpose: n, округлённое вверх до страницы.
+    pre 20: n >= 0
+    modifies: -
+    example: Up(4097) = 8192
+*)
+procedure Up(n: longint): longint;
+  var result: longint;
+begin
+  assert(n >= 0, 20);
+  result := (n + Page - 1) div Page * Page;
+  return result
+end Up;
+
+(*@ purpose: Сбросить устройство с портами io и признать его: состояние -- Ack + Driver;
+      принять возможности features (0 -- никаких).
+    pre 20: io > 0
+    modifies: io
+    example: Start(0C040H, 0)
+*)
+procedure Start*(io: integer; features: longint);
+begin
+  assert(io > 0, 20);
+  Machine.Out8(io + 12H, 0);
+  Machine.Out8(io + 12H, Ack);
+  Machine.Out8(io + 12H, Ack + Driver);
+  Machine.Out32(io + 4, short(features))
+end Start;
+
+(*@ purpose: Устройство с портами io готово к работе: состояние Ok (после Setup очередей).
+    pre 20: io > 0
+    modifies: io
+    example: Ready(0C040H)
+*)
+procedure Ready*(io: integer);
+begin
+  assert(io > 0, 20);
+  Machine.Out8(io + 12H, Ack + Driver + Ok)
+end Ready;
+
+(*@ purpose: Настроить очередь index устройства с портами io: память, номер страницы.
+    pre 20: (io > 0) & (index >= 0)
+    post 60: q.size > 0
+    modifies: q, io
+    example: Setup(0C040H, 0, q) -- q.size = 256 у диска QEMU
+*)
+procedure Setup*(io, index: integer; var q: Queue);
+  var n, a, bytes: longint;
+begin
+  assert((io > 0) & (index >= 0), 20);
+  q.io := io; q.index := index; q.next := 0; q.seen := 0;
+  Machine.Out16(io + 0EH, index);
+  q.size := Machine.In16(io + 0CH); n := q.size;
+  bytes := Up(16 * n + 6 + 2 * n) + Up(6 + 8 * n);
+  a := Up(KGc.New(bytes + Page));
+  Machine.Fill(a, bytes, 0);
+  q.desc := a; q.avail := a + 16 * n; q.used := a + Up(16 * n + 6 + 2 * n);
+  Machine.Out32(io + 8, short(a div Page));
+  assert(q.size > 0, 60)
+end Setup;
+
+(*@ purpose: Описатель i очереди q: буфер adr из n байтов, флаги flags (Next, Written),
+      следующий next.
+    pre 20: (i >= 0) & (i < q.size) & (next >= 0) & (next < q.size)
+    pre 21: (n > 0) & (n < 100000000H)
+    modifies: q (описатель)
+    example: Desc(q, 0, Machine.Adr(head), 16, Next, 1)
+*)
+procedure Desc*(var q: Queue; i: integer; adr, n: longint; flags, next: integer);
+  var d: longint;
+begin
+  assert((i >= 0) & (i < q.size) & (next >= 0) & (next < q.size), 20);
+  assert((n > 0) & (n < 100000000H), 21);
+  d := q.desc + 16 * i;
+  Machine.Put64(d, adr); Machine.Put32(d + 8, n);
+  Machine.Put16(d + 12, flags); Machine.Put16(d + 14, next)
+end Desc;
+
+(*@ purpose: Отдать устройству цепочку с первым описателем head и уведомить его.
+    pre 20: (head >= 0) & (head < q.size)
+    modifies: q, io
+    example: Submit(q, 0)
+*)
+procedure Submit*(var q: Queue; head: integer);
+begin
+  assert((head >= 0) & (head < q.size), 20);
+  Machine.Put16(q.avail + 4 + 2 * (q.next mod q.size), head);
+  q.next := (q.next + 1) mod 10000H;
+  Machine.Put16(q.avail + 2, q.next);
+  Machine.Out16(q.io + 10H, q.index)
+end Submit;
+
+(*@ purpose: Устройство исполнило ещё одну цепочку (номер в использованных сдвинулся);
+      тогда она отмечается просмотренной.
+    modifies: q
+    example: Done(q) -- ложь, пока диск читает
+*)
+procedure Done*(var q: Queue): boolean;
+  var result: boolean;
+begin
+  result := Machine.Get16(q.used + 2) # q.seen;
+  if result then q.seen := (q.seen + 1) mod 10000H end;
+  return result
+end Done;
+
+(*@ purpose: Ждать, пока устройство не исполнит цепочку (процессор спит до прерывания:
+      устройства или таймера); прерывания должны быть разрешены.
+    modifies: q
+    example: Submit(q, 0); Wait(q)
+*)
+procedure Wait*(var q: Queue);
+begin
+  (*@ invariant -: цепочка ещё не исполнена
+      variant: 0
+  *)
+  while ~Done(q) do Machine.Hlt end
+end Wait;
+
+(*@ purpose: Причина прерывания устройства с портами io (чтение её снимает прерывание):
+      бит 0 -- очередь, бит 1 -- настройки.
+    pre 20: io > 0
+    post 60: (result >= 0) & (result < 256)
+    modifies: io
+    example: Cause(0C040H) = 1
+*)
+procedure Cause*(io: integer): integer;
+  var result: integer;
+begin
+  assert(io > 0, 20);
+  result := Machine.In8(io + 13H);
+  assert((result >= 0) & (result < 256), 60);
+  return result
+end Cause;
+
+end KVirtio.

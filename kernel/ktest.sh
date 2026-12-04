@@ -4,7 +4,8 @@
 #    и каналов okc/xtest/LinearX.m и ChanX.m: вывод COM1 сверяется с X.exp рядом с программой,
 #    первая строка COM2 -- с X.err (если файла нет -- COM2 пуст и код 0, иначе код 2).
 #    Если есть test/X.keys, его строки -- клавиши для команды sendkey монитора QEMU: они
-#    посылаются, когда в COM1 появился вывод.
+#    посылаются, когда в COM1 появился вывод. Если есть test/X.disk, QEMU получает диск
+#    virtio-blk в 1 МиБ, в начале которого -- содержимое X.disk.
 # 2. Процессы (docs/KERNEL.md, раздел 11): те же программы (кроме тех, что работают с
 #    устройствами ядра) и test/proc/X.m собираются образами процессов kernel/user (X.app) и
 #    запускаются пускачом Launch (QEMU -initrd); test/proc/X.sys -- несколько процессов (по
@@ -12,7 +13,7 @@
 #    закрепляет за процессом). Ожидаемое -- те же X.exp и X.err, код -- из X.code, если он
 #    есть. Системы процессов okc/xtest/sys из SYS (строка .sys -- модули образа через
 #    запятую, корень -- последний, и имена) -- каналы между процессами и сервисы (разделы 12
-#    и 13) с теми же ожидаемыми, что у okcsys на Linux.
+#    и 14) с теми же ожидаемыми, что у okcsys на Linux.
 # 3. Модульные тесты okc (имена -- аргументы или все из TESTS в okc/Makefile): тест
 #    собирается для Linux (okc + rt/okcrt.c), для ядра и процессом; вывод, первая строка
 #    ошибок и код должны совпасть. Тест, который не собирается для ядра (например, нужен
@@ -23,7 +24,8 @@
 OKC=${OKC:-../okc/build/okc}
 OUT=build
 KMODS="KCopy.m Serial.m KExit.m KTrap.m KMem.m KGc.m KXMem.m KProc.m KIdle.m KXHeap.m KTask.m KChan.m
-  KCpu.m KIdt.m KPic.m KTimer.m KKbd.m KFrame.m KVm.m KUser.m KSys.m Out.m Err.m Timer.m"
+  KCpu.m KIdt.m KPic.m KTimer.m KKbd.m KPci.m KVirtio.m KBlk.m KFrame.m KVm.m KUser.m KSys.m Out.m
+  Err.m Timer.m"
 UMODS="KCopy.m user/Serial.m KTrap.m user/KExit.m user/KMem.m KGc.m KXMem.m user/KProc.m user/KIdle.m
   KXHeap.m KTask.m KChan.m KSvc.m Out.m Err.m user/Timer.m user/UStart.m"
 CC="clang -O2 -c -w --target=x86_64-unknown-none-elf -march=x86-64-v2 -fno-pic"
@@ -60,17 +62,23 @@ keys() {
 boot() {
   label=${2:-$1}
   rm -f $OUT/$label.got $OUT/$label.goterr
+  dev=""
+  if [ -f test/$1.disk ]; then
+    rm -f $OUT/$1.img; truncate -s 1M $OUT/$1.img
+    dd if=test/$1.disk of=$OUT/$1.img conv=notrunc status=none
+    dev="-drive file=$OUT/$1.img,if=none,id=d0,format=raw -device virtio-blk-pci,drive=d0"
+  fi
   if [ -n "$3" ]; then
     timeout 120 qemu-system-x86_64 -cpu max -kernel $OUT/$1.bin -initrd "$3" -m 1024 \
       -display none -no-reboot -serial file:$OUT/$label.got -serial file:$OUT/$label.goterr \
       -device isa-debug-exit,iobase=0xf4,iosize=0x04 < /dev/null > /dev/null 2>&1
   elif [ -f test/$1.keys ]; then
     keys $1 | timeout 120 qemu-system-x86_64 -cpu max -kernel $OUT/$1.bin -m 1024 -display none \
-      -no-reboot -serial file:$OUT/$1.got -serial file:$OUT/$1.goterr -monitor stdio \
+      -no-reboot $dev -serial file:$OUT/$1.got -serial file:$OUT/$1.goterr -monitor stdio \
       -device isa-debug-exit,iobase=0xf4,iosize=0x04 > /dev/null 2>&1
   else
     timeout 120 qemu-system-x86_64 -cpu max -kernel $OUT/$1.bin -m 1024 -display none -no-reboot \
-      -serial file:$OUT/$1.got -serial file:$OUT/$1.goterr \
+      $dev -serial file:$OUT/$1.got -serial file:$OUT/$1.goterr \
       -device isa-debug-exit,iobase=0xf4,iosize=0x04 < /dev/null > /dev/null 2>&1
   fi
   code=$?
