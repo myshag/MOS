@@ -163,21 +163,24 @@ begin
   return result
 end Status;
 
-(*@ purpose: Один проход: проверить или пропустить все готовые единицы; progress -- было ли
-      изменение.
+(*@ purpose: Один проход: проверить или пропустить все готовые единицы, кроме последней
+      (корня программы), если root ложно; progress -- было ли изменение.
     pre 20: Valid(s)
     pre 21: proto # nil
     modifies: s^, proto.syms^, proto.types^, proto.names^, progress
-    example: при единицах A и B (B импортирует A) первый проход проверяет обе
+    example: при единицах A и B (B импортирует A) первый проход с root проверяет обе
 *)
-procedure Pass(s: Sema; proto: CheckCtx.Ctx; registry: integer; var progress: boolean);
+procedure Pass(s: Sema; proto: CheckCtx.Ctx; registry: integer; root: boolean;
+    var progress: boolean);
   var i, st: integer;
 begin
   assert(Valid(s), 20);
   assert(proto # nil, 21);
   progress := false;
   for i := 0 to s.count - 1 do
-    if s.state[i] = Pending then st := Status(s, i) else st := Wait end;
+    if (s.state[i] = Pending) & (root or (i < s.count - 1)) then st := Status(s, i)
+    else st := Wait
+    end;
     if st = Ready then
       Unit.Check(s.units[i], proto, registry, s.diags[i]);
       s.state[i] := Checked; progress := true;
@@ -204,7 +207,9 @@ begin
   return result
 end PendingCount;
 
-(*@ purpose: Проверить все единицы в порядке импорта.
+(*@ purpose: Проверить все единицы в порядке импорта; последняя (корень программы) -- после
+      всех остальных, чтобы её тело выполнялось последним (тела модулей ядра -- раньше
+      программы, даже если она их не импортирует).
     pre 20: Valid(s) & ~s.done
     post 60: PendingCount(s) = 0
     modifies: s^
@@ -220,7 +225,11 @@ begin
   (*@ invariant -: проверенные единицы видят в реестре все импортируемые ими проверенные
       variant: PendingCount(s)
   *)
-  repeat Pass(s, proto, registry, progress) until ~progress;
+  repeat Pass(s, proto, registry, false, progress) until ~progress;
+  (*@ invariant -: то же, и корень проверен, как только готов
+      variant: PendingCount(s)
+  *)
+  repeat Pass(s, proto, registry, true, progress) until ~progress;
   for i := 0 to s.count - 1 do
     if s.state[i] = Pending then
       Unit.Fail(s.units[i], s.diags[i], "cyclic import"); s.state[i] := Skipped
