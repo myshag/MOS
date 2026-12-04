@@ -27,5 +27,5 @@ begin
 end Copies;
 
 begin
-  LowMem.Access; LowMem.Bytes; LowMem.Clock; Copies
+  LowMem.Access; LowMem.Bytes; LowMem.Clock; LowMem.Calls; Copies
 end LowTest.

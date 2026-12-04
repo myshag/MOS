@@ -283,7 +283,10 @@ clang -O2 prog.ll okc/rt/okcrt.c -l:libgc.so.1 -lm -o prog
 `okc_svc_call` и `okc_svc_serve`. Ядро даёт `okc_spawn` и ещё `okc_join` (её вызывает
 `boot.asm` после `okc_main`) модулем `kernel/KTask.m`, блоки каналов — `kernel/KXHeap.m`,
 операции каналов — `kernel/KChan.m`; на Linux эти функции в `rt/okcproc.c` и `okc_join` в
-`rt/okcrt.c` слабые (docs/KERNEL.md, разделы 9 и 10).
+`rt/okcrt.c` слабые (docs/KERNEL.md, разделы 9 и 10). Ещё две функции дают только модули
+`system` ядра MOS: `okc_syscall` (системный вызов; если программа её даёт, `okc` выводит
+вход `syscall` `@okc.sysentry` — `Machine.SysEntry`) и `okc_start` (вход процесса,
+`kernel/user/UStart.m`); сгенерированный код их не вызывает (docs/KERNEL.md, раздел 11).
 
 Кроме них LLVM может вызвать `memcpy`, `memmove`, `memset`. Всё остальное (строки,
 арифметика) — в самом IR. Поэтому одна и та же программа может работать на двух

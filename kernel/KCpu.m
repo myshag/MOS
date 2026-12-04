@@ -1,10 +1,14 @@
 (*@ module: KCpu
     kind: system
     purpose: Таблица дескрипторов GDT ядра с сегментом задачи (TSS): отдельные стеки (IST)
-      для двойной ошибки и отказа страницы, чтобы о переполнении стека можно было сообщить.
-    note: Раскладка GDT та же, что у boot.asm (08h -- код, 10h -- данные), поэтому после lgdt
-      сегментные регистры не перезагружаются; 18h -- TSS (16 байтов). В TSS заняты только
-      IST1 и IST2 (смещения 24h и 2Ch); карты портов нет (её смещение -- 104).
+      для двойной ошибки и отказа страницы, чтобы о переполнении стека можно было сообщить;
+      сегменты кольца 3 и команда syscall для процессов (docs/KERNEL.md, раздел 11).
+    note: Раскладка GDT начинается как у boot.asm (08h -- код, 10h -- данные), поэтому после
+      lgdt сегментные регистры не перезагружаются; 18h -- пусто, 20h -- данные кольца 3, 28h --
+      код кольца 3 (порядок, которого требует sysret: STAR[63:48] = 18h), 30h -- TSS (16
+      байтов). В TSS заняты RSP0 (смещение 4: стек ядра при прерывании в кольце 3; его меняет
+      KTask), IST1 и IST2 (24h и 2Ch); карты портов нет (её смещение -- 104). Если программа
+      даёт okc_syscall (KSys), включается syscall: вход -- Machine.SysEntry.
 *)
 module KCpu;
 
@@ -12,14 +16,18 @@ import Machine;
 
 const
   Code* = 8;            (* селектор кода *)
+  UserData* = 23H;      (* селектор данных кольца 3 *)
+  UserCode* = 2BH;      (* селектор кода кольца 3 *)
   Double* = 1;          (* номер стека IST для двойной ошибки *)
   Paging* = 2;          (* номер стека IST для отказа страницы *)
-  Task = 18H;           (* селектор TSS *)
+  Task = 30H;           (* селектор TSS *)
+  Efer = 0C0000080H; Star = 0C0000081H; LStar = 0C0000082H; FMask = 0C0000084H;   (* MSR *)
+  Masked = 700H;        (* флаги, которые syscall сбрасывает: TF, IF, DF *)
   TssSize = 104;        (* размер TSS в байтах *)
   StackWords = 2048;    (* размер стека IST: 16 КиБ *)
 
 var
-  gdt: array 5 of longint;        (* 0, код, данные, TSS (два слова) *)
+  gdt: array 8 of longint;        (* 0, код, данные, 0, данные 3, код 3, TSS (два слова) *)
   gdtr: array 2 of longint;       (* предел (2 байта) и адрес (8 байтов) *)
   tss: array 13 of longint;
   double, paging: array StackWords of longint;
@@ -38,7 +46,8 @@ begin
   return result
 end TssLow;
 
-(*@ purpose: Загрузить GDT с TSS и регистр задачи; в TSS -- вершины стеков IST.
+(*@ purpose: Загрузить GDT с TSS и регистр задачи; в TSS -- вершины стеков IST; включить
+      syscall, если у программы есть его вход.
     modifies: gdt, gdtr, tss, io
     example: Setup в теле модуля
 *)
@@ -50,12 +59,31 @@ begin
   Machine.Put64(t + 2CH, Machine.Adr(paging) + StackWords * 8);
   Machine.Put16(t + 66H, TssSize);
   gdt[1] := 00AF9A000000FFFFH; gdt[2] := 00CF92000000FFFFH;
-  gdt[3] := TssLow(t); gdt[4] := 0;
+  gdt[3] := 0; gdt[4] := 00CFF2000000FFFFH; gdt[5] := 00AFFA000000FFFFH;
+  gdt[6] := TssLow(t); gdt[7] := 0;
   Machine.Put16(Machine.Adr(gdtr), len(gdt) * 8 - 1);
   Machine.Put64(Machine.Adr(gdtr) + 2, Machine.Adr(gdt));
   Machine.Lgdt(Machine.Adr(gdtr));
-  Machine.Ltr(Task)
+  Machine.Ltr(Task);
+  if Machine.SysEntry() # 0 then
+    Machine.WrMsr(Efer, Machine.RdMsr(Efer) div 2 * 2 + 1);
+    Machine.WrMsr(Star, 18H * 1000000000000H + Code * 100000000H);
+    Machine.WrMsr(LStar, Machine.SysEntry()); Machine.WrMsr(FMask, Masked)
+  end
 end Setup;
+
+(*@ purpose: Адрес поля RSP0 в TSS (стек ядра для прерываний в кольце 3; его пишет KTask).
+    post 60: result > 0
+    modifies: -
+    example: KTask.Kernel(Rsp0())
+*)
+procedure Rsp0*(): longint;
+  var result: longint;
+begin
+  result := Machine.Adr(tss) + 4;
+  assert(result > 0, 60);
+  return result
+end Rsp0;
 
 begin
   Setup

@@ -261,6 +261,56 @@ begin
   L(b, "  call void @okc_trap(i32 %k, i32 %c, ptr %p, i32 %l)"); L(b, "  unreachable"); L(b, "}")
 end Tasks;
 
+(*@ purpose: Функции процессов (docs/KERNEL.md, раздел 11): Machine.Syscall -- команда syscall
+      (номер в rax, аргументы в rdi, rsi, rdx, r10; ядро MOS портит ещё rcx, r11, r8, r9 и
+      xmm), Machine.User -- вход в кольцо 3 командой iretq, Machine.SysStack -- вершина стека
+      ядра для syscall (@okc.ksp), Machine.SysEntry -- адрес входа syscall @okc.sysentry (0,
+      если программа не даёт okc_syscall: entry ложно). Вход naked: rsp пользователя -- в
+      @okc.usp, стек -- @okc.ksp, на нём rsp, rip (rcx) и rflags (r11) пользователя, вызов
+      okc_syscall(rax, rdi, rsi, rdx, r10) с разрешёнными прерываниями, выход sysretq.
+    pre 20: b # nil
+    modifies: b^
+    example: Machine.Syscall(39, 0, 0, 0, 0) -- getpid на Linux
+*)
+procedure Syscalls(b: IrBuf.Buf; entry: boolean);
+  var text, cons: array 512 of char; i: integer; reg: array 16 of char;
+begin
+  assert(b # nil, 20);
+  L(b, "@okc.ksp = internal global i64 0"); L(b, "@okc.usp = internal global i64 0");
+  Head(b, "i64", "Syscall", "i64 %n, i64 %a, i64 %b, i64 %c, i64 %d");
+  cons := "={rax},={rdi},={rsi},={rdx},={r10},0,1,2,3,4,~{rcx},~{r11},~{r8},~{r9}";
+  for i := 0 to 15 do
+    reg := ",~{xmm"; reg[6] := chr(ord("0") + i mod 10); reg[7] := "}"; reg[8] := 0X;
+    if i >= 10 then reg[6] := "1"; reg[7] := chr(ord("0") + i mod 10); reg[8] := "}"; reg[9] := 0X
+    end;
+    Strings.Append(reg, cons)
+  end;
+  Strings.Append(",~{memory},~{dirflag},~{fpsr},~{flags}", cons);
+  Asm(b, "%v", "{ i64, i64, i64, i64, i64 }", "syscall", cons,
+    "i64 %n, i64 %a, i64 %b, i64 %c, i64 %d");
+  L(b, "  %r = extractvalue { i64, i64, i64, i64, i64 } %v, 0"); L(b, "  ret i64 %r"); L(b, "}");
+  Head(b, "void", "SysStack", "i64 %top");
+  L(b, "  store volatile i64 %top, ptr @okc.ksp"); L(b, "  ret void"); L(b, "}");
+  Head(b, "void", "User", "i64 %ip, i64 %sp, i64 %cs, i64 %ss");
+  Asm(b, "", "void", "pushq $3\0Apushq $1\0Apushq $$0x202\0Apushq $2\0Apushq $0\0Airetq",
+    "r,r,r,r,~{memory}", "i64 %ip, i64 %sp, i64 %cs, i64 %ss");
+  L(b, "  unreachable"); L(b, "}");
+  Head(b, "i64", "SysEntry", "");
+  if entry then
+    L(b, "  %r = ptrtoint ptr @okc.sysentry to i64"); L(b, "  ret i64 %r"); L(b, "}");
+    L(b, "define internal void @okc.sysentry() naked noinline noredzone {");
+    text := "movq %rsp, $0\0Amovq $1, %rsp\0Apushq $0\0Apushq %rcx\0Apushq %r11\0A";
+    Strings.Append("subq $$8, %rsp\0Asti\0Amovq %r10, %r8\0Amovq %rdx, %rcx\0A", text);
+    Strings.Append("movq %rsi, %rdx\0Amovq %rdi, %rsi\0Amovq %rax, %rdi\0Acall ${2:P}\0A", text);
+    Strings.Append("cli\0Aaddq $$8, %rsp\0Apopq %r11\0Apopq %rcx\0Apopq %rsp\0Asysretq", text);
+    Asm(b, "", "void", text, "*m,*m,s,~{memory}",
+      "ptr elementtype(i64) @okc.usp, ptr elementtype(i64) @okc.ksp, ptr @okc_syscall");
+    L(b, "  unreachable")
+  else L(b, "  ret i64 0")
+  end;
+  L(b, "}")
+end Syscalls;
+
 (*@ purpose: Функции Machine.Adr, Machine.Copy и Machine.Fill.
     pre 20: b # nil
     modifies: b^
@@ -281,14 +331,15 @@ begin
   L(b, "  ret void"); L(b, "}")
 end Memory;
 
-(*@ purpose: Дописать в b все функции встроенного модуля Machine (docs/KERNEL.md, раздел 3).
+(*@ purpose: Дописать в b все функции встроенного модуля Machine (docs/KERNEL.md, раздел 3);
+      defs -- функции RtSym, которые даёт программа (okc_syscall -- нужен вход syscall).
     pre 20: b # nil
     post 60: IrBuf.Length(b) > oldLen
     old oldLen: IrBuf.Length(b)
     modifies: b^
     example: define internal i64 @"Machine.Adr"(ptr %x) alwaysinline { ... }
 *)
-procedure Machine*(b: IrBuf.Buf);
+procedure Machine*(b: IrBuf.Buf; defs: set);
   var oldLen: integer;
 begin
   assert(b # nil, 20);
@@ -305,7 +356,7 @@ begin
   Op(b, "Invlpg", "i64 %a", "invlpg ($0)", "r,~{memory}", "i64 %a");
   Head(b, "void", "Ltr", "i32 %s"); L(b, "  %w = trunc i32 %s to i16");
   Asm(b, "", "void", "ltr $0", "r,~{memory}", "i16 %w"); L(b, "  ret void"); L(b, "}");
-  Control(b); Msr(b); Tasks(b);
+  Control(b); Msr(b); Tasks(b); Syscalls(b, RtSym.Syscall in defs);
   assert(IrBuf.Length(b) > oldLen, 60)
 end Machine;
 

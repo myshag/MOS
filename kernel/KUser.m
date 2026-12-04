@@ -1,0 +1,191 @@
+(*@ module: KUser
+    kind: system
+    purpose: Процессы ядра (docs/KERNEL.md, раздел 11): процесс -- образ, собранный okc для
+      кольца 3 (kernel/user), в своём адресном пространстве KVm. Start создаёт процесс из
+      образа в памяти, его задача ядра (Run) строит пространство, копирует образ и входит в
+      кольцо 3; Fault -- отказы страниц процесса (куча и стек -- по требованию, остальное --
+      ловушка процесса); Exit -- конец процесса с кодом: ядро убирает за ним в обменной куче
+      (KChan.Reap: имена, объекты, концы каналов -- K-4) и проверяет, не спят ли остальные
+      навсегда (KProc.End, K-19).
+    note: Пространство процесса [KVm.Low, KVm.High): образ с адреса Low (заголовок Head:
+      Magic, вход, конец данных файла, конец bss, okc_main -- его пишет kernel/user/user.ld),
+      куча [HeapLow, HeapHigh) и стек [StackLow, KVm.High) -- страницы при первом обращении,
+      под стеком -- сторожевая область Guard (отказ в ней -- stack overflow). Процесс --
+      одна задача ядра; задачи программы (spawn) переключает её собственный KTask в кольце 3.
+      Процесс кончается вызовом Exit (halt, ловушка, конец программы) или исключением; его
+      пространство освобождается, код остаётся в codes.
+*)
+module KUser;
+
+import KChan, KCpu, KProc, KTask, KTrap, KVm, Machine;
+
+const
+  Max* = KProc.Max;                 (* процессов *)
+  None* = -1;                       (* нет процесса *)
+  Tasks = KTask.Max;
+  Magic* = 31534F4DH;               (* "MOS1" -- первое слово образа *)
+  Head = 40;                        (* заголовок образа *)
+  HeapLow* = 48000000H;             (* куча процесса *)
+  HeapHigh* = 78000000H;
+  StackLow = 7F800000H;             (* стек: 8 МиБ под KVm.High *)
+  Guard = 200000H;                  (* сторожевая область под стеком *)
+  Page = 1000H;
+  Running = 1; Done = 2;            (* состояния процесса *)
+
+var
+  state, codes: array Max of integer;         (* состояние, код конца *)
+  image, bytes, space: array Max of longint;  (* образ в памяти ядра, его длина, CR3 *)
+  owner: array Tasks of integer;              (* процесс задачи ядра + 1 (0 -- нет) *)
+  kernel: longint;                            (* запись каталога ядра для KVm.New *)
+
+(*@ purpose: Процесс текущей задачи (None -- задача ядра).
+    post 60: (result = None) or (result >= 0) & (result < Max)
+    modifies: -
+    example: Current() в KSys
+*)
+procedure Current*(): integer;
+  var result: integer;
+begin
+  result := owner[KTask.Current()] - 1;
+  assert((result = None) or (result >= 0) & (result < Max), 60);
+  return result
+end Current;
+
+(*@ purpose: Заголовок образа a длины n верен: Magic, вход и концы внутри [Low, HeapLow),
+      файл не короче данных.
+    modifies: -
+    example: Valid(образ) -- первое слово 31534F4DH
+*)
+procedure Valid(a, n: longint): boolean;
+  var result: boolean; entry, load, bss: longint;
+begin
+  result := (a > 0) & (n >= Head) & (Machine.Get64(a) = Magic);
+  if result then
+    entry := Machine.Get64(a + 8); load := Machine.Get64(a + 16); bss := Machine.Get64(a + 24);
+    result := (entry >= KVm.Low) & (entry < load) & (load <= bss) & (bss <= HeapLow)
+      & (load - KVm.Low <= n)
+  end;
+  return result
+end Valid;
+
+(*@ purpose: Конец текущего процесса с кодом status: убрать за ним в обменной куче (K-4),
+      освободить его пространство, отметить код и кончить его задачу. Не возвращается.
+    pre 20: Current() # None
+    modifies: state, codes, space, owner, имена, каналы, память области, процессы, страницы,
+      задачи, io
+    example: Exit(0) -- системный вызов Exit
+*)
+procedure Exit*(status: integer);
+  var p: integer;
+begin
+  assert(Current() # None, 20);
+  p := Current();
+  KChan.Reap(p + 2);
+  KTask.Leave; KVm.Free(space[p]); space[p] := 0;
+  state[p] := Done; codes[p] := status; owner[KTask.Current()] := 0;
+  KProc.End(p);
+  Machine.Sti;
+  KTask.Exit
+end Exit;
+
+(*@ purpose: Задача ядра процесса: пространство, образ (страницы для образа и bss, копия
+      файла), вход в кольцо 3 на вход образа со стеком под KVm.High. Не возвращается.
+    pre 20: Current() # None
+    modifies: space, страницы, CR3, TSS, io
+    example: Machine.ProcAdr(Run) -- переходник задачи в Start
+*)
+procedure Run;
+  var p: integer; va, bss, page: longint;
+begin
+  assert(Current() # None, 20);
+  p := Current();
+  space[p] := KVm.New(kernel); KTask.Enter(space[p]);
+  bss := Machine.Get64(image[p] + 24); va := KVm.Low;
+  (*@ invariant -: страницы [Low, va) образа отображены
+      variant: bss - va
+  *)
+  while va < bss do page := KVm.Map(space[p], va, true); va := va + Page end;
+  Machine.Copy(image[p], KVm.Low, Machine.Get64(image[p] + 16) - KVm.Low);
+  Machine.User(Machine.Get64(image[p] + 8), KVm.High - 8, KCpu.UserCode, KCpu.UserData)
+end Run;
+
+(*@ purpose: Новый процесс из образа a длины n (образ остаётся на месте, процесс получает
+      копию); результат -- номер процесса, None -- образ неверен или мест нет. Процесс
+      начнётся, когда его задача получит процессор.
+    modifies: state, codes, image, bytes, owner, kernel, процессы, задачи, память кучи
+    example: Start(модуль Multiboot) = 0
+*)
+procedure Start*(a, n: longint): integer;
+  var result: integer;
+begin
+  result := 0;
+  (*@ invariant -: места до result заняты
+      variant: Max - result
+  *)
+  while (result < Max) & (state[result] # 0) do inc(result) end;
+  if (result = Max) or ~Valid(a, n) then result := None
+  else
+    if kernel = 0 then kernel := KVm.Kernel(Machine.ReadCR(3)); KTask.Kernel(KCpu.Rsp0()) end;
+    state[result] := Running; codes[result] := 0; image[result] := a; bytes[result] := n;
+    KProc.Begin(result);
+    KTask.Spawn(Machine.ProcAdr(Run), 0); owner[KTask.Newest()] := result + 1
+  end;
+  return result
+end Start;
+
+(*@ purpose: Код конца процесса p (0 -- ещё работает или кончился успешно).
+    pre 20: (p >= 0) & (p < Max)
+    modifies: -
+    example: Status(0) = 2 после ловушки
+*)
+procedure Status*(p: integer): integer;
+  var result: integer;
+begin
+  assert((p >= 0) & (p < Max), 20);
+  result := codes[p];
+  return result
+end Status;
+
+(*@ purpose: Отказ страницы по адресу addr процесса p можно закрыть новой страницей: она не
+      отображена (бит 0 кода ошибки code -- 0) и лежит в куче или стеке.
+    pre 20: (p >= 0) & (p < Max)
+    modifies: -
+    example: Demand(p, HeapLow + 10, 6) -- запись в новую страницу кучи
+*)
+procedure Demand(p: integer; addr, code: longint): boolean;
+  var result: boolean;
+begin
+  assert((p >= 0) & (p < Max), 20);
+  result := (code mod 2 = 0) & (space[p] # 0)
+    & ((addr >= HeapLow) & (addr < HeapHigh) or (addr >= StackLow) & (addr < KVm.High));
+  return result
+end Demand;
+
+(*@ purpose: Исключение номер vector (кадр frame, код ошибки code): если его вызвал процесс
+      (в кольце 3 или ядро -- по адресу процесса), закрыть отказ страницы новой страницей
+      (результат -- истина) или сообщить в COM2 и кончить процесс с кодом 2 (не
+      возвращается); ложь -- исключение ядра (KTrap.Fault).
+    pre 20: (vector >= 0) & (vector < 32) & (frame # 0)
+    modifies: страницы, state, codes, space, owner, задачи, io
+    example: KIdt.PageFault: if ~KUser.Fault(14, frame, code) then KTrap.Fault(...) end
+*)
+procedure Fault*(vector: integer; frame, code: longint): boolean;
+  var result, user: boolean; p: integer; addr, page: longint;
+begin
+  assert((vector >= 0) & (vector < 32) & (frame # 0), 20);
+  result := false; p := Current(); addr := 0;
+  if vector = 14 then addr := Machine.ReadCR(2) end;
+  user := Machine.Get64(frame + 8) mod 4 = 3;
+  if (p # None) & (user or (vector = 14) & (addr >= KVm.Low) & (addr < KVm.High)) then
+    if (vector = 14) & Demand(p, addr, code) then
+      page := KVm.Map(space[p], addr div Page * Page, true); result := true
+    else
+      KTrap.Report(vector, frame, code, addr,
+        (vector = 14) & (addr >= StackLow - Guard) & (addr < StackLow));
+      Exit(2)
+    end
+  end;
+  return result
+end Fault;
+
+end KUser.
