@@ -135,6 +135,21 @@ begin
   return result
 end Done;
 
+(*@ purpose: Сколько байтов устройство записало в последнюю просмотренную (Done) цепочку
+      очереди q -- из записи использованных.
+    post 60: result >= 0
+    modifies: -
+    example: n := Length(rq) после Done(rq) -- длина принятого кадра с заголовком
+*)
+procedure Length*(var q: Queue): integer;
+  var result: integer;
+begin
+  result := short(Machine.Get32(q.used + 4 + 8 * ((q.seen + 0FFFFH) mod 10000H mod q.size) + 4));
+  if result < 0 then result := 0 end;
+  assert(result >= 0, 60);
+  return result
+end Length;
+
 (*@ purpose: Ждать, пока устройство не исполнит цепочку (процессор спит до прерывания:
       устройства или таймера); прерывания должны быть разрешены.
     modifies: q

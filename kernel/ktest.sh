@@ -5,7 +5,8 @@
 #    первая строка COM2 -- с X.err (если файла нет -- COM2 пуст и код 0, иначе код 2).
 #    Если есть test/X.keys, его строки -- клавиши для команды sendkey монитора QEMU: они
 #    посылаются, когда в COM1 появился вывод. Если есть test/X.disk, QEMU получает диск
-#    virtio-blk в 1 МиБ, в начале которого -- содержимое X.disk.
+#    virtio-blk в 1 МиБ, в начале которого -- содержимое X.disk; если есть test/X.net --
+#    сетевую карту virtio-net в сети user QEMU (шлюз 10.0.2.2).
 # 2. Процессы (docs/KERNEL.md, раздел 11): те же программы (кроме тех, что работают с
 #    устройствами ядра) и test/proc/X.m собираются образами процессов kernel/user (X.app) и
 #    запускаются пускачом Launch (QEMU -initrd); test/proc/X.sys -- несколько процессов (по
@@ -26,7 +27,8 @@
 OKC=${OKC:-../okc/build/okc}
 OUT=build
 KMODS="KCopy.m Serial.m KExit.m KTrap.m KMem.m KGc.m KXMem.m KProc.m KIdle.m KXHeap.m KTask.m KChan.m
-  KCpu.m KIdt.m KPic.m KTimer.m KKbd.m KPci.m KVirtio.m KBlk.m KStore.m KFrame.m KVm.m KUser.m KSys.m Out.m
+  KCpu.m KIdt.m KPic.m KTimer.m KKbd.m KPci.m KVirtio.m KBlk.m KStore.m KNet.m
+  KFrame.m KVm.m KUser.m KSys.m Out.m
   Err.m Timer.m"
 UMODS="KCopy.m user/Serial.m KTrap.m user/KExit.m user/KMem.m KGc.m KXMem.m user/KProc.m user/KIdle.m
   KXHeap.m KTask.m KChan.m KSvc.m Out.m Err.m user/Timer.m user/UStart.m"
@@ -71,6 +73,7 @@ boot() {
     dd if=test/$1.disk of=$OUT/$1.img conv=notrunc status=none
     dev="-drive file=$OUT/$1.img,if=none,id=d0,format=raw -device virtio-blk-pci,drive=d0"
   fi
+  [ -f test/$1.net ] && dev="$dev -netdev user,id=n0 -device virtio-net-pci,netdev=n0"
   if [ -n "$3" ] && [ -n "$sysdisk" ]; then
     dev="-drive file=$sysdisk,if=none,id=d0,format=raw -device virtio-blk-pci,drive=d0"
   fi
