@@ -30,7 +30,7 @@ UMODS="KCopy.m user/Serial.m KTrap.m user/KExit.m user/KMem.m KGc.m KXMem.m user
   KXHeap.m KTask.m KChan.m KSvc.m Out.m Err.m user/Timer.m user/UStart.m"
 CC="clang -O2 -c -w --target=x86_64-unknown-none-elf -march=x86-64-v2 -fno-pic"
 STD="../okc/std/Strings.m ../okc/std/Bit.m ../okc/std/Conv.m"
-SYS="Echo Graph Flood Crash Cycle Store Users Pre Down"
+SYS="Echo Graph Flood Crash Cycle Store Users Pre Down Upgrade"
 mkdir -p $OUT
 status=0
 

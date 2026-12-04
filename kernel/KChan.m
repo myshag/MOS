@@ -13,7 +13,9 @@
       allowed by the contract (12), unexpected message (13). Имя (K-9, K-10) -- блок KXMem
       вида Name: [следующее, отпечаток контракта (0 -- неизвестен), сервер (код владельца
       KXHeap.Mine, 0 -- нет), ждущий accept, число ожидающих разговоров, ждут ли connect
-      места, Cap серверных концов, длина текста, текст]; список имён -- общее слово KXMem.
+      места, наследник сервера (код владельца, D-5), блок, который сервер передал
+      наследнику (KSvc), Cap серверных концов, длина текста, текст]; список имён -- общее
+      слово KXMem.
       Пока сервер не принял имя впервые, контракт неизвестен, и connect ждёт; connect
       другого контракта или к неизвестному имени -- 0. accept закрепляет незакреплённое имя
       за своим процессом; accept имени чужого процесса -- 0. Сервер сервиса (KSvc) берёт
@@ -28,7 +30,8 @@ const
   Cap = KXHeap.Cap;
   NameLen = 120;                                   (* наибольшая длина имени *)
   NFp = 8; NServer = 16; NWait = 24; NCount = 32; NRoom = 40;   (* поля имени *)
-  NPending = 48; NLen = NPending + 8 * Cap; NText = NLen + 8;
+  NHeir = 48; NHand = 56;
+  NPending = 64; NLen = NPending + 8 * Cap; NText = NLen + 8;
   NameSize = NText + NameLen + 8;
 
 (*@ purpose: Ловушка null pointer error, если конец (или сообщение) v -- 0.
@@ -497,54 +500,127 @@ begin
   return result
 end Accept;
 
-(*@ purpose: Совпадает ли текст имени x с k первыми знаками s.
-    pre 20: (x # 0) & (k >= 0) & (k <= len(s))
+(*@ purpose: Совпадает ли текст имени x со знаками s[f .. k).
+    pre 20: (x # 0) & (f >= 0) & (f <= k) & (k <= len(s))
     modifies: -
-    example: Like(x, "/svc/echo", 9)
+    example: Like(x, "/svc/echo", 0, 9)
 *)
-procedure Like(x: longint; s: array of char; k: integer): boolean;
+procedure Like(x: longint; s: array of char; f, k: integer): boolean;
   var result: boolean; i: integer;
 begin
-  assert((x # 0) & (k >= 0) & (k <= len(s)), 20);
-  result := Machine.Get64(x + NLen) = k; i := 0;
-  (*@ invariant -: знаки до i совпали
+  assert((x # 0) & (f >= 0) & (f <= k) & (k <= len(s)), 20);
+  result := Machine.Get64(x + NLen) = k - f; i := f;
+  (*@ invariant -: знаки s[f .. i) совпали
       variant: k - i
   *)
-  while result & (i < k) do result := Machine.Get8(x + NText + i) = ord(s[i]); inc(i) end;
+  while result & (i < k) do result := Machine.Get8(x + NText + i - f) = ord(s[i]); inc(i) end;
   return result
 end Like;
 
 (*@ purpose: Закрепить имя s (до 0X, не длиннее NameLen) за процессом p (N-1: привязки задаёт
       пускач): accept имени примет только p, connect ждёт, пока p впервые примет имя.
-      Закреплённое имя не меняется.
+      Закреплённое имя не меняется. "+имя" -- p станет наследником сервера имени (D-5):
+      заберёт имя с разговорами и состоянием (KSvc).
     pre 20: (p >= 0) & (len(s) > 0)
     modifies: имена, память области
-    example: Bind("/svc/echo", 0)
+    example: Bind("/svc/echo", 0); Bind("+/svc/echo", 1)
 *)
 procedure Bind*(s: array of char; p: integer);
-  var x, names: longint; k, i: integer;
+  var x, names: longint; k, i, f: integer;
 begin
   assert((p >= 0) & (len(s) > 0), 20);
-  k := 0;
-  (*@ invariant -: знаки s до k -- не 0X
+  f := 0;
+  if s[0] = "+" then f := 1 end;
+  k := f;
+  (*@ invariant -: знаки s[f .. k) -- не 0X
       variant: len(s) - k
   *)
-  while (k < len(s)) & (k < NameLen) & (s[k] # 0X) do inc(k) end;
+  while (k < len(s)) & (k - f < NameLen) & (s[k] # 0X) do inc(k) end;
   names := KXMem.Slot(KXMem.Names); x := Machine.Get64(names);
   (*@ invariant -: имена до x не совпали
       variant: -
   *)
-  while (x # 0) & ~Like(x, s, k) do x := Machine.Get64(x) end;
+  while (x # 0) & ~Like(x, s, f, k) do x := Machine.Get64(x) end;
   if x = 0 then
     x := KXMem.New(NameSize, KXMem.Name, 0);
-    for i := 0 to k - 1 do Machine.Put8(x + NText + i, ord(s[i])) end;
-    Machine.Put64(x + NLen, k); Machine.Put64(x, Machine.Get64(names)); Machine.Put64(names, x)
+    for i := f to k - 1 do Machine.Put8(x + NText + i - f, ord(s[i])) end;
+    Machine.Put64(x + NLen, k - f); Machine.Put64(x, Machine.Get64(names));
+    Machine.Put64(names, x)
   end;
-  if Machine.Get64(x + NServer) = 0 then Machine.Put64(x + NServer, p + 2) end
+  if f = 1 then Machine.Put64(x + NHeir, p + 2)
+  elsif Machine.Get64(x + NServer) = 0 then Machine.Put64(x + NServer, p + 2)
+  end
 end Bind;
 
+(*@ purpose: Имя с текстом s (до 0X, не длиннее n знаков); создать, если его нет.
+    modifies: имена, память области
+    example: x := Named(адрес "/svc/Counter", 128)
+*)
+procedure Named*(s, n: longint): longint;
+  var result: longint;
+begin
+  result := Find(s, n, true);
+  return result
+end Named;
+
+(*@ purpose: Код владельца сервера имени x (0 -- нет).
+    pre 20: x # 0
+    modifies: -
+    example: Server(x) = KXHeap.Mine() у сервера
+*)
+procedure Server*(x: longint): integer;
+  var result: integer;
+begin
+  assert(x # 0, 20);
+  result := short(Machine.Get64(x + NServer));
+  return result
+end Server;
+
+(*@ purpose: Код владельца наследника сервера имени x (0 -- нет, D-5).
+    pre 20: x # 0
+    modifies: -
+    example: if Heir(x) # 0 then отдать имя end
+*)
+procedure Heir*(x: longint): integer;
+  var result: integer;
+begin
+  assert(x # 0, 20);
+  result := short(Machine.Get64(x + NHeir));
+  return result
+end Heir;
+
+(*@ purpose: Отдать имя x наследнику вместе с блоком h (разговоры и состояние, KSvc) и
+      разбудить его процесс.
+    pre 20: (x # 0) & (Heir(x) >= 2)
+    modifies: имена, процессы
+    example: Pass(x, h) в KSvc
+*)
+procedure Pass*(x, h: longint);
+begin
+  assert((x # 0) & (Heir(x) >= 2), 20);
+  Machine.Put64(x + NHand, h); Machine.Put64(x + NServer, Machine.Get64(x + NHeir));
+  Machine.Put64(x + NHeir, 0);
+  KProc.Signal(Server(x) - 2)
+end Pass;
+
+(*@ purpose: Наследник забирает блок, переданный с именем x (0 -- его нет: сервер кончился,
+      не передав его), и перестаёт быть наследником.
+    pre 20: x # 0
+    modifies: имена
+    example: h := Taken(x)
+*)
+procedure Taken*(x: longint): longint;
+  var result: longint;
+begin
+  assert(x # 0, 20);
+  result := Machine.Get64(x + NHand); Machine.Put64(x + NHand, 0);
+  if Heir(x) = KXHeap.Mine() then Machine.Put64(x + NHeir, 0) end;
+  return result
+end Taken;
+
 (*@ purpose: Снять имя x кончившегося сервера: закрыть ещё не принятые разговоры (клиенты
-      видят закрытый канал), разбудить ждущих connect, освободить блок.
+      видят закрытый канал), разбудить ждущих connect, освободить блок имени и блок,
+      переданный наследнику.
     pre 20: x # 0
     modifies: каналы, задачи, процессы, память кучи, память области
     example: Drop(x) в Reap
@@ -556,11 +632,13 @@ begin
   for k := 0 to Machine.Get64(x + NCount) - 1 do
     KXHeap.Close(Machine.Get64(x + NPending + 8 * k))
   end;
+  if Machine.Get64(x + NHand) # 0 then KXMem.Release(Machine.Get64(x + NHand)) end;
   Room(x); KXMem.Release(x)
 end Drop;
 
 (*@ purpose: Уборка за кончившимся процессом с кодом владельца code (K-4): снять его имена
-      (Drop), освободить его объекты и закрыть его концы (KXHeap.Reap).
+      (Drop; имя, у которого есть наследник, переходит к нему), освободить его объекты и
+      закрыть его концы (KXHeap.Reap); наследником он больше не будет.
     pre 20: code >= 2
     modifies: имена, каналы, задачи, процессы, память кучи, память области
     example: Reap(p + 2) в KUser.Exit
@@ -575,7 +653,9 @@ begin
   *)
   while Machine.Get64(a) # 0 do
     x := Machine.Get64(a);
-    if Machine.Get64(x + NServer) = code then Machine.Put64(a, Machine.Get64(x)); Drop(x)
+    if Heir(x) = code then Machine.Put64(x + NHeir, 0) end;
+    if (Server(x) = code) & (Heir(x) # 0) then Pass(x, 0); a := x
+    elsif Server(x) = code then Machine.Put64(a, Machine.Get64(x)); Drop(x)
     else a := x
     end
   end;

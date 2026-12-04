@@ -16,13 +16,21 @@
       клиент, получив закрытый канал, сам даёт ловушку assertion failed с тем же местом.
       Сервер кончается, когда ядро говорит, что ждут все процессы (KIdle.Stopped), а без
       других процессов (KIdle.Alone, Linux) -- когда клиентов и других задач больше нет.
+      Замена на ходу (D-5): если у имени есть наследник (KChan.Bind "+имя"), сервер после
+      первого выполненного запроса (или в конце) отдаёт ему имя с блоком передачи -- блок
+      KXMem [отпечаток состояния, его размер, число разговоров, концы, копия переменных
+      программы (функция состояния okc, V-11)]; наследник ждёт, пока имя станет его, и
+      продолжает разговоры с тем же состоянием, если отпечаток тот же.
 *)
 module KSvc;
 
-import KChan, KIdle, KTask, KTrap, KXHeap, Machine;
+import KChan, KIdle, KTask, KTrap, KXHeap, KXMem, Machine;
 
 const
   SPath = 24; SProcs = 32; SDispatch = 40; SConn = 48;   (* поля описателя сервиса *)
+  SState = 56; SStateFp = 64;
+  Hand = 24;           (* блок передачи: концы -- с Hand, за ними копия состояния *)
+  StateIn = 0; StateOut = 1; StateSize = 2;   (* операции функции состояния @okc_state *)
   NameLen = 128;       (* наибольшая длина имени сервиса для KChan *)
   Max = 64;            (* разговоров у сервера *)
   Assert = 1;          (* вид ловушки okc_trap: assertion failed *)
@@ -30,6 +38,7 @@ const
 var
   ends: array Max of longint;   (* серверные концы разговоров *)
   count, next: integer;         (* число разговоров; с какого начинать поиск запроса *)
+  served: integer;              (* выполнено запросов *)
   svc, re, rp: longint;         (* сервис; конец и блок выполняемого запроса *)
   ri, host: integer;            (* номер запроса; задача сервера *)
   busy: boolean;                (* запрос выполняется *)
@@ -180,7 +189,7 @@ end Pick;
 (*@ purpose: Выполнить запрос разговора k отдельной задачей и дождаться её конца.
     pre 20: (k >= 0) & (k < count) & ~busy
     post 60: ~busy
-    modifies: re, ri, rp, next, busy, ends, count, каналы, задачи, процессы, память области,
+    modifies: re, ri, rp, next, busy, served, ends, count, каналы, задачи, процессы, память области,
       всё, что меняет процедура сервиса, io
     example: Exec(Pick())
 *)
@@ -188,7 +197,7 @@ procedure Exec(k: integer);
 begin
   assert((k >= 0) & (k < count) & ~busy, 20);
   re := ends[k]; ri := KChan.Head(re); rp := KChan.Receive(re, ri, 0, 0);
-  next := k + 1; busy := true; host := KTask.Current();
+  next := k + 1; busy := true; host := KTask.Current(); inc(served);
   KTask.Spawn(Machine.ProcAdr(Run), 0);
   (*@ invariant -: задача запроса ещё не кончилась
       variant: -
@@ -214,30 +223,110 @@ begin
   for k := 0 to count - 1 do Machine.Put64(ends[k] + KXHeap.EWait, 0) end
 end Wait;
 
-(*@ purpose: okc_svc_serve: сервер сервиса s -- после тел модулей программы. Если имя сервиса
-      закреплено за другим процессом или у него другой контракт, сразу возвращается.
+(*@ purpose: Отдать имя x наследнику (D-5): разговоры (теперь его) и копию состояния
+      программы -- в блоке передачи.
+    pre 20: (x # 0) & (KChan.Heir(x) >= 2)
+    post 60: count = 0
+    modifies: ends, count, имена, каналы, процессы, память области
+    example: Handoff(x) после первого запроса, если есть наследник
+*)
+procedure Handoff(x: longint);
+  var h, st, fp, n, r: longint; heir, k: integer;
+begin
+  assert((x # 0) & (KChan.Heir(x) >= 2), 20);
+  st := Machine.Get64(svc + SState); fp := 0; n := 0;
+  if st # 0 then fp := Machine.Get64(Machine.Get64(svc + SStateFp)) end;
+  if fp # 0 then n := Machine.CallPI(st, 0, StateSize) end;
+  heir := KChan.Heir(x);
+  h := KXMem.New(Hand + 8 * count + n, KXMem.Name, heir);
+  Machine.Put64(h, fp); Machine.Put64(h + 8, n); Machine.Put64(h + 16, count);
+  for k := 0 to count - 1 do
+    Machine.Put64(h + Hand + 8 * k, ends[k]); KXHeap.Hold(ends[k], heir);
+    Machine.Put64(ends[k] + KXHeap.EWait, 0)
+  end;
+  if n > 0 then r := Machine.CallPI(st, h + Hand + 8 * count, StateOut) end;
+  count := 0; KChan.Pass(x, h);
+  assert(count = 0, 60)
+end Handoff;
+
+(*@ purpose: Наследник имени x (D-5): ждать, пока сервер отдаст имя (или кончится), и
+      принять разговоры и состояние программы, если её отпечаток тот же.
+    pre 20: (x # 0) & (svc # 0) & (count = 0)
+    modifies: ends, count, имена, задачи, процессы, переменные программы, память области, io
+    example: Inherit(x) в начале Serve у наследника
+*)
+procedure Inherit(x: longint);
+  var h, st, n, r: longint; k: integer;
+begin
+  assert((x # 0) & (svc # 0) & (count = 0), 20);
+  KIdle.Serving(true);
+  (*@ invariant -: имя ещё у другого сервера, ждут не все процессы
+      variant: -
+  *)
+  while (KChan.Server(x) # KXHeap.Mine()) & (KChan.Server(x) # 0) & ~KIdle.Stopped() do
+    KTask.Block(0, 0)
+  end;
+  KIdle.Serving(false);
+  h := KChan.Taken(x);
+  if h # 0 then
+    count := short(Machine.Get64(h + 16));
+    for k := 0 to count - 1 do ends[k] := Machine.Get64(h + Hand + 8 * k) end;
+    st := Machine.Get64(svc + SState); n := Machine.Get64(h + 8);
+    if (st # 0) & (Machine.Get64(h) # 0) then
+      if (Machine.Get64(h) = Machine.Get64(Machine.Get64(svc + SStateFp)))
+          & (n = Machine.CallPI(st, 0, StateSize)) then
+        r := Machine.CallPI(st, h + Hand + 8 * count, StateIn)
+      end
+    end;
+    KXMem.Release(h)
+  end
+end Inherit;
+
+(*@ purpose: Шаг сервера имени x: принять разговоры и выполнить один запрос или ждать;
+      результат -- пора кончаться (без других процессов -- клиентов и задач нет).
+    pre 20: x # 0
+    modifies: ends, count, next, served, re, ri, rp, host, busy, каналы, задачи, процессы, io
+    example: done := Step(x)
+*)
+procedure Step(x: longint): boolean;
+  var result: boolean; k: integer;
+begin
+  assert(x # 0, 20);
+  result := false; Admit(x); Prune; k := Pick();
+  if k >= 0 then Exec(k)
+  elsif KIdle.Alone() & (count = 0) & (KTask.Live() = 0) then result := true
+  else Wait(x)
+  end;
+  return result
+end Step;
+
+(*@ purpose: okc_svc_serve: сервер сервиса s -- после тел модулей программы. Наследник имени
+      сначала принимает его от сервера (Inherit). Если имя закреплено за другим процессом или
+      у него другой контракт, сразу возвращается.
     symbol: okc_svc_serve
-    modifies: ends, count, next, svc, re, ri, rp, host, busy, имена, каналы, задачи,
+    modifies: ends, count, next, served, svc, re, ri, rp, host, busy, имена, каналы, задачи,
       процессы, память области, всё, что меняет процедура сервиса, io
     example: okc_main: тела модулей, затем okc_svc_serve(@"Store.%svc")
 *)
 procedure Serve*(s: longint);
   var x: longint; k: integer; done: boolean;
 begin
+  svc := s; count := 0; next := 0; served := 0;
+  x := KChan.Named(Machine.Get64(s + SPath), NameLen);
+  if (KChan.Heir(x) = KXHeap.Mine()) or (KChan.Server(x) = KXHeap.Mine()) then Inherit(x) end;
   x := KChan.Claim(s, Machine.Get64(s + SPath), NameLen);
   if x # 0 then
-    svc := s; count := 0; next := 0; KTrap.Catch(Machine.ProcAdr(Caught)); done := false;
+    KTrap.Catch(Machine.ProcAdr(Caught)); done := false;
     (*@ invariant -: запросы выполнены по одному, разговоры -- в ends[0 .. count)
         variant: -
     *)
     while ~done do
-      Admit(x); Prune; k := Pick();
-      if k >= 0 then Exec(k)
-      elsif KIdle.Alone() & (count = 0) & (KTask.Live() = 0) then done := true
-      else Wait(x)
+      if (KChan.Heir(x) # 0) & (served > 0) then Handoff(x); done := true
+      else done := Step(x)
       end;
       done := done or ~KChan.Owns(x, s) or KIdle.Stopped()
     end;
+    if (KChan.Heir(x) # 0) & KChan.Owns(x, s) then Handoff(x) end;
     for k := 0 to count - 1 do KXHeap.Close(ends[k]) end;
     count := 0; KTrap.Catch(0)
   end
