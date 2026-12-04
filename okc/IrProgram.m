@@ -65,7 +65,7 @@ end Defined;
     modifies: g^, prog^, s^, stated
     example: для программы без сервиса -- 1 (функций состояния нет)
 *)
-procedure Bodies(g: IrCtx.Gen; s: Sema.Sema; svc: boolean; prog: IrBuf.Buf;
+procedure Bodies(g: IrCtx.Gen; s: Sema.Sema; svc: boolean; defs: set; prog: IrBuf.Buf;
     var stated: array of boolean): longint;
   var result, f: longint; k: integer; u: Unit.Unit;
 begin
@@ -75,7 +75,7 @@ begin
     u := Sema.Ordered(s, k); stated[k] := false;
     g.c := Unit.Ctx(u); copy(g.modNames[k], g.modName);
     if Sema.IsStd(s, k) & (g.modName = "Machine") then
-      IrModule.Module(g, Unit.Root(u), IrModule.Builtin, prog); IrSystem.Machine(prog)
+      IrModule.Module(g, Unit.Root(u), IrModule.Builtin, prog); IrSystem.Machine(prog, defs)
     elsif Sema.IsStd(s, k) then IrModule.Module(g, Unit.Root(u), IrModule.Std, prog)
     elsif Sema.IsService(s, k) & (k < g.nmods - 1) then
       IrModule.Module(g, Unit.Root(u), IrModule.Stub, prog); IrService.Client(g, Unit.Root(u), prog)
@@ -179,16 +179,16 @@ end Roots;
     example: Generate(s, prog) для программы из одного модуля
 *)
 procedure Generate*(s: Sema.Sema; prog: IrBuf.Buf);
-  var g: IrCtx.Gen; k: integer; svc: boolean; fp: longint;
+  var g: IrCtx.Gen; k: integer; svc: boolean; fp: longint; defs: set;
     stated: array IrCtx.MaxMods of boolean;
 begin
   assert((s # nil) & (prog # nil), 20);
   assert((Sema.OrderCount(s) >= 1) & (Sema.OrderCount(s) <= IrCtx.MaxMods), 21);
   g := IrCtx.New();
   Modules(g, s);
-  IrSystem.Prelude(g, Defined(g, s), prog);
+  defs := Defined(g, s); IrSystem.Prelude(g, defs, prog);
   svc := Sema.IsService(s, g.nmods - 1);
-  fp := Bodies(g, s, svc, prog, stated);
+  fp := Bodies(g, s, svc, defs, prog, stated);
   if svc then State(g, fp, stated, prog) end;
   Roots(g, prog);
   IrBuf.Str(prog, "define void @okc_main() noredzone {"); IrBuf.Ln(prog);
