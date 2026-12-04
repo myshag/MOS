@@ -14,20 +14,26 @@
       (простаивающий сервис), получает отметку doomed, и его Sleep возвращает -1; если все
       idle, все получают отметку stopped, и их Sleep возвращает -2. Тот же интерфейс (Me,
       Signal, SignalAll) в процессе даёт kernel/user/KProc.m (системные вызовы), на Linux --
-      okc/xtest/gc/KProc.m.
+      okc/xtest/gc/KProc.m. Вытеснение (docs/KERNEL.md, раздел 15): Tick -- тик таймера,
+      прерванный в кольце 3 процесса p; когда процесс отработал Slice тиков подряд и не
+      внутри участка обменной области (слово по адресу quiet[p], KIdle.Enter -- Leave),
+      KTask.Yield отдаёт процессор следующей готовой задаче, а он встаёт в конец очереди.
 *)
 module KProc;
 
-import KTask;
+import KTask, Machine;
 
 const
   Max* = 32;          (* процессов, как KUser.Max *)
+  Slice* = 10;        (* тиков (мс) подряд, после которых процесс уступает процессор *)
 
 var
   count, want: array Max of longint;   (* пробуждения; значение, при котором процесс спит *)
   sleeper: array Max of integer;       (* задача ядра, ждущая в Sleep, + 1 (0 -- нет) *)
   alive, doomed: array Max of boolean; (* процесс жив; отмечен взаимной блокировкой *)
   idle, stopped: array Max of boolean; (* спит простаивающий сервис; ему пора кончиться *)
+  quiet: array Max of longint;         (* адрес вложенности участков процесса (0 -- нет) *)
+  run: array Max of integer;           (* тиков подряд в кольце 3 *)
 
 (*@ purpose: Номер процесса, от имени которого действует код (-1 -- ядро).
     post 60: result = -1
@@ -108,14 +114,14 @@ end SignalAll;
 
 (*@ purpose: Процесс p начинает жить.
     pre 20: (p >= 0) & (p < Max)
-    modifies: count, want, sleeper, alive, doomed
+    modifies: count, want, sleeper, alive, doomed, idle, stopped, quiet, run
     example: Begin(p) в KUser.Start
 *)
 procedure Begin*(p: integer);
 begin
   assert((p >= 0) & (p < Max), 20);
   alive[p] := true; doomed[p] := false; idle[p] := false; stopped[p] := false;
-  count[p] := 0; want[p] := 0; sleeper[p] := 0
+  count[p] := 0; want[p] := 0; sleeper[p] := 0; quiet[p] := 0; run[p] := 0
 end Begin;
 
 (*@ purpose: Процесс p кончился; если остальные живые все спят -- взаимная блокировка.
@@ -158,5 +164,32 @@ begin
   assert(result >= -2, 60);
   return result
 end Sleep;
+
+(*@ purpose: Вложенность участков обменной области процесса p -- слово по адресу a его
+      пространства (KUser.Inside проверил адрес).
+    pre 20: (p >= 0) & (p < Max) & alive[p]
+    modifies: quiet
+    example: Quiet(p, a) -- системный вызов Quiet
+*)
+procedure Quiet*(p: integer; a: longint);
+begin
+  assert((p >= 0) & (p < Max) & alive[p], 20);
+  quiet[p] := a
+end Quiet;
+
+(*@ purpose: Тик таймера прервал процесс p в кольце 3 (пространство p загружено): после
+      Slice тиков подряд вне участка обменной области -- уступить процессор.
+    pre 20: (p >= 0) & (p < Max) & alive[p]
+    modifies: run, задачи, очередь готовых KTask, CR3, TSS
+    example: Tick(p) в обработчике тика KSys
+*)
+procedure Tick*(p: integer);
+begin
+  assert((p >= 0) & (p < Max) & alive[p], 20);
+  inc(run[p]);
+  if (run[p] >= Slice) & ((quiet[p] = 0) or (Machine.Get64(quiet[p]) = 0)) then
+    run[p] := 0; KTask.Yield
+  end
+end Tick;
 
 end KProc.

@@ -27,7 +27,7 @@
 *)
 module KXHeap;
 
-import KGc, KProc, KTask, KXMem, Machine;
+import KGc, KIdle, KProc, KTask, KXMem, Machine;
 
 const
   Head = 16;       (* заголовок объекта *)
@@ -162,11 +162,13 @@ end Share;
 procedure New*(n, layout: longint): longint;
   var result, b, esize, lead: longint;
 begin
+  KIdle.Enter;
   b := KXMem.New(n + Head, KXMem.Object, Mine());
   esize := Machine.Get32(layout + 4); lead := Machine.Get32(layout + 8);
   Machine.Put64(b, Share(layout));
   if (esize > 0) & (n > lead) then Machine.Put64(b + 8, (n - lead) div esize) end;
   Count(1); result := b + Head;
+  KIdle.Leave;
   return result
 end New;
 
@@ -316,7 +318,9 @@ end Drain;
 procedure Dispose*(p: longint);
   var base: longint;
 begin
-  if p # 0 then base := sp; Push(p); Drain(base, 0) end
+  KIdle.Enter;
+  if p # 0 then base := sp; Push(p); Drain(base, 0) end;
+  KIdle.Leave
 end Dispose;
 
 (*@ purpose: Объект p со всем, чем он владеет, и концы каналов в нём получают владельца code
@@ -342,7 +346,9 @@ end Own;
 procedure Close*(e: longint);
   var base: longint;
 begin
-  base := sp; Shut(e); Drain(base, 0)
+  KIdle.Enter;
+  base := sp; Shut(e); Drain(base, 0);
+  KIdle.Leave
 end Close;
 
 (*@ purpose: okc_channel: новый канал с контрактом c (описатель @okc.contract.T: число
@@ -358,6 +364,7 @@ procedure Channel*(c: longint): longint;
   var result, k, n: longint;
 begin
   assert(c # 0, 20);
+  KIdle.Enter;
   n := 4 * Machine.Get32(c) * Machine.Get32(c + 4);
   result := KXMem.New(ChanSize + n, KXMem.Channel, 0);
   for k := 0 to 1 do
@@ -367,6 +374,7 @@ begin
   Machine.Copy(Machine.Get64(c + 8), result + ChanSize, n);
   Machine.Put64(result + CNext, result + ChanSize);
   Machine.Put64(result + CMsgs, Machine.Get32(c + 4));
+  KIdle.Leave;
   return result
 end Channel;
 
@@ -380,7 +388,9 @@ procedure Other(e: longint): longint;
   var result: longint;
 begin
   assert(e # 0, 20);
+  KIdle.Enter;
   result := Peer(e);
+  KIdle.Leave;
   return result
 end Other;
 

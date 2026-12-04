@@ -3,7 +3,8 @@
     purpose: Задачи ядра (PROCESSES.md, раздел 4; docs/KERNEL.md, раздел 9): okc_spawn --
       новая задача со своим стеком, okc_join -- главная задача ждёт, пока кончатся остальные
       (его вызывает boot.asm после тел модулей). Задачи переключаются только в блокирующих
-      операциях (K-2): Block (операции каналов KChan, Join) и конец задачи. Если ждут все,
+      операциях (K-2): Block (операции каналов KChan, Join) и конец задачи; задачу процесса
+      ядро ещё вытесняет по таймеру (Yield, раздел 15). Если ждут все,
       решает KIdle: процесс спит, пока его не разбудят извне (тогда ждущие проверяют условия
       снова), а в ядре и на Linux это взаимная блокировка (K-19): ловушка с местом ожидания
       последней созданной задачи, которая ждёт в операции, как у rt/okcproc.c.
@@ -217,13 +218,26 @@ end Next;
     example: while очередь пуста do Block(where, line) end
 *)
 procedure Block*(where: longint; at: integer);
-  var t: integer;
+  var t, d: integer;
 begin
-  Init; t := cur;
+  Init; t := cur; d := KIdle.Hush(0);
   waiting[t] := true; place[t] := where; line[t] := at;
   Next(where, at);
-  waiting[t] := false; place[t] := 0
+  waiting[t] := false; place[t] := 0; d := KIdle.Hush(d)
 end Block;
+
+(*@ purpose: Уступить процессор (вытеснение задачи процесса по таймеру, docs/KERNEL.md,
+      раздел 15): если есть готовые задачи, текущая встаёт в конец очереди, а процессор
+      получает первая; иначе ничего.
+    modifies: cur, sp, tops, dead, used, очередь готовых, @okc.gc, стеки задач, CR3, TSS
+    example: Yield в KProc.Tick
+*)
+procedure Yield*;
+  var n: integer;
+begin
+  Init; n := Pop();
+  if n # None then Push(cur); Go(n) end
+end Yield;
 
 (*@ purpose: Разбудить задачу t, если она ждёт в Block и ещё не в очереди готовых.
     pre 20: (t >= 0) & (t < Max)

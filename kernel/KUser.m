@@ -133,6 +133,22 @@ begin
   return result
 end Start;
 
+(*@ purpose: n байтов с адреса a выровнены по 8 и лежат в данных образа текущего процесса
+      [KVm.Low, конец bss) -- их страницы отображены всегда.
+    pre 20: n > 0
+    modifies: -
+    example: Inside(адрес переменной KIdle.depth, 8)
+*)
+procedure Inside*(a, n: longint): boolean;
+  var result: boolean; p: integer;
+begin
+  assert(n > 0, 20);
+  p := Current();
+  result := (p # None) & (a >= KVm.Low) & (a mod 8 = 0);
+  if result then result := (space[p] # 0) & (a <= Machine.Get64(image[p] + 24) - n) end;
+  return result
+end Inside;
+
 (*@ purpose: Код конца процесса p (0 -- ещё работает или кончился успешно).
     pre 20: (p >= 0) & (p < Max)
     modifies: -

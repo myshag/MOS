@@ -4,7 +4,9 @@
       Linux будить их некому, это взаимная блокировка (K-19). В процессе тот же интерфейс
       даёт kernel/user/KIdle.m: процесс спит в ядре, пока его не разбудит другой процесс.
       Сервис (KSvc) спрашивает здесь, есть ли другие процессы (Alone) и не пора ли ему
-      кончиться (Stopped), и говорит, что ждёт клиентов (Serving).
+      кончиться (Stopped), и говорит, что ждёт клиентов (Serving). Участки обменной области
+      (Enter, Leave, Hush) важны только процессу, которого ядро вытесняет по таймеру
+      (docs/KERNEL.md, раздел 15); ядро само не вытесняется, здесь они ничего не делают.
 *)
 module KIdle;
 
@@ -56,5 +58,34 @@ begin
   assert(~result, 60);
   return result
 end Stopped;
+
+(*@ purpose: Начало участка, который меняет обменную область, -- здесь ничего.
+    modifies: -
+    example: Enter в начале KChan.Send
+*)
+procedure Enter*;
+begin
+end Enter;
+
+(*@ purpose: Конец участка обменной области -- здесь ничего.
+    modifies: -
+    example: Leave в конце KChan.Send
+*)
+procedure Leave*;
+begin
+end Leave;
+
+(*@ purpose: Вложенность участков стала d; результат -- прежняя (здесь всегда 0).
+    post 60: result = 0
+    modifies: -
+    example: d := Hush(0) в KTask.Block
+*)
+procedure Hush*(d: integer): integer;
+  var result: integer;
+begin
+  result := 0;
+  assert(result = 0, 60);
+  return result
+end Hush;
 
 end KIdle.

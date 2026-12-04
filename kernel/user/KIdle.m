@@ -4,21 +4,28 @@
       спит в ядре (системный вызов Sleep, KProc.Sleep), пока его не разбудит другой процесс
       или ядро; ядро говорит и о взаимной блокировке процессов (K-19), и о том, что сервису,
       ждущему клиентов, пора кончиться (ждут все процессы, раздел 14).
+      Ядро вытесняет процесс по таймеру (docs/KERNEL.md, раздел 15), но не внутри участка,
+      который меняет обменную область (Enter -- Leave): там общие блоки на миг несогласованы.
     note: seen -- последнее значение счётчика пробуждений: пробуждение, пришедшее, пока
-      процесс работал, не теряется -- Sleep тогда сразу возвращается.
+      процесс работал, не теряется -- Sleep тогда сразу возвращается. depth -- вложенность
+      участков; его адрес процесс сообщает ядру (Begin, системный вызов Quiet), и ядро читает
+      его в прерывании таймера, поэтому depth читается и пишется volatile (Machine.Get64,
+      Put64) -- в том же порядке, что и обменная область. В ожидании (KTask.Block) участок
+      прерывается (Hush): там блоки согласованы, а другие задачи процесса работают.
 *)
 module KIdle;
 
 import Machine, Serial;
 
 const
-  Sleep = 7;          (* KSys.Sleep *)
+  Sleep = 7; Quiet = 8;     (* KSys.Sleep, KSys.Quiet *)
   Doomed = -1; Stop = -2;   (* ответы Sleep: взаимная блокировка, сервису пора кончиться *)
 
 var
   seen: longint;      (* счётчик пробуждений, который процесс уже видел *)
   serving: boolean;   (* сервис ждёт клиентов *)
   stopped: boolean;   (* сервису пора кончиться *)
+  depth: longint;     (* вложенность участков обменной области *)
 
 (*@ purpose: Спать до пробуждения: истина -- разбудили (задачам проверить условия снова),
       ложь -- взаимная блокировка.
@@ -69,5 +76,50 @@ begin
   result := stopped;
   return result
 end Stopped;
+
+(*@ purpose: Сообщить ядру адрес depth: внутри участков ядро процесс не вытесняет.
+    modifies: io
+    example: Begin в UStart перед телами модулей
+*)
+procedure Begin*;
+  var r: longint;
+begin
+  Machine.Put64(Machine.Adr(depth), 0);
+  r := Machine.Syscall(Quiet, Machine.Adr(depth), 0, 0, 0)
+end Begin;
+
+(*@ purpose: Начало участка, который меняет обменную область: вложенность + 1.
+    modifies: depth
+    example: Enter в начале KChan.Send
+*)
+procedure Enter*;
+begin
+  Machine.Put64(Machine.Adr(depth), Machine.Get64(Machine.Adr(depth)) + 1)
+end Enter;
+
+(*@ purpose: Конец участка обменной области: вложенность - 1.
+    modifies: depth
+    example: Leave в конце KChan.Send
+*)
+procedure Leave*;
+begin
+  Machine.Put64(Machine.Adr(depth), Machine.Get64(Machine.Adr(depth)) - 1)
+end Leave;
+
+(*@ purpose: Вложенность участков стала d; результат -- прежняя.
+    pre 20: d >= 0
+    post 60: result >= 0
+    modifies: depth
+    example: d := Hush(0) перед ожиданием в KTask.Block, Hush(d) -- после
+*)
+procedure Hush*(d: integer): integer;
+  var result: integer;
+begin
+  assert(d >= 0, 20);
+  result := short(Machine.Get64(Machine.Adr(depth)));
+  Machine.Put64(Machine.Adr(depth), d);
+  assert(result >= 0, 60);
+  return result
+end Hush;
 
 end KIdle.

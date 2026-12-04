@@ -8,7 +8,10 @@
       (a = 1) обменной кучи, Signal (5) -- разбудить процесс a, SignalAll (6) -- все
       процессы, кроме a, Sleep (7) -- спать, пока счётчик пробуждений равен a (b # 0 --
       сервис ждёт клиентов; результат -- новый счётчик, -1 при взаимной блокировке или -2,
-      если сервису пора кончиться, KProc.Sleep).
+      если сервису пора кончиться, KProc.Sleep); Quiet (8) -- адрес a вложенности участков
+      обменной области процесса (KIdle.Begin). Тело модуля ставит обработчик тика таймера:
+      тик, прервавший процесс в кольце 3, -- KProc.Tick (вытеснение, docs/KERNEL.md,
+      раздел 15).
     note: Адреса процесса проверяются: буфер Write -- внутри [KVm.Low, KVm.High); страницы
       кучи и стека, которых ещё нет, даёт отказ страницы (KUser.Fault), чужой адрес --
       ловушка процесса. Неизвестный номер или неверный аргумент -- результат -1.
@@ -19,7 +22,7 @@ import KMem, KProc, KTimer, KUser, KVm, Machine, Serial;
 
 const
   Exit* = 0; Write* = 1; Now* = 2;   (* номера вызовов *)
-  Self* = 3; Exchange* = 4; Signal* = 5; SignalAll* = 6; Sleep* = 7;
+  Self* = 3; Exchange* = 4; Signal* = 5; SignalAll* = 6; Sleep* = 7; Quiet* = 8;
   Bad = -1;                          (* результат: вызов неверен *)
 
 (*@ purpose: Вывести n байтов процесса с адреса a в COM1 (fd = 1) или COM2 (fd = 2); результат
@@ -83,8 +86,25 @@ begin
   elsif n = Signal then KProc.Signal(Proc(a)); result := 0
   elsif n = SignalAll then KProc.SignalAll(Proc(a)); result := 0
   elsif n = Sleep then result := KProc.Sleep(KUser.Current(), a, b # 0)
+  elsif (n = Quiet) & KUser.Inside(a, 8) then KProc.Quiet(KUser.Current(), a); result := 0
   end;
   return result
 end Call;
 
+(*@ purpose: Обработчик тика таймера (KTimer.Hook): если прерван процесс в кольце 3 (кадр
+      frame: адрес команды, затем cs) -- KProc.Tick.
+    pre 20: frame # 0
+    modifies: задачи, процессы, CR3, TSS
+    example: KTimer.Tick вызывает Tick(0, кадр)
+*)
+procedure Tick(i: integer; frame: longint);
+begin
+  assert(frame # 0, 20);
+  if (KUser.Current() # KUser.None) & (Machine.Get64(frame + 8) mod 4 = 3) then
+    KProc.Tick(KUser.Current())
+  end
+end Tick;
+
+begin
+  KTimer.Hook(Machine.ProcAdr(Tick))
 end KSys.

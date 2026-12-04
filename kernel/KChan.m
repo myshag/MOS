@@ -23,7 +23,7 @@
 *)
 module KChan;
 
-import KProc, KTask, KXHeap, KXMem, Machine;
+import KIdle, KProc, KTask, KXHeap, KXMem, Machine;
 
 const
   NullPtr = 3; NotAllowed = 12; Unexpected = 13;   (* виды ловушек okc_trap *)
@@ -118,6 +118,7 @@ end Kind;
 procedure Send*(e: longint; idx: integer; p, where: longint; at: integer);
   var ch, s, y, d, a: longint;
 begin
+  KIdle.Enter;
   Check(e, where, at);
   ch := Machine.Get64(e); s := Machine.Get64(e + KXHeap.ESide); y := KXHeap.Peer(e);
   d := Machine.Get32(Machine.Get64(ch + KXHeap.CNext)
@@ -135,7 +136,8 @@ begin
     Machine.Put64(a, idx); Machine.Put64(a + 8, p);
     Machine.Put64(ch + KXHeap.CCount + 8 * s, Count(ch, s) + 1);
     KXHeap.Wake(y)
-  end
+  end;
+  KIdle.Leave
 end Send;
 
 (*@ purpose: okc_receive (K-12): принять сообщение номер idx из конца e; 0 -- собеседник
@@ -147,6 +149,7 @@ end Send;
 procedure Receive*(e: longint; idx: integer; where: longint; at: integer): longint;
   var result, ch, d, a, h: longint;
 begin
+  KIdle.Enter;
   Check(e, where, at);
   ch := Machine.Get64(e); d := 1 - Machine.Get64(e + KXHeap.ESide); result := 0;
   (*@ invariant -: сообщение ещё не принято
@@ -162,6 +165,7 @@ begin
     Machine.Put64(ch + KXHeap.CCount + 8 * d, Count(ch, d) - 1);
     KXHeap.Wake(ch + KXHeap.EndSize * d)
   end;
+  KIdle.Leave;
   return result
 end Receive;
 
@@ -215,8 +219,10 @@ end Head;
 procedure Closed(e, where: longint; at: integer): integer;
   var result: integer;
 begin
+  KIdle.Enter;
   Check(e, where, at); result := 0;
   if Done(e) then result := 1 end;
+  KIdle.Leave;
   return result
 end Closed;
 
@@ -301,6 +307,7 @@ procedure Select(n: integer; ends, idx, where: longint; at: integer): integer;
   var result, k, st: integer; alive, stop: boolean;
 begin
   assert((n > 0) & (ends # 0) & (idx # 0), 20);
+  KIdle.Enter;
   result := -1; stop := false;
   (*@ invariant -: готовой альтернативы ещё не нашлось
       variant: -
@@ -319,6 +326,7 @@ begin
     else Mark(n, ends, KXHeap.Waiter()); KTask.Block(where, at); Mark(n, ends, 0)
     end
   end;
+  KIdle.Leave;
   return result
 end Select;
 
@@ -459,6 +467,7 @@ procedure Connect*(c, s, n, where: longint; at: integer): longint;
   var result, x, fp: longint;
 begin
   assert(c # 0, 20);
+  KIdle.Enter;
   x := Find(s, n, false); fp := Machine.Get64(c + 16); result := 0;
   (*@ invariant -: разговор ещё не поставлен в очередь имени
       variant: -
@@ -473,6 +482,7 @@ begin
     Machine.Put64(x + NCount, Machine.Get64(x + NCount) + 1);
     KXHeap.Rouse(Machine.Get64(x + NWait))
   end;
+  KIdle.Leave;
   return result
 end Connect;
 
@@ -487,6 +497,7 @@ procedure Accept(c, s, n, where: longint; at: integer): longint;
   var result, x: longint;
 begin
   assert(c # 0, 20);
+  KIdle.Enter;
   x := Claim(c, s, n); result := 0;
   if x # 0 then
     (*@ invariant -: клиент ещё не принят
@@ -497,6 +508,7 @@ begin
     end;
     result := Take(x)
   end;
+  KIdle.Leave;
   return result
 end Accept;
 

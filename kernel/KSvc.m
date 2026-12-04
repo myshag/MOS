@@ -54,6 +54,7 @@ var
 procedure Call*(s: longint; i: integer; m, where: longint; at: integer): longint;
   var result, conn, ch: longint; code, line: integer;
 begin
+  KIdle.Enter;
   conn := Machine.Get64(s + SConn); result := 0;
   if conn = 0 then
     conn := KChan.Connect(s, Machine.Get64(s + SPath), NameLen, where, at);
@@ -72,6 +73,7 @@ begin
       if code # 0 then Machine.Trap(Assert, code, Machine.Adr(fmod[0]), line) end
     end
   end;
+  KIdle.Leave;
   return result
 end Call;
 
@@ -108,10 +110,10 @@ end Run;
     example: KTrap.Catch(Machine.ProcAdr(Caught))
 *)
 procedure Caught;
-  var code, line, k: integer; name, ch: longint;
+  var code, line, k, d: integer; name, ch: longint;
 begin
   if busy & (KTask.Current() # host) then
-    KTrap.Last(code, name, line); ch := Machine.Get64(re);
+    d := KIdle.Hush(1); KTrap.Last(code, name, line); ch := Machine.Get64(re);
     Machine.Put64(ch + KXHeap.CFault, code); Machine.Put64(ch + KXHeap.CLine, line); k := 0;
     (*@ invariant -: знаки имени до k скопированы
         variant: KXHeap.ModLen - k
@@ -127,7 +129,7 @@ begin
     *)
     while (k < count) & (ends[k] # re) do inc(k) end;
     if k < count then Remove(k) end;
-    busy := false; KTask.Wake(host); KTask.Exit
+    busy := false; KTask.Wake(host); d := KIdle.Hush(0); KTask.Exit
   end
 end Caught;
 
@@ -311,6 +313,7 @@ end Step;
 procedure Serve*(s: longint);
   var x: longint; k: integer; done: boolean;
 begin
+  KIdle.Enter;
   svc := s; count := 0; next := 0; served := 0;
   x := KChan.Named(Machine.Get64(s + SPath), NameLen);
   if (KChan.Heir(x) = KXHeap.Mine()) or (KChan.Server(x) = KXHeap.Mine()) then Inherit(x) end;
@@ -329,7 +332,8 @@ begin
     if (KChan.Heir(x) # 0) & KChan.Owns(x, s) then Handoff(x) end;
     for k := 0 to count - 1 do KXHeap.Close(ends[k]) end;
     count := 0; KTrap.Catch(0)
-  end
+  end;
+  KIdle.Leave
 end Serve;
 
 end KSvc.
