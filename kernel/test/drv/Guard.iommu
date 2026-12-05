@@ -1,0 +1,1 @@
+VT-d: ktest.sh boots this test on q35 with intel-iommu and virtio 1.0 disks behind it

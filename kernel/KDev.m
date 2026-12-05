@@ -4,7 +4,10 @@
       кольца 3, ядро только отдаёт ему устройства PCI. Пускач закрепляет устройство за
       процессом словом "pci:VVVV:DDDD" (Bind; слов может быть несколько -- устройства 0, 1, ...
       процесса): процессу открываются порты BAR0 устройства (карта портов задачи,
-      KUser.Open) и его линия прерывания. Прерывание ядро не обслуживает: оно заставляет
+      KUser.Open), окна памяти его BAR (регистры отображаются в пространство процесса,
+      KUser.Device; virtio 1.0) и его линия прерывания. Если есть IOMMU (KIommu, раздел 19),
+      устройство входит в домен процесса: его DMA видит только буферы, отданные ему
+      системным вызовом Grant (KCall). Прерывание ядро не обслуживает: оно заставляет
       устройство замолчать, считает прерывание и будит процесс (KProc.Signal); процесс узнаёт
       число прерываний (Pending), снимает прерывание у устройства и разрешает ему снова
       просить (Unmask). Буферы для DMA процесс берёт в обменной куче (KXMem.Buffer): она
@@ -21,23 +24,29 @@
       и простой ядра (Pump -- обработчик KIdle). Pump ждёт прерываний в hlt, пока
       какой-нибудь драйвер спит в ожидании устройства (KProc.Waiting), -- иначе простой ядра
       -- взаимная блокировка, как раньше. Владелец кончился -- устройство останавливается
-      (KPci.Stop: ни портов, ни DMA, молчит), место освобождается (Sweep). Обработчик
+      (KPci.Stop: ни портов, ни памяти, ни DMA, молчит), выходит из домена IOMMU, место
+      освобождается: сразу, до уборки за процессом (Gone -- обработчик KUser), чтобы
+      устройство не писало в освобождённые буферы, и на всякий случай при обходе (Sweep). Обработчик
       сохраняет порт адреса конфигурации PCI (KPci.Mark, Back).
 *)
 module KDev;
 
-import KIdle, KIdt, KPci, KPic, KProc, KUser, Machine;
+import KIdle, KIommu, KPci, KPic, KProc, KUser, Machine;
 
 const
   Slots = 64;           (* устройств процессов *)
   Lines = 16;           (* линий прерываний контроллера *)
   First = 3;            (* первая линия с обработчиком *)
   None = -1;
+  Bars = 6;             (* BAR устройства *)
+  Page = 4096;
 
 var
   proc, rank: array Slots of integer;   (* процесс (None -- место свободно), номер у него *)
   base, ports, line: array Slots of integer;   (* порты, их число, линия (-1 -- нет) *)
   pci: array Slots of longint;          (* адрес конфигурации устройства *)
+  window, span: array Slots * Bars of longint;   (* BAR i места d (d * Bars + i): адрес в
+                                                    процессе и байтов (0 -- не память) *)
   mutes: array Slots of boolean;        (* устройство умеет молчать (DisINTx) *)
   pending: array Slots of longint;      (* прерываний, о которых процесс не спросил *)
   told: array Slots of boolean;         (* о них процессу уже сказали (KProc.Signal) *)
@@ -69,6 +78,7 @@ procedure Free(d: integer);
 begin
   assert((d >= 0) & (d < Slots) & (proc[d] # None), 20);
   KPci.Stop(pci[d]); l := line[d];
+  if KIommu.Present() then KIommu.Detach(pci[d], proc[d]) end;
   if l >= 0 then
     dec(users[l]);
     if users[l] = 0 then KPic.Disable(l); alone[l] := false end
@@ -418,7 +428,7 @@ begin
   elsif alone[l] then line[d] := -1
   else
     if users[l] = 0 then
-      KIdt.Set(KPic.Base + l, Handler(l), 0);
+      KPic.Route(l, Handler(l));
       if l >= 8 then KPic.Enable(2) end
     end;
     inc(users[l]); alone[l] := ~mutes[d];
@@ -427,21 +437,53 @@ begin
   return result
 end Wire;
 
+(*@ purpose: Отобразить окна памяти BAR устройства места d в пространство процесса p (окна
+      не по целым страницам не даются); результат -- отображено хоть одно.
+    pre 20: (d >= 0) & (d < Slots) & (p >= 0)
+    modifies: window, span, страницы процесса, io
+    example: Windows(d, p) в Take -- virtio 1.0: BAR4
+*)
+procedure Windows(d, p: integer): boolean;
+  var result: boolean; i, k: integer; adr, bytes: longint;
+begin
+  assert((d >= 0) & (d < Slots) & (p >= 0), 20);
+  result := false; i := 0;
+  for k := 0 to Bars - 1 do window[d * Bars + k] := 0; span[d * Bars + k] := 0 end;
+  (*@ invariant -: BAR до i просмотрены
+      variant: Bars - i
+  *)
+  while i < Bars do
+    k := i; i := i + KPci.Bar(pci[d], i, adr, bytes);
+    if (bytes >= Page) & (adr mod Page = 0) then
+      window[d * Bars + k] := KUser.Device(p, adr, bytes);
+      if window[d * Bars + k] # 0 then span[d * Bars + k] := bytes; result := true end
+    end
+  end;
+  return result
+end Windows;
+
 (*@ purpose: Отдать свободное место d процессу p с устройством dev (адрес конфигурации): номер
-      у процесса, порты BAR0 (разрешить порты и захват шины), их число, линия. Без портов или
-      без линии, которую нельзя делить, место остаётся свободным, устройство -- остановленным.
+      у процесса, порты BAR0, их число, окна памяти BAR, линия; разрешить декодирование и
+      захват шины; с IOMMU -- устройство в домен процесса. Без портов и окон или без линии,
+      которую нельзя делить, место остаётся свободным, устройство -- остановленным.
     pre 20: (d >= 0) & (d < Slots) & (proc[d] = None) & (p >= 0)
-    modifies: proc, rank, base, ports, line, pci, mutes, pending, told, users, alone, карта
-      портов задачи, IDT, io
+    modifies: proc, rank, base, ports, line, pci, window, span, mutes, pending, told, users,
+      alone, карта портов задачи, страницы процесса, таблицы IOMMU, IDT, io
     example: Take(0, p, dev)
 *)
 procedure Take(d, p: integer; dev: longint);
+  var io, mem: boolean;
 begin
   assert((d >= 0) & (d < Slots) & (proc[d] = None) & (p >= 0), 20);
   rank[d] := Count(p); proc[d] := p; pci[d] := dev; pending[d] := 0; told[d] := false;
   base[d] := KPci.Io(dev); ports[d] := KPci.Ports(dev); line[d] := KPci.Irq(dev);
-  if (base[d] > 0) & (ports[d] > 0) & (base[d] + ports[d] <= 10000H) then
-    if Wire(d) then KUser.Open(p, base[d], ports[d]) else proc[d] := None; KPci.Stop(dev) end
+  io := (base[d] > 0) & (ports[d] > 0) & (base[d] + ports[d] <= 10000H);
+  if ~io then base[d] := 0; ports[d] := 0 end;
+  mem := Windows(d, p);
+  if (io or mem) & Wire(d) then
+    if io then KUser.Open(p, base[d], ports[d]) end;
+    KPci.Decode(dev);
+    if KIommu.Present() then KIommu.Attach(dev, p) end
   else proc[d] := None; KPci.Stop(dev)
   end
 end Take;
@@ -495,20 +537,26 @@ end Owned;
 
 (*@ purpose: Сведение об устройстве номер k процесса p: what = 0 -- первый порт, 1 -- число
       портов, 2 -- линия прерывания (-1 -- её нет); what = 3 -- число устройств процесса (k
-      не важен); -1 -- устройства нет или what неверен.
+      не важен); 4 -- слово конфигурации PCI по смещению c (кратно 4, меньше 256); 5 и 6 --
+      адрес в процессе и байтов окна памяти BAR номер c (0 -- не память); -1 -- устройства
+      нет или what, c неверны.
     modifies: proc, ready, users, alone, io
-    example: Info(p, 0, 0) = 0C040H
+    example: Info(p, 0, 0, 0) = 0C040H; Info(p, 0, 5, 4) = 78000000H
 *)
-procedure Info*(p: integer; k, what: longint): longint;
+procedure Info*(p: integer; k, what, c: longint): longint;
   var result: longint; d: integer;
 begin
   result := -1; d := Slot(p, k);
   if what = 3 then result := Count(p)
-  elsif d # None then
+  elsif (d # None) & (what <= 2) then
     if what = 0 then result := base[d]
     elsif what = 1 then result := ports[d]
     elsif what = 2 then result := line[d]
     end
+  elsif (d # None) & (what = 4) & (c >= 0) & (c < 256) & (c mod 4 = 0) then
+    result := KPci.Read(pci[d], short(c))
+  elsif (d # None) & (what = 5) & (c >= 0) & (c < Bars) then result := window[d * Bars + c]
+  elsif (d # None) & (what = 6) & (c >= 0) & (c < Bars) then result := span[d * Bars + c]
   end;
   return result
 end Info;
@@ -549,6 +597,20 @@ begin
   return result
 end Unmask;
 
+(*@ purpose: Обработчик конца процесса p (KUser.Gone; x не важен): остановить и освободить
+      его устройства до уборки за ним -- их буферы DMA сейчас освободятся.
+    modifies: proc, ready, users, alone, таблицы IOMMU, io
+    example: KUser.Gone(Machine.ProcAdr(Gone))
+*)
+procedure Gone(p: integer; x: longint);
+  var d: integer;
 begin
-  KIdle.Hook(Machine.ProcAdr(Pump))
+  Init;
+  for d := 0 to Slots - 1 do
+    if (proc[d] = p) & (p # None) then Free(d) end
+  end
+end Gone;
+
+begin
+  KIdle.Hook(Machine.ProcAdr(Pump)); KUser.Gone(Machine.ProcAdr(Gone))
 end KDev.

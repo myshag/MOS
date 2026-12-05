@@ -52,6 +52,18 @@ begin
   if mask div ash(1, bit) mod 2 = 0 then Machine.Out8(port, mask + ash(1, bit)) end
 end Disable;
 
+(*@ purpose: Обработчик линии irq -- процедура с клаузой interrupt по адресу entry
+      (Machine.ProcAdr), вектор Base + irq.
+    pre 20: (irq >= 0) & (irq < 16) & (entry # 0)
+    modifies: IDT
+    example: Route(11, Machine.ProcAdr(Line11)) -- KDev
+*)
+procedure Route*(irq: integer; entry: longint);
+begin
+  assert((irq >= 0) & (irq < 16) & (entry # 0), 20);
+  KIdt.Set(Base + irq, entry, 0)
+end Route;
+
 (*@ purpose: Линия irq в обслуживании (бит регистра ISR своего контроллера): прерывание 7 или
       15 без него -- ложное.
     pre 20: (irq >= 0) & (irq < 16)

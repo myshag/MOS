@@ -6,17 +6,22 @@
       длина данных); Device (11) -- сведение a об устройстве номер b процесса (0 -- первый
       порт, 1 -- число портов, 2 -- линия прерывания, 3 -- число устройств процесса), Pending
       (12) -- прерываний устройства номер a с прошлого вопроса, Unmask (13) -- устройству a
-      снова можно просить прерывания (KDev). Неверный вызов -- результат -1.
+      снова можно просить прерывания (KDev); в Device c -- смещение слова конфигурации или
+      номер BAR (KDev.Info). Grant (14) -- буфер DMA процесса с адресом a (блок обменной кучи
+      вида KXMem.Buffer, его владелец -- процесс) виден его устройствам: целые страницы
+      блока отображаются в домен процесса в IOMMU (KIommu.Map); без IOMMU -- ничего (0).
+      Неверный вызов -- результат -1.
     note: Буферы Save и Load -- внутри пространства процесса (KUser.Span); на время Save и
       Load прерывания разрешены (диск будит hlt). Диск, отданный процессу-драйверу (KDev),
       хранилище не трогает: Save и Load тогда -- -1.
 *)
 module KCall;
 
-import KBlk, KDev, KStore, KUser, Machine;
+import KBlk, KDev, KIommu, KStore, KUser, KXMem, Machine;
 
 const
-  Save* = 9; Load* = 10; Device* = 11; Pending* = 12; Unmask* = 13;   (* номера вызовов *)
+  Save* = 9; Load* = 10; Device* = 11; Pending* = 12; Unmask* = 13; Grant* = 14;   (* вызовы *)
+  Page = 4096;
   Bad = -1;                          (* результат: вызов неверен *)
 
 (*@ purpose: Save (save) или Load (~save) хранилища KStore: ключ -- b байтов с адреса a, данные
@@ -40,18 +45,41 @@ begin
   return result
 end Keep;
 
-(*@ purpose: Системный вызов n (Save .. Unmask) с аргументами a, b, c, d процесса p.
-    pre 20: (p >= 0) & (n >= Save) & (n <= Unmask)
+(*@ purpose: Блок a обменной кучи -- буфер DMA процесса p: отобразить его целые страницы в
+      домен процесса в IOMMU; результат -- 0, Bad -- a не такой блок.
+    pre 20: p >= 0
+    modifies: таблицы IOMMU, io
+    example: Expose(p, буфер) = 0
+*)
+procedure Expose(p: integer; a: longint): longint;
+  var result, b, lo, hi: longint;
+begin
+  assert(p >= 0, 20);
+  result := Bad; b := KXMem.First();
+  (*@ invariant -: блоки до b -- не a
+      variant: -
+  *)
+  while (b # 0) & (b # a) do b := KXMem.Next(b) end;
+  if (b # 0) & (KXMem.Kind(b) = KXMem.Buffer) & (KXMem.Owner(b) = p + 2) then
+    result := 0; lo := (a + Page - 1) div Page * Page; hi := (a + KXMem.Size(a)) div Page * Page;
+    if KIommu.Present() & (lo < hi) then KIommu.Map(p, lo, hi - lo) end
+  end;
+  return result
+end Expose;
+
+(*@ purpose: Системный вызов n (Save .. Grant) с аргументами a, b, c, d процесса p.
+    pre 20: (p >= 0) & (n >= Save) & (n <= Grant)
     modifies: память процесса, устройства, io, диск
     example: Call(p, Pending, 0, 0, 0, 0) = 1
 *)
 procedure Call*(p: integer; n, a, b, c, d: longint): longint;
   var result: longint;
 begin
-  assert((p >= 0) & (n >= Save) & (n <= Unmask), 20);
+  assert((p >= 0) & (n >= Save) & (n <= Grant), 20);
   result := Bad;
   if (n = Save) or (n = Load) then result := Keep(n = Save, a, b, c, d)
-  elsif n = Device then result := KDev.Info(p, b, a)
+  elsif n = Device then result := KDev.Info(p, b, a, c)
+  elsif n = Grant then result := Expose(p, a)
   elsif n = Pending then result := KDev.Pending(p, a)
   elsif KDev.Unmask(p, a) then result := 0
   end;

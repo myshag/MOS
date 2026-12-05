@@ -1,8 +1,8 @@
 (*@ module: KPci
     kind: system
     purpose: Шина PCI через порты конфигурации (механизм 1, порты CF8h и CFCh): чтение и
-      запись регистров конфигурации, поиск устройства по производителю и номеру, порт BAR0 и
-      линия прерывания.
+      запись регистров конфигурации, поиск устройства по производителю и номеру, порт BAR0,
+      окна памяти BAR (Bar) и линия прерывания.
     note: Устройство задаётся адресом конфигурации Dev(шина, слот, функция) без смещения.
       Просматриваются шины 0..Buses - 1, слоты 0..31, функция 0 (QEMU кладёт устройства
       virtio на шину 0). Линию прерывания (регистр 3Ch) назначает BIOS. Устройство PCI 2.3
@@ -126,8 +126,20 @@ begin
   return result
 end Find;
 
-(*@ purpose: Порт ввода-вывода из BAR0 устройства dev и разрешение портов и захвата шины;
-      0 -- BAR0 не порты.
+(*@ purpose: Разрешить устройству dev порты, память и захват шины (биты 0--2 регистра
+      команд; прочие, и DisINTx, остаются).
+    modifies: io
+    example: Decode(dev)
+*)
+procedure Decode*(dev: longint);
+  var c: longint;
+begin
+  c := Read(dev, 4) mod 10000H;
+  Write(dev, 4, c - c mod 8 + 7)
+end Decode;
+
+(*@ purpose: Порт ввода-вывода из BAR0 устройства dev и разрешение портов, памяти и захвата
+      шины (Decode); 0 -- BAR0 не порты.
     post 60: (result >= 0) & (result < 10000H)
     modifies: io
     example: Io(dev) = 0C040H
@@ -136,10 +148,7 @@ procedure Io*(dev: longint): integer;
   var result: integer; bar: longint;
 begin
   bar := Read(dev, 10H); result := 0;
-  if bar mod 2 = 1 then
-    result := short(bar - bar mod 4) mod 10000H;
-    Write(dev, 4, Read(dev, 4) mod 10000H div 8 * 8 + 5)
-  end;
+  if bar mod 2 = 1 then result := short(bar - bar mod 4) mod 10000H; Decode(dev) end;
   assert((result >= 0) & (result < 10000H), 60);
   return result
 end Io;
@@ -162,6 +171,36 @@ begin
   assert((result >= 0) & (result <= 10000H), 60);
   return result
 end Ports;
+
+(*@ purpose: Окно памяти BAR номер i устройства dev: адрес adr и байтов bytes (проба
+      единицами при запрещённом декодировании); bytes = 0 -- BAR не память, пуст или больше
+      4 ГиБ. Результат -- регистров BAR, которые он занимает: 2 у 64-битного, иначе 1.
+    pre 20: (i >= 0) & (i < 6)
+    post 60: (result = 1) or (result = 2)
+    modifies: adr, bytes, io
+    example: Bar(dev, 4, adr, n) = 2, n = 4000H у virtio 1.0 в QEMU
+*)
+procedure Bar*(dev: longint; i: integer; var adr, bytes: longint): integer;
+  var result, off: integer; lo, hi, mask, c: longint;
+begin
+  assert((i >= 0) & (i < 6), 20);
+  off := 10H + 4 * i; lo := Read(dev, off); result := 1; adr := 0; bytes := 0; hi := 0;
+  if (lo mod 2 = 0) & (lo div 2 mod 4 = 2) & (i < 5) then
+    result := 2; hi := Read(dev, off + 4)
+  end;
+  if lo mod 2 = 0 then
+    c := Read(dev, 4) mod 10000H; Write(dev, 4, c - c mod 4);
+    Write(dev, off, 0FFFFFFFFH); mask := Read(dev, off); Write(dev, off, lo);
+    Write(dev, 4, c);
+    mask := mask - mask mod 16;
+    if mask # 0 then
+      bytes := 100000000H - mask; adr := hi * 100000000H + lo - lo mod 16
+    end;
+    if adr = 0 then bytes := 0 end
+  end;
+  assert((result = 1) or (result = 2), 60);
+  return result
+end Bar;
 
 (*@ purpose: Устройство dev молчит на линии прерывания (on) или снова может просить (~on);
       порты, захват шины и прочие биты команд остаются.

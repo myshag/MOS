@@ -11,7 +11,9 @@
       отображена сама на себя, поэтому адрес -- физический. Цепочки исполняются по одной.
       Процесс-драйвер (docs/KERNEL.md, раздел 18) кладёт очередь в буфер обменной кучи
       (Bytes, Place: её адреса тоже физические) и ждёт не в Wait (hlt -- команда ядра), а
-      прерывания через Dev.Wait.
+      прерывания через Dev.Wait. Устройство virtio 1.0 (регистры в памяти, Virtio1) получает
+      очередь того же вида (Ring, Attach) и уведомляется записью номера очереди по адресу
+      notify, а не в порт.
 *)
 module KVirtio;
 
@@ -31,7 +33,8 @@ type
     size*: integer;     (* описателей *)
     desc, avail, used: longint;   (* адреса частей очереди *)
     next: integer;      (* следующий номер в доступных (по модулю 10000h) *)
-    seen: integer       (* последний просмотренный номер в использованных *)
+    seen: integer;      (* последний просмотренный номер в использованных *)
+    notify: longint     (* адрес уведомления virtio 1.0 (0 -- порт io + 10h) *)
   end;
 
 (*@ purpose: n, округлённое вверх до страницы.
@@ -101,13 +104,61 @@ procedure Place*(io, index: integer; a: longint; var q: Queue);
   var n: longint;
 begin
   assert((io > 0) & (index >= 0) & (a > 0) & (a mod Page = 0), 20);
-  q.io := io; q.index := index; q.next := 0; q.seen := 0;
+  q.io := io; q.index := index; q.next := 0; q.seen := 0; q.notify := 0;
   Machine.Fill(a, Bytes(io, index), 0);
   q.size := Machine.In16(io + 0CH); n := q.size;
   q.desc := a; q.avail := a + 16 * n; q.used := a + Up(16 * n + 6 + 2 * n);
   Machine.Out32(io + 8, short(a div Page));
   assert(q.size > 0, 60)
 end Place;
+
+(*@ purpose: Байтов памяти под очередь из n описателей (кратно странице): описатели и
+      доступные, с новой страницы -- использованные.
+    pre 20: (n > 0) & (n <= 8000H)
+    post 60: (result > 0) & (result mod Page = 0)
+    modifies: -
+    example: Ring(256) = 10000H
+*)
+procedure Ring*(n: integer): longint;
+  var result: longint;
+begin
+  assert((n > 0) & (n <= 8000H), 20);
+  result := Up(16 * n + 6 + 2 * n) + Up(6 + 8 * n);
+  assert((result > 0) & (result mod Page = 0), 60);
+  return result
+end Ring;
+
+(*@ purpose: Очередь index из n описателей устройства virtio 1.0 в памяти a (Ring(n) байтов с
+      начала страницы; адрес физический), уведомление -- запись по адресу notify; память
+      обнуляется. Адреса частей (q.desc и прочие) устройству сообщает Virtio1.
+    pre 20: (index >= 0) & (n > 0) & (n <= 8000H) & (a > 0) & (a mod Page = 0) & (notify > 0)
+    post 60: q.size = n
+    modifies: q, память по a
+    example: Attach(q, 0, 256, буфер, адрес уведомления)
+*)
+procedure Attach*(var q: Queue; index, n: integer; a, notify: longint);
+begin
+  assert((index >= 0) & (n > 0) & (n <= 8000H) & (a > 0) & (a mod Page = 0) & (notify > 0), 20);
+  q.io := 0; q.index := index; q.next := 0; q.seen := 0; q.notify := notify; q.size := n;
+  Machine.Fill(a, Ring(n), 0);
+  q.desc := a; q.avail := a + 16 * n; q.used := a + Up(16 * n + 6 + 2 * n);
+  assert(q.size = n, 60)
+end Attach;
+
+(*@ purpose: Адрес описателей (part = 0), доступных (1) или использованных (2) очереди q.
+    pre 20: (part >= 0) & (part <= 2)
+    post 60: result > 0
+    modifies: -
+    example: Part(q, 0) = q.desc
+*)
+procedure Part*(var q: Queue; part: integer): longint;
+  var result: longint;
+begin
+  assert((part >= 0) & (part <= 2), 20);
+  if part = 0 then result := q.desc elsif part = 1 then result := q.avail else result := q.used end;
+  assert(result > 0, 60);
+  return result
+end Part;
 
 (*@ purpose: Настроить очередь index устройства с портами io в памяти ядра (закреплённый блок
       KGc).
@@ -151,7 +202,7 @@ begin
   Machine.Put16(q.avail + 4 + 2 * (q.next mod q.size), head);
   q.next := (q.next + 1) mod 10000H;
   Machine.Put16(q.avail + 2, q.next);
-  Machine.Out16(q.io + 10H, q.index)
+  if q.notify # 0 then Machine.Put16(q.notify, q.index) else Machine.Out16(q.io + 10H, q.index) end
 end Submit;
 
 (*@ purpose: Устройство исполнило ещё одну цепочку (номер в использованных сдвинулся);

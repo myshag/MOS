@@ -13,7 +13,10 @@
       под стеком -- сторожевая область Guard (отказ в ней -- stack overflow). Процесс --
       одна задача ядра; задачи программы (spawn) переключает её собственный KTask в кольце 3.
       Процесс кончается вызовом Exit (halt, ловушка, конец программы) или исключением; его
-      пространство освобождается, код остаётся в codes.
+      пространство освобождается, код остаётся в codes. Регистры устройств процесса-драйвера
+      (Device, KDev) отображаются в его пространство в окно [HeapHigh, StackLow - Guard)
+      подряд; перед уборкой за кончившимся процессом ядро зовёт обработчик Gone (KDev
+      останавливает его устройства до освобождения их буферов DMA).
 *)
 module KUser;
 
@@ -37,6 +40,8 @@ var
   image, bytes, space: array Max of longint;  (* образ в памяти ядра, его длина, CR3 *)
   owner: array Tasks of integer;              (* процесс задачи ядра + 1 (0 -- нет) *)
   kernel: longint;                            (* запись каталога ядра для KVm.New *)
+  mmio: array Max of longint;                 (* окно устройств процесса: свободно с mmio *)
+  gone: longint;                              (* обработчик конца процесса (0 -- нет) *)
 
 (*@ purpose: Процесс текущей задачи (None -- задача ядра).
     post 60: (result = None) or (result >= 0) & (result < Max)
@@ -80,6 +85,7 @@ procedure Exit*(status: integer);
 begin
   assert(Current() # None, 20);
   p := Current();
+  if gone # 0 then Machine.CallIP(gone, p, 0) end;
   KChan.Reap(p + 2);
   KTask.Leave; KVm.Free(space[p]); space[p] := 0;
   state[p] := Done; codes[p] := status; owner[KTask.Current()] := 0;
@@ -99,7 +105,7 @@ procedure Run;
 begin
   assert(Current() # None, 20);
   p := Current();
-  space[p] := KVm.New(kernel); KTask.Enter(space[p]);
+  KTask.Enter(space[p]);
   bss := Machine.Get64(image[p] + 24); va := KVm.Low;
   (*@ invariant -: страницы [Low, va) образа отображены
       variant: bss - va
@@ -126,9 +132,11 @@ begin
   if (result = Max) or ~Valid(a, n) then result := None
   else
     if kernel = 0 then
-      kernel := KVm.Kernel(Machine.ReadCR(3)); KTask.Kernel(KCpu.Rsp0()); KTask.IoMap(KCpu.IoMap())
+      KVm.Window(Machine.ReadCR(3)); kernel := KVm.Kernel(Machine.ReadCR(3));
+      KTask.Kernel(KCpu.Rsp0()); KTask.IoMap(KCpu.IoMap())
     end;
     state[result] := Running; codes[result] := 0; image[result] := a; bytes[result] := n;
+    space[result] := KVm.New(kernel); mmio[result] := HeapHigh;
     KProc.Begin(result);
     KTask.Spawn(Machine.ProcAdr(Run), 0); owner[KTask.Newest()] := result + 1
   end;
@@ -151,6 +159,41 @@ begin
     if owner[t] = p + 1 then KTask.Open(t, port, n) end
   end
 end Open;
+
+(*@ purpose: Отобразить регистры устройства [pa, pa + n) (окно памяти BAR) в пространство
+      процесса p (для кольца 3, без кэша); результат -- их адрес в процессе, 0 -- окно
+      устройств процесса кончилось.
+    pre 20: (p >= 0) & (p < Max) & (state[p] = Running) & (space[p] # 0)
+    pre 21: (pa > 0) & (pa mod Page = 0) & (n > 0) & (n mod Page = 0)
+    post 60: (result = 0) or (result >= HeapHigh) & (result mod Page = 0)
+    modifies: mmio, страницы
+    example: Device(p, 0FEBF0000H, 4000H) = 78000000H -- первое устройство процесса
+*)
+procedure Device*(p: integer; pa, n: longint): longint;
+  var result, i: longint;
+begin
+  assert((p >= 0) & (p < Max) & (state[p] = Running) & (space[p] # 0), 20);
+  assert((pa > 0) & (pa mod Page = 0) & (n > 0) & (n mod Page = 0), 21);
+  result := 0;
+  if mmio[p] <= StackLow - Guard - n then
+    result := mmio[p]; mmio[p] := mmio[p] + n;
+    for i := 0 to n div Page - 1 do KVm.Device(space[p], result + i * Page, pa + i * Page) end
+  end;
+  assert((result = 0) or (result >= HeapHigh) & (result mod Page = 0), 60);
+  return result
+end Device;
+
+(*@ purpose: Обработчик конца процесса: процедура fn(p: integer; x: longint), её ядро зовёт
+      (Machine.CallIP) в задаче кончающегося процесса p до уборки за ним (KDev).
+    pre 20: fn # 0
+    modifies: gone
+    example: Gone(Machine.ProcAdr(KDev.Gone))
+*)
+procedure Gone*(fn: longint);
+begin
+  assert(fn # 0, 20);
+  gone := fn
+end Gone;
 
 (*@ purpose: n байтов с адреса a лежат в пространстве процесса [KVm.Low, KVm.High) (страниц
       может ещё не быть -- их даст отказ страницы, Fault).
