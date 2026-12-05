@@ -77,10 +77,10 @@ boot() {
   fi
   [ -f test/$1.net ] && dev="$dev -netdev user,id=n0 -device virtio-net-pci,netdev=n0"
   if [ -n "$3" ] && [ -n "$sysdisk" ]; then
-    dev=""; k=0
+    dev=""; unit=0   # не k: им считает запуски цикл систем
     for img in $sysdisk; do
-      dev="$dev -drive file=$img,if=none,id=d$k,format=raw -device virtio-blk-pci,drive=d$k"
-      k=$((k + 1))
+      dev="$dev -drive file=$img,if=none,id=d$unit,format=raw -device virtio-blk-pci,drive=d$unit"
+      unit=$((unit + 1))
     done
   fi
   if [ -n "$3" ]; then

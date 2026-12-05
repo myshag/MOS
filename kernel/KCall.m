@@ -7,21 +7,37 @@
       порт, 1 -- число портов, 2 -- линия прерывания, 3 -- число устройств процесса), Pending
       (12) -- прерываний устройства номер a с прошлого вопроса, Unmask (13) -- устройству a
       снова можно просить прерывания (KDev). Неверный вызов -- результат -1.
-    note: Буферы Save и Load -- внутри пространства процесса (KUser.Span); на время Save и
+    note: Ключ Save и Load -- внутри пространства процесса (KUser.Span), данные -- там же или
+      в обменной области (Shared: в ней сервер собирает запись, KSvc.Keep); на время Save и
       Load прерывания разрешены (диск будит hlt). Диск, отданный процессу-драйверу (KDev),
       хранилище не трогает: Save и Load тогда -- -1.
 *)
 module KCall;
 
-import KBlk, KDev, KStore, KUser, Machine;
+import KBlk, KDev, KMem, KStore, KUser, Machine;
 
 const
   Save* = 9; Load* = 10; Device* = 11; Pending* = 12; Unmask* = 13;   (* номера вызовов *)
   Bad = -1;                          (* результат: вызов неверен *)
 
+(*@ purpose: n байтов с адреса a лежат в обменной области (KMem.Exchange). Она отображена в
+      каждый процесс по тому же адресу, что и в ядре, и открыта ему на запись, поэтому буфер
+      Save и Load в ней не даёт процессу ничего сверх того, что у него уже есть.
+    modifies: -
+    example: Shared(блок KXMem.New(80, KXMem.Name, 2), 80)
+*)
+procedure Shared(a, n: longint): boolean;
+  var result: boolean; lo, hi: longint;
+begin
+  KMem.Exchange(lo, hi);
+  result := (n >= 0) & (a >= lo) & (a <= hi - n);
+  return result
+end Shared;
+
 (*@ purpose: Save (save) или Load (~save) хранилища KStore: ключ -- b байтов с адреса a, данные
-      -- с адреса c, их длина (наибольшая -- для Load) -- d; результат -- 0 или длина данных
-      Load, Bad -- адреса неверны, диск у драйвера или не вышло.
+      -- с адреса c (в пространстве процесса или в обменной области), их длина (наибольшая --
+      для Load) -- d; результат -- 0 или длина данных Load, Bad -- адреса неверны, диск у
+      драйвера или не вышло.
     modifies: память процесса, io, диск
     example: Keep(true, адрес "/svc/Store", 10, адрес, 64) = 0
 *)
@@ -30,7 +46,7 @@ procedure Keep(save: boolean; a, b, c, d: longint): longint;
 begin
   result := Bad;
   if (b > 0) & (b <= KStore.Key) & (d >= 0) & (d <= KStore.Max) & KUser.Span(a, b)
-      & KUser.Span(c, d) & ~KDev.Owned(KBlk.Vendor, KBlk.Id) then
+      & (KUser.Span(c, d) or Shared(c, d)) & ~KDev.Owned(KBlk.Vendor, KBlk.Id) then
     Machine.Sti;
     if ~save then result := KStore.Load(a, short(b), c, d)
     elsif KStore.Save(a, short(b), c, d) then result := 0
