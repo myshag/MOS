@@ -9,13 +9,13 @@ import IrBuf, IrPrelude, Out;
 
 var
   b: IrBuf.Buf;
-  s: array 38 of char;
+  s: array 31 of char;
 
 begin
   b := IrBuf.New();
   IrPrelude.Write(b, nil, {});
   assert(IrBuf.Length(b) > 1000);
   IrBuf.Get(b, s);
-  assert(s = "declare void @okc_trap(i32, i32, ptr,");
+  assert(s = 'target datalayout = "e-i64:64"');
   Out.String("IrPreludeTest: OK"); Out.Ln
 end IrPreludeTest.
