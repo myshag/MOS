@@ -11,9 +11,10 @@
       вида KXMem.Buffer, его владелец -- процесс) виден его устройствам: целые страницы
       блока отображаются в домен процесса в IOMMU (KIommu.Map); без IOMMU -- ничего (0).
       Неверный вызов -- результат -1.
-    note: Буферы Save и Load -- внутри пространства процесса (KUser.Span); на время Save и
-      Load прерывания разрешены (диск будит hlt). Диск, отданный процессу-драйверу (KDev),
-      хранилище не трогает: Save и Load тогда -- -1.
+    note: Ключ Save и Load -- внутри пространства процесса (KUser.Span), данные -- там же или
+      в блоке обменной кучи, которым владеет процесс (Held: в нём сервер собирает запись,
+      KSvc.Keep); на время Save и Load прерывания разрешены (диск будит hlt). Диск, отданный
+      процессу-драйверу (KDev), хранилище не трогает: Save и Load тогда -- -1.
 *)
 module KCall;
 
@@ -24,18 +25,42 @@ const
   Page = 4096;
   Bad = -1;                          (* результат: вызов неверен *)
 
-(*@ purpose: Save (save) или Load (~save) хранилища KStore: ключ -- b байтов с адреса a, данные
-      -- с адреса c, их длина (наибольшая -- для Load) -- d; результат -- 0 или длина данных
-      Load, Bad -- адреса неверны, диск у драйвера или не вышло.
-    modifies: память процесса, io, диск
-    example: Keep(true, адрес "/svc/Store", 10, адрес, 64) = 0
+(*@ purpose: n байтов с адреса a -- в данных блока обменной кучи, которым владеет процесс p
+      (в таком блоке сервер собирает запись Save и Load, KSvc.Keep): чужие блоки и заголовки
+      ядро по просьбе процесса не пишет и не читает. Блок ищется обходом области, как у Expose.
+    pre 20: p >= 0
+    modifies: -
+    example: Held(p, KXMem.New(80, KXMem.Name, p + 2), 80)
 *)
-procedure Keep(save: boolean; a, b, c, d: longint): longint;
+procedure Held(p: integer; a, n: longint): boolean;
+  var result: boolean; b: longint;
+begin
+  assert(p >= 0, 20);
+  b := KXMem.First();
+  (*@ invariant -: блоки до b -- не a
+      variant: -
+  *)
+  while (b # 0) & (b # a) do b := KXMem.Next(b) end;
+  result := (b # 0) & (n >= 0) & (KXMem.Kind(b) # KXMem.Free) & (KXMem.Owner(b) = p + 2)
+    & (n <= KXMem.Size(b));
+  return result
+end Held;
+
+(*@ purpose: Save (save) или Load (~save) хранилища KStore процессом p: ключ -- b байтов с
+      адреса a, данные -- с адреса c (в пространстве процесса или в его блоке обменной кучи),
+      их длина (наибольшая -- для Load) -- d; результат -- 0 или длина данных Load, Bad --
+      адреса неверны, диск у драйвера или не вышло.
+    pre 20: p >= 0
+    modifies: память процесса, io, диск
+    example: Keep(p, true, адрес "/svc/Store", 10, адрес, 64) = 0
+*)
+procedure Keep(p: integer; save: boolean; a, b, c, d: longint): longint;
   var result: longint;
 begin
+  assert(p >= 0, 20);
   result := Bad;
   if (b > 0) & (b <= KStore.Key) & (d >= 0) & (d <= KStore.Max) & KUser.Span(a, b)
-      & KUser.Span(c, d) & ~KDev.Owned(KBlk.Vendor, KBlk.Id) then
+      & (KUser.Span(c, d) or Held(p, c, d)) & ~KDev.Owned(KBlk.Vendor, KBlk.Id) then
     Machine.Sti;
     if ~save then result := KStore.Load(a, short(b), c, d)
     elsif KStore.Save(a, short(b), c, d) then result := 0
@@ -77,7 +102,7 @@ procedure Call*(p: integer; n, a, b, c, d: longint): longint;
 begin
   assert((p >= 0) & (n >= Save) & (n <= Grant), 20);
   result := Bad;
-  if (n = Save) or (n = Load) then result := Keep(n = Save, a, b, c, d)
+  if (n = Save) or (n = Load) then result := Keep(p, n = Save, a, b, c, d)
   elsif n = Device then result := KDev.Info(p, b, a, c)
   elsif n = Grant then result := Expose(p, a)
   elsif n = Pending then result := KDev.Pending(p, a)

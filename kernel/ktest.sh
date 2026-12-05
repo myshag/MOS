@@ -78,11 +78,11 @@ boot() {
   fi
   [ -f test/$1.net ] && dev="$dev -netdev user,id=n0 -device virtio-net-pci,netdev=n0"
   if [ -n "$3" ] && [ -n "$sysdisk" ]; then
-    dev=""; k=0; modern=""
+    dev=""; unit=0; modern=""   # не k: им считает запуски цикл систем
     [ -n "$iommu" ] && { dev="-machine q35 -device intel-iommu,intremap=off"; modern=",disable-legacy=on,iommu_platform=on"; }
     for img in $sysdisk; do
-      dev="$dev -drive file=$img,if=none,id=d$k,format=raw -device virtio-blk-pci,drive=d$k$modern"
-      k=$((k + 1))
+      dev="$dev -drive file=$img,if=none,id=d$unit,format=raw -device virtio-blk-pci,drive=d$unit$modern"
+      unit=$((unit + 1))
     done
   fi
   if [ -n "$3" ]; then
