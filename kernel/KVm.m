@@ -7,7 +7,11 @@
       общий каталог ядра (запись kernel из New), PDPT[1] -- каталог процесса, его записи --
       таблицы страниц. Таблицы и страницы -- от KFrame. Обменная куча (KMem.Exchange) лежит в
       памяти ядра, и процессы видят её по тем же адресам: в общем каталоге ядра её большие
-      страницы помечены битом User (Share), остальные -- только для кольца 0. Привилегированных
+      страницы помечены битом User (Share), остальные -- только для кольца 0. PDPT[3] -- окно
+      устройств: 3--4 ГиБ сами на себя, большими страницами без кэша, только для кольца 0
+      (Window: регистры IOMMU, docs/KERNEL.md, раздел 19); его запись копируется в каждое новое
+      пространство. Страница устройства в процессе (Device: регистры BAR драйвера) -- без
+      кэша и с битом Foreign: её не даёт KFrame, и Free её не освобождает. Привилегированных
       команд модуль не выполняет (CR3 грузит KTask), поэтому его проверяют и на Linux
       (VmTest; kernel = 0).
 *)
@@ -23,6 +27,12 @@ const
   Table = Present + Write + User;     (* запись, ведущая к следующей таблице *)
   AdrMask = 1000000000000H;           (* адрес в записи -- биты 12..51 *)
   Large = 200000H;                    (* большая страница каталога ядра *)
+  Pwt = 8; Pcd = 10H; Big = 80H;      (* биты записи: без кэша (оба), большая страница *)
+  Foreign = 200H;                     (* бит 9 (для программы): страница устройства *)
+  Gate = 0C0000000H;                  (* начало окна устройств: 3 ГиБ *)
+
+var
+  window: longint;                    (* запись PDPT[3]: каталог окна устройств (0 -- нет) *)
 
 (*@ purpose: Адрес таблицы или страницы в записи e (0 -- записи нет).
     modifies: -
@@ -72,9 +82,31 @@ begin
     if k div User mod 2 = 0 then k := k + User end
   end;
   Machine.Put64(result, pdpt + Table); Machine.Put64(pdpt, k);
+  if window # 0 then Machine.Put64(pdpt + 24, window) end;
   assert((result > 0) & (result mod Page = 0), 60);
   return result
 end New;
+
+(*@ purpose: Окно устройств в пространстве cr3 (ядра): PDPT[3] -- каталог, отображающий
+      3--4 ГиБ сами на себя большими страницами без кэша, только для кольца 0; пространства,
+      созданные потом (New), получают его же.
+    pre 20: (cr3 > 0) & (cr3 mod Page = 0)
+    modifies: window, память страниц
+    example: Window(Machine.ReadCR(3)) до первого процесса
+*)
+procedure Window*(cr3: longint);
+  var pd: longint; i: integer;
+begin
+  assert((cr3 > 0) & (cr3 mod Page = 0), 20);
+  if window = 0 then
+    pd := KFrame.Alloc();
+    for i := 0 to 511 do
+      Machine.Put64(pd + 8 * i, Gate + i * Large + Present + Write + Big + Pwt + Pcd)
+    end;
+    window := pd + Present + Write;
+    Machine.Put64(Target(Machine.Get64(cr3)) + 24, window)
+  end
+end Window;
 
 (*@ purpose: Запись PDPT[0] пространства cr3 (каталог ядра) -- для New в других пространствах.
     pre 20: (cr3 > 0) & (cr3 mod Page = 0)
@@ -148,18 +180,33 @@ begin
   return result
 end Map;
 
-(*@ purpose: Освободить таблицу страниц pt и страницы, на которые она ведёт.
+(*@ purpose: Отобразить страницу va пространства sp на страницу устройства pa (регистры
+      BAR) -- для кольца 3, для записи, без кэша; Free её не освобождает.
+    pre 20: (sp > 0) & (va >= Low) & (va < High) & (va mod Page = 0)
+    pre 21: (pa > 0) & (pa mod Page = 0) & (pa < AdrMask) & (Lookup(sp, va) = 0)
+    modifies: память страниц
+    example: Device(sp, 78000000H, 0FEBF0000H)
+*)
+procedure Device*(sp, va, pa: longint);
+begin
+  assert((sp > 0) & (va >= Low) & (va < High) & (va mod Page = 0), 20);
+  assert((pa > 0) & (pa mod Page = 0) & (pa < AdrMask) & (Lookup(sp, va) = 0), 21);
+  Machine.Put64(Slot(sp, va, true), pa + Present + Write + User + Pwt + Pcd + Foreign)
+end Device;
+
+(*@ purpose: Освободить таблицу страниц pt и страницы, на которые она ведёт (кроме страниц
+      устройств).
     pre 20: (pt > 0) & (pt mod Page = 0)
     modifies: память страниц
     example: Release(pt) в Free
 *)
 procedure Release(pt: longint);
-  var f: longint; j: integer;
+  var f, e: longint; j: integer;
 begin
   assert((pt > 0) & (pt mod Page = 0), 20);
   for j := 0 to 511 do
-    f := Target(Machine.Get64(pt + 8 * j));
-    if f # 0 then KFrame.Free(f) end
+    e := Machine.Get64(pt + 8 * j); f := Target(e);
+    if (f # 0) & (e div Foreign mod 2 = 0) then KFrame.Free(f) end
   end;
   KFrame.Free(pt)
 end Release;

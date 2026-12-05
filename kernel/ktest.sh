@@ -30,10 +30,10 @@ OKC=${OKC:-../okc/build/okc}
 OUT=build
 KMODS="KCopy.m Serial.m KExit.m KTrap.m KMem.m KGc.m KXMem.m KProc.m KIdle.m KXHeap.m KTask.m KChan.m
   KCpu.m KIdt.m KPic.m KTimer.m KKbd.m KPci.m KVirtio.m KBlk.m KStore.m KNet.m
-  KFrame.m KVm.m KUser.m KDev.m KCall.m KSys.m Out.m
+  KFrame.m KVm.m KAcpi.m KIommu.m KUser.m KDev.m KCall.m KSys.m Out.m
   Err.m Timer.m"
 UMODS="KCopy.m user/Serial.m KTrap.m user/KExit.m user/KMem.m KGc.m KXMem.m user/KProc.m user/KIdle.m
-  KXHeap.m KTask.m KChan.m KSvc.m KVirtio.m user/Dev.m Out.m Err.m user/Timer.m user/UStart.m"
+  KXHeap.m KTask.m KChan.m KSvc.m KVirtio.m user/Dev.m user/Virtio1.m Out.m Err.m user/Timer.m user/UStart.m"
 CC="clang -O2 -c -w --target=x86_64-unknown-none-elf -march=x86-64-v2 -fno-pic"
 STD="../okc/std/Strings.m ../okc/std/Bit.m ../okc/std/Conv.m"
 SYS="Echo Graph Flood Crash Cycle Store Users Pre Down Upgrade Persist"
@@ -65,7 +65,8 @@ keys() {
 
 # Запустить образ $1 (с модулями -initrd $3, если есть; в строке модуля могут быть пробелы, с
 # модулями -- диски из списка $sysdisk, если задан) под именем $2 (по умолчанию $1): вывод -- $2.got (COM1)
-# и $2.goterr (COM2), код -- в code.
+# и $2.goterr (COM2), код -- в code. Если задан $iommu -- машина q35 с IOMMU VT-d (intel-iommu, первым
+# устройством), диски -- virtio 1.0 за ним (docs/KERNEL.md, раздел 19).
 boot() {
   label=${2:-$1}
   rm -f $OUT/$label.got $OUT/$label.goterr
@@ -77,9 +78,10 @@ boot() {
   fi
   [ -f test/$1.net ] && dev="$dev -netdev user,id=n0 -device virtio-net-pci,netdev=n0"
   if [ -n "$3" ] && [ -n "$sysdisk" ]; then
-    dev=""; unit=0   # не k: им считает запуски цикл систем
+    dev=""; unit=0; modern=""   # не k: им считает запуски цикл систем
+    [ -n "$iommu" ] && { dev="-machine q35 -device intel-iommu,intremap=off"; modern=",disable-legacy=on,iommu_platform=on"; }
     for img in $sysdisk; do
-      dev="$dev -drive file=$img,if=none,id=d$unit,format=raw -device virtio-blk-pci,drive=d$unit"
+      dev="$dev -drive file=$img,if=none,id=d$unit,format=raw -device virtio-blk-pci,drive=d$unit$modern"
       unit=$((unit + 1))
     done
   fi
@@ -154,8 +156,9 @@ if [ $# = 0 ]; then
     [ $ok = 0 ] && { status=1; continue; }
     [ -n "$noqemu" ] && { echo "p-$name: built"; continue; }
     # Запуски по очереди с общим диском (если их несколько или есть $dir/$name.disk -- начало
-    # диска; $name.disk2, $name.disk3 -- ещё диски); вывод -- общий.
-    sysdisk=""
+    # диска; $name.disk2, $name.disk3 -- ещё диски; $name.iommu -- машина с IOMMU); вывод -- общий.
+    sysdisk=""; iommu=""
+    [ -f $dir/$name.iommu ] && iommu=1
     if [ $(wc -l < $OUT/p-$name.parts) -gt 1 ] || [ -f $dir/$name.disk ]; then
       for part in disk disk2 disk3; do
         [ $part != disk ] && [ ! -f $dir/$name.$part ] && continue
@@ -171,7 +174,7 @@ if [ $# = 0 ]; then
       cat $OUT/p-$name-run$k.goterr >> $OUT/p-$name.allerr
       [ "$first" = 0 ] && first=$code
     done < $OUT/p-$name.parts
-    sysdisk=""; code=$first
+    sysdisk=""; iommu=""; code=$first
     cp $OUT/p-$name.all $OUT/p-$name.got; cp $OUT/p-$name.allerr $OUT/p-$name.goterr
     check $dir/$name p-$name
   done

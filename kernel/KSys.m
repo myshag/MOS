@@ -10,7 +10,7 @@
       KProc: 0 -- обычный, 1 -- сервис ждёт клиентов, 2 -- драйвер ждёт прерывания;
       результат -- новый счётчик, -1 при взаимной блокировке или -2, если сервису пора
       кончиться, KProc.Sleep); Quiet (8) -- адрес a вложенности участков обменной области
-      процесса (KIdle.Begin); хранилище и устройства -- Save (9) .. Unmask (13) -- в KCall.
+      процесса (KIdle.Begin); хранилище и устройства -- Save (9) .. Grant (14) -- в KCall.
       Тело модуля ставит обработчик тика таймера: тик, прервавший процесс в кольце 3, --
       KProc.Tick (вытеснение, docs/KERNEL.md, раздел 15), а перед ним KCall.Poll (прерывания
       устройств -- драйверам, раздел 18).
@@ -91,7 +91,7 @@ begin
   elsif (n = Sleep) & (b >= 0) & (b <= KProc.Device) then
     result := KProc.Sleep(KUser.Current(), a, short(b))
   elsif (n = Quiet) & KUser.Inside(a, 8) then KProc.Quiet(KUser.Current(), a); result := 0
-  elsif (n >= KCall.Save) & (n <= KCall.Unmask) then
+  elsif (n >= KCall.Save) & (n <= KCall.Grant) then
     result := KCall.Call(KUser.Current(), n, a, b, c, d)
   end;
   return result

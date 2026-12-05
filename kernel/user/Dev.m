@@ -6,10 +6,14 @@
       модуля Machine), прерывание приходит пробуждением. Count -- число устройств; Io,
       Ports, Irq -- порты и линия устройства k; Buffer -- память для DMA; Wait -- ждать
       прерывания устройства k; Ack -- разрешить ему снова просить прерывания, сняв
-      прерывание у устройства.
+      прерывание у устройства. Config -- слово конфигурации PCI устройства; Bar, BarSize --
+      окно памяти BAR (регистры устройства virtio 1.0 и других: ядро отображает их в
+      пространство процесса без кэша).
     note: Буфер -- блок обменной кучи вида KXMem.Buffer: обменная куча отображена в ядре сама
       на себя и в процессах -- по тем же адресам, поэтому адрес буфера -- физический; при
-      конце процесса ядро его освобождает (KXHeap.Reap). Wait держит задачу в KTask.Block, а
+      конце процесса ядро его освобождает (KXHeap.Reap), сначала остановив устройства
+      процесса. Если есть IOMMU (docs/KERNEL.md, раздел 19), устройство видит только буферы,
+      отданные ему вызовом Grant: Buffer зовёт его сам. Wait держит задачу в KTask.Block, а
       процесс, все задачи которого ждут, спит в ядре в режиме устройства (KIdle.Device):
       прерывание будит его. При каждом прерывании ядро велит устройству молчать (линия
       может быть общей), поэтому после обработки драйвер зовёт Ack. Без линии Wait сразу
@@ -20,7 +24,7 @@ module Dev;
 import KIdle, KTask, KXHeap, KXMem, Machine;
 
 const
-  Device = 11; Pending = 12; Unmask = 13;   (* KCall.Device, Pending, Unmask *)
+  Device = 11; Pending = 12; Unmask = 13; Grant = 14;   (* KCall.Device .. Grant *)
   Page = 4096;
 
 (*@ purpose: Число устройств процесса.
@@ -85,21 +89,73 @@ begin
   return result
 end Irq;
 
-(*@ purpose: Обнулённый буфер для DMA из n байтов с начала страницы; адрес физический.
+(*@ purpose: Слово конфигурации PCI устройства k по смещению off (-1 -- устройства нет).
+    pre 20: (k >= 0) & (off >= 0) & (off < 256) & (off mod 4 = 0)
+    post 60: (result >= -1) & (result < 100000000H)
+    modifies: io
+    example: Config(0, 0) = 10421AF4H -- диск virtio 1.0
+*)
+procedure Config*(k: integer; off: integer): longint;
+  var result: longint;
+begin
+  assert((k >= 0) & (off >= 0) & (off < 256) & (off mod 4 = 0), 20);
+  result := Machine.Syscall(Device, 4, k, off, 0);
+  if (result < -1) or (result >= 100000000H) then result := -1 end;
+  assert((result >= -1) & (result < 100000000H), 60);
+  return result
+end Config;
+
+(*@ purpose: Адрес в процессе окна памяти BAR номер i устройства k (0 -- BAR не память или
+      устройства нет).
+    pre 20: (k >= 0) & (i >= 0) & (i < 6)
+    post 60: result >= 0
+    modifies: io
+    example: Bar(0, 4) = 78000000H
+*)
+procedure Bar*(k, i: integer): longint;
+  var result: longint;
+begin
+  assert((k >= 0) & (i >= 0) & (i < 6), 20);
+  result := Machine.Syscall(Device, 5, k, i, 0);
+  if result < 0 then result := 0 end;
+  assert(result >= 0, 60);
+  return result
+end Bar;
+
+(*@ purpose: Байтов в окне памяти BAR номер i устройства k (0 -- нет окна).
+    pre 20: (k >= 0) & (i >= 0) & (i < 6)
+    post 60: result >= 0
+    modifies: io
+    example: BarSize(0, 4) = 4000H
+*)
+procedure BarSize*(k, i: integer): longint;
+  var result: longint;
+begin
+  assert((k >= 0) & (i >= 0) & (i < 6), 20);
+  result := Machine.Syscall(Device, 6, k, i, 0);
+  if result < 0 then result := 0 end;
+  assert(result >= 0, 60);
+  return result
+end BarSize;
+
+(*@ purpose: Обнулённый буфер для DMA из n байтов (округлённых до страниц) с начала страницы;
+      адрес физический. Буфер отдан устройствам процесса (Grant).
     pre 20: n > 0
     post 60: (result > 0) & (result mod Page = 0)
-    modifies: память области
+    modifies: память области, таблицы IOMMU
     example: q := Buffer(KVirtio.Bytes(io, 0))
 *)
 procedure Buffer*(n: longint): longint;
-  var result: longint;
+  var result, b, r: longint;
 begin
   assert(n > 0, 20);
+  n := (n + Page - 1) div Page * Page;
   KIdle.Enter;
-  result := KXMem.New(n + Page, KXMem.Buffer, KXHeap.Mine());
+  b := KXMem.New(n + Page, KXMem.Buffer, KXHeap.Mine());
   KIdle.Leave;
-  result := (result + Page - 1) div Page * Page;
+  result := (b + Page - 1) div Page * Page;
   Machine.Fill(result, n, 0);
+  r := Machine.Syscall(Grant, b, 0, 0, 0);
   assert((result > 0) & (result mod Page = 0), 60);
   return result
 end Buffer;

@@ -6,47 +6,61 @@
       длина данных); Device (11) -- сведение a об устройстве номер b процесса (0 -- первый
       порт, 1 -- число портов, 2 -- линия прерывания, 3 -- число устройств процесса), Pending
       (12) -- прерываний устройства номер a с прошлого вопроса, Unmask (13) -- устройству a
-      снова можно просить прерывания (KDev). Неверный вызов -- результат -1.
+      снова можно просить прерывания (KDev); в Device c -- смещение слова конфигурации или
+      номер BAR (KDev.Info). Grant (14) -- буфер DMA процесса с адресом a (блок обменной кучи
+      вида KXMem.Buffer, его владелец -- процесс) виден его устройствам: целые страницы
+      блока отображаются в домен процесса в IOMMU (KIommu.Map); без IOMMU -- ничего (0).
+      Неверный вызов -- результат -1.
     note: Ключ Save и Load -- внутри пространства процесса (KUser.Span), данные -- там же или
-      в обменной области (Shared: в ней сервер собирает запись, KSvc.Keep); на время Save и
-      Load прерывания разрешены (диск будит hlt). Диск, отданный процессу-драйверу (KDev),
-      хранилище не трогает: Save и Load тогда -- -1.
+      в блоке обменной кучи, которым владеет процесс (Held: в нём сервер собирает запись,
+      KSvc.Keep); на время Save и Load прерывания разрешены (диск будит hlt). Диск, отданный
+      процессу-драйверу (KDev), хранилище не трогает: Save и Load тогда -- -1.
 *)
 module KCall;
 
-import KBlk, KDev, KMem, KStore, KUser, Machine;
+import KBlk, KDev, KIommu, KStore, KUser, KXMem, Machine;
 
 const
-  Save* = 9; Load* = 10; Device* = 11; Pending* = 12; Unmask* = 13;   (* номера вызовов *)
+  Save* = 9; Load* = 10; Device* = 11; Pending* = 12; Unmask* = 13; Grant* = 14;   (* вызовы *)
+  Page = 4096;
   Bad = -1;                          (* результат: вызов неверен *)
 
-(*@ purpose: n байтов с адреса a лежат в обменной области (KMem.Exchange). Она отображена в
-      каждый процесс по тому же адресу, что и в ядре, и открыта ему на запись, поэтому буфер
-      Save и Load в ней не даёт процессу ничего сверх того, что у него уже есть.
+(*@ purpose: n байтов с адреса a -- в данных блока обменной кучи, которым владеет процесс p
+      (в таком блоке сервер собирает запись Save и Load, KSvc.Keep): чужие блоки и заголовки
+      ядро по просьбе процесса не пишет и не читает. Блок ищется обходом области, как у Expose.
+    pre 20: p >= 0
     modifies: -
-    example: Shared(блок KXMem.New(80, KXMem.Name, 2), 80)
+    example: Held(p, KXMem.New(80, KXMem.Name, p + 2), 80)
 *)
-procedure Shared(a, n: longint): boolean;
-  var result: boolean; lo, hi: longint;
+procedure Held(p: integer; a, n: longint): boolean;
+  var result: boolean; b: longint;
 begin
-  KMem.Exchange(lo, hi);
-  result := (n >= 0) & (a >= lo) & (a <= hi - n);
+  assert(p >= 0, 20);
+  b := KXMem.First();
+  (*@ invariant -: блоки до b -- не a
+      variant: -
+  *)
+  while (b # 0) & (b # a) do b := KXMem.Next(b) end;
+  result := (b # 0) & (n >= 0) & (KXMem.Kind(b) # KXMem.Free) & (KXMem.Owner(b) = p + 2)
+    & (n <= KXMem.Size(b));
   return result
-end Shared;
+end Held;
 
-(*@ purpose: Save (save) или Load (~save) хранилища KStore: ключ -- b байтов с адреса a, данные
-      -- с адреса c (в пространстве процесса или в обменной области), их длина (наибольшая --
-      для Load) -- d; результат -- 0 или длина данных Load, Bad -- адреса неверны, диск у
-      драйвера или не вышло.
+(*@ purpose: Save (save) или Load (~save) хранилища KStore процессом p: ключ -- b байтов с
+      адреса a, данные -- с адреса c (в пространстве процесса или в его блоке обменной кучи),
+      их длина (наибольшая -- для Load) -- d; результат -- 0 или длина данных Load, Bad --
+      адреса неверны, диск у драйвера или не вышло.
+    pre 20: p >= 0
     modifies: память процесса, io, диск
-    example: Keep(true, адрес "/svc/Store", 10, адрес, 64) = 0
+    example: Keep(p, true, адрес "/svc/Store", 10, адрес, 64) = 0
 *)
-procedure Keep(save: boolean; a, b, c, d: longint): longint;
+procedure Keep(p: integer; save: boolean; a, b, c, d: longint): longint;
   var result: longint;
 begin
+  assert(p >= 0, 20);
   result := Bad;
   if (b > 0) & (b <= KStore.Key) & (d >= 0) & (d <= KStore.Max) & KUser.Span(a, b)
-      & (KUser.Span(c, d) or Shared(c, d)) & ~KDev.Owned(KBlk.Vendor, KBlk.Id) then
+      & (KUser.Span(c, d) or Held(p, c, d)) & ~KDev.Owned(KBlk.Vendor, KBlk.Id) then
     Machine.Sti;
     if ~save then result := KStore.Load(a, short(b), c, d)
     elsif KStore.Save(a, short(b), c, d) then result := 0
@@ -56,18 +70,41 @@ begin
   return result
 end Keep;
 
-(*@ purpose: Системный вызов n (Save .. Unmask) с аргументами a, b, c, d процесса p.
-    pre 20: (p >= 0) & (n >= Save) & (n <= Unmask)
+(*@ purpose: Блок a обменной кучи -- буфер DMA процесса p: отобразить его целые страницы в
+      домен процесса в IOMMU; результат -- 0, Bad -- a не такой блок.
+    pre 20: p >= 0
+    modifies: таблицы IOMMU, io
+    example: Expose(p, буфер) = 0
+*)
+procedure Expose(p: integer; a: longint): longint;
+  var result, b, lo, hi: longint;
+begin
+  assert(p >= 0, 20);
+  result := Bad; b := KXMem.First();
+  (*@ invariant -: блоки до b -- не a
+      variant: -
+  *)
+  while (b # 0) & (b # a) do b := KXMem.Next(b) end;
+  if (b # 0) & (KXMem.Kind(b) = KXMem.Buffer) & (KXMem.Owner(b) = p + 2) then
+    result := 0; lo := (a + Page - 1) div Page * Page; hi := (a + KXMem.Size(a)) div Page * Page;
+    if KIommu.Present() & (lo < hi) then KIommu.Map(p, lo, hi - lo) end
+  end;
+  return result
+end Expose;
+
+(*@ purpose: Системный вызов n (Save .. Grant) с аргументами a, b, c, d процесса p.
+    pre 20: (p >= 0) & (n >= Save) & (n <= Grant)
     modifies: память процесса, устройства, io, диск
     example: Call(p, Pending, 0, 0, 0, 0) = 1
 *)
 procedure Call*(p: integer; n, a, b, c, d: longint): longint;
   var result: longint;
 begin
-  assert((p >= 0) & (n >= Save) & (n <= Unmask), 20);
+  assert((p >= 0) & (n >= Save) & (n <= Grant), 20);
   result := Bad;
-  if (n = Save) or (n = Load) then result := Keep(n = Save, a, b, c, d)
-  elsif n = Device then result := KDev.Info(p, b, a)
+  if (n = Save) or (n = Load) then result := Keep(p, n = Save, a, b, c, d)
+  elsif n = Device then result := KDev.Info(p, b, a, c)
+  elsif n = Grant then result := Expose(p, a)
   elsif n = Pending then result := KDev.Pending(p, a)
   elsif KDev.Unmask(p, a) then result := 0
   end;

@@ -122,6 +122,21 @@ begin
   return result
 end Kind;
 
+(*@ purpose: Байтов данных блока с данными p (размер блока без заголовка).
+    pre 20: p > base
+    post 60: result > 0
+    modifies: -
+    example: Size(New(100, Object, 2)) = 112
+*)
+procedure Size*(p: longint): longint;
+  var result: longint;
+begin
+  assert(p > base, 20);
+  result := Machine.Get64(p - Head + 8) - Head;
+  assert(result > 0, 60);
+  return result
+end Size;
+
 (*@ purpose: Владелец блока с данными p.
     pre 20: p > base
     modifies: -
