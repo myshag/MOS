@@ -42,8 +42,9 @@ begin
 end Layout;
 
 (*@ purpose: Дописать объявления функций рантайма и встроенных функций LLVM; функции
-      okc_trap, okc_halt, okc_new, okc_xnew, okc_dispose, okc_gcnew (номера 0..4 и 8 RtSym),
-      номера которых в skip, определяет сама программа (Y-2) -- их объявления не пишутся.
+      функции рантайма, номера которых (RtSym) в skip, определяет сама программа (Y-2) -- их
+      объявления не пишутся; если программа сама даёт okc_svc_serve (ядро MOS), признак
+      @okc_svc_entry -- её переменная.
     pre 20: b # nil
     modifies: b^
 *)
@@ -66,9 +67,11 @@ begin
   if ~(17 in skip) then L(b, "declare i32 @okc_select(i32, ptr, ptr, ptr, i32)") end;
   if ~(18 in skip) then L(b, "declare ptr @okc_connect(ptr, ptr, i64, ptr, i32)") end;
   if ~(19 in skip) then L(b, "declare ptr @okc_accept(ptr, ptr, i64, ptr, i32)") end;
-  L(b, "declare ptr @okc_svc_call(ptr, i32, ptr, ptr, i32)");
-  L(b, "declare void @okc_svc_serve(ptr)");
-  L(b, "@okc_svc_entry = external global i32");
+  if ~(22 in skip) then L(b, "declare ptr @okc_svc_call(ptr, i32, ptr, ptr, i32)") end;
+  if ~(23 in skip) then L(b, "declare void @okc_svc_serve(ptr)");
+    L(b, "@okc_svc_entry = external global i32")
+  else L(b, "@okc_svc_entry = internal global i32 0")
+  end;
   L(b, "declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)");
   L(b, "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)");
   L(b, "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)");

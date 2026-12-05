@@ -149,7 +149,7 @@ begin
   for k := 0 to Strings.Length(buf) - 1 do if buf[k] = "`" then buf[k] := 0AX end end;
   Sema.Add(s, buf, d);
   copy("(*@ module: L`kind: system`purpose: x`*) module L; import Machine; var a: longint;", buf);
-  Add("(*@ purpose: x`*) procedure P(x: integer); begin end P;");
+  Add("(*@ purpose: x`*) procedure P(var x: integer); begin end P;");
   Add("begin a := Machine.ProcAdr(P) end L.");
   for k := 0 to Strings.Length(buf) - 1 do if buf[k] = "`" then buf[k] := 0AX end end;
   Sema.Add(s, buf, e);
@@ -161,9 +161,9 @@ begin
   Sema.Run(s);
   Expect("K", d, 0, "");
   Expect("L", e, 1,
-    "Y-5: ProcAdr expects an interrupt or parameterless procedure of this module");
+    "Y-5: ProcAdr expects an interrupt or integer-parameter procedure of this module");
   Expect("N", f, 1,
-    "Y-5: ProcAdr expects an interrupt or parameterless procedure of this module")
+    "Y-5: ProcAdr expects an interrupt or integer-parameter procedure of this module")
 end Handlers;
 
 begin

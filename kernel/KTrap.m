@@ -5,7 +5,10 @@
       Исключения процессора (Fault, их ловит KIdt) -- тоже ловушки с кодом 2: первая строка
       -- название (переполнение стека -- stack overflow), вторая -- номер, адрес команды, код
       ошибки и адрес отказа страницы.
-    note: Выход -- KExit.Stop: в ядре -- запись кода в порт isa-debug-exit (F4h, QEMU
+    note: Ловушка вида Pre (15) -- нарушено предусловие процедуры сервиса, которую сервер
+      вызвал по запросу клиента (V-6): если сервис поставил перехватчик (Catch), он
+      получает её (Last) и не возвращается -- ловушка будет у клиента; иначе это ловушка
+      вида 1. Выход -- KExit.Stop: в ядре -- запись кода в порт isa-debug-exit (F4h, QEMU
       кончается с кодом 2 * код + 1), в процессе -- системный вызов Exit. Ловушка даёт код 2,
       как на Linux. Report -- сообщение об исключении без выхода (исключение процесса --
       KUser). Своих проверок у процедур с symbol
@@ -16,8 +19,14 @@ module KTrap;
 import KExit, Machine, Serial;
 
 const
+  Pre = 15;             (* вид ловушки: предусловие процедуры сервиса (IrCtx.TrapPre) *)
   Guard = 100030H;      (* в блоке загрузки boot.asm: начало сторожевой области под стеком *)
   GuardSize = 200000H;  (* размер сторожевой области: 2 МиБ *)
+
+var
+  catch: longint;            (* перехватчик ловушки Pre (адрес процедуры, 0 -- нет) *)
+  lcode, lline: integer;     (* последняя ловушка Pre: код и строка *)
+  lname: longint;            (* и адрес имени модуля *)
 
 (*@ purpose: Вывести строку s в COM2.
     modifies: io
@@ -111,7 +120,7 @@ begin
 end Message;
 
 (*@ purpose: okc_trap: ловушка вида kind с кодом code в строке line модуля, имя которого --
-      строка с 0X по адресу name.
+      строка с 0X по адресу name (0 или пустая строка -- места нет).
     symbol: okc_trap
     modifies: io
     example: Runtime error: array bound error on line 12 in module M
@@ -119,19 +128,45 @@ end Message;
 procedure Trap*(kind, code: integer; name: longint; line: integer);
   var c: longint;
 begin
+  if kind = Pre then
+    lcode := code; lname := name; lline := line;
+    if catch # 0 then Machine.Call(catch, 0) end;
+    kind := 1
+  end;
   Message(kind, code);
-  if (kind # 6) & (kind # 7) & (kind <= 14) & (Machine.Get8(name) # 0) then
-    Str(" on line "); Num(line); Str(" in module "); c := name;
-    (*@ invariant -: выведены знаки имени до адреса c
-        variant: name + 256 - c
-    *)
-    while (c < name + 256) & (Machine.Get8(c) # 0) do
-      Serial.Put(Serial.Com2, chr(short(Machine.Get8(c)))); inc(c)
+  if (kind # 6) & (kind # 7) & (kind <= 14) & (name # 0) then
+    if Machine.Get8(name) # 0 then
+      Str(" on line "); Num(line); Str(" in module "); c := name;
+      (*@ invariant -: выведены знаки имени до адреса c
+          variant: name + 256 - c
+      *)
+      while (c < name + 256) & (Machine.Get8(c) # 0) do
+        Serial.Put(Serial.Com2, chr(short(Machine.Get8(c)))); inc(c)
+      end
     end
   end;
   Serial.Put(Serial.Com2, 0AX);
   Stop(2)
 end Trap;
+
+(*@ purpose: Передавать ловушки Pre процедуре по адресу fn (без параметров, не возвращается;
+      0 -- не передавать).
+    modifies: catch
+    example: Catch(Machine.ProcAdr(Caught)) в KSvc
+*)
+procedure Catch*(fn: longint);
+begin
+  catch := fn
+end Catch;
+
+(*@ purpose: Последняя ловушка Pre: код, адрес имени модуля (строка с 0X) и строка.
+    modifies: code, name, line
+    example: Last(code, name, line) в перехватчике
+*)
+procedure Last*(var code: integer; var name: longint; var line: integer);
+begin
+  code := lcode; name := lname; line := lline
+end Last;
 
 (*@ purpose: Вывести в COM2 название исключения процессора номер v (Intel SDM, том 3,
       раздел 6.15).

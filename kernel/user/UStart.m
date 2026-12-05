@@ -8,7 +8,7 @@
 *)
 module UStart;
 
-import KExit, KTask, Machine;
+import KExit, KIdle, KTask, Machine;
 
 const Base = 40000000H;   (* KVm.Low: начало образа *)
 
@@ -19,6 +19,7 @@ const Base = 40000000H;   (* KVm.Low: начало образа *)
 *)
 procedure Start;
 begin
+  KIdle.Begin;
   Machine.Call(Machine.Get64(Base + 32), 0);
   KTask.Join;
   KExit.Stop(0)

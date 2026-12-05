@@ -125,13 +125,60 @@ begin
   while (result < Max) & (state[result] # 0) do inc(result) end;
   if (result = Max) or ~Valid(a, n) then result := None
   else
-    if kernel = 0 then kernel := KVm.Kernel(Machine.ReadCR(3)); KTask.Kernel(KCpu.Rsp0()) end;
+    if kernel = 0 then
+      kernel := KVm.Kernel(Machine.ReadCR(3)); KTask.Kernel(KCpu.Rsp0()); KTask.IoMap(KCpu.IoMap())
+    end;
     state[result] := Running; codes[result] := 0; image[result] := a; bytes[result] := n;
     KProc.Begin(result);
     KTask.Spawn(Machine.ProcAdr(Run), 0); owner[KTask.Newest()] := result + 1
   end;
   return result
 end Start;
+
+(*@ purpose: Открыть процессу p кольцу 3 порты [port, port + n) (устройство процесса-драйвера,
+      KDev): в карте портов его задачи (KTask.Open).
+    pre 20: (p >= 0) & (p < Max) & (state[p] = Running)
+    pre 21: (port >= 0) & (n > 0) & (port + n <= 10000H)
+    modifies: карта портов задачи, память кучи
+    example: Open(p, 0C040H, 64) в KDev.Bind
+*)
+procedure Open*(p, port, n: integer);
+  var t: integer;
+begin
+  assert((p >= 0) & (p < Max) & (state[p] = Running), 20);
+  assert((port >= 0) & (n > 0) & (port + n <= 10000H), 21);
+  for t := 1 to Tasks - 1 do
+    if owner[t] = p + 1 then KTask.Open(t, port, n) end
+  end
+end Open;
+
+(*@ purpose: n байтов с адреса a лежат в пространстве процесса [KVm.Low, KVm.High) (страниц
+      может ещё не быть -- их даст отказ страницы, Fault).
+    modifies: -
+    example: Span(буфер Write, 5)
+*)
+procedure Span*(a, n: longint): boolean;
+  var result: boolean;
+begin
+  result := (n >= 0) & (a >= KVm.Low) & (a <= KVm.High - n);
+  return result
+end Span;
+
+(*@ purpose: n байтов с адреса a выровнены по 8 и лежат в данных образа текущего процесса
+      [KVm.Low, конец bss) -- их страницы отображены всегда.
+    pre 20: n > 0
+    modifies: -
+    example: Inside(адрес переменной KIdle.depth, 8)
+*)
+procedure Inside*(a, n: longint): boolean;
+  var result: boolean; p: integer;
+begin
+  assert(n > 0, 20);
+  p := Current();
+  result := (p # None) & (a >= KVm.Low) & (a mod 8 = 0);
+  if result then result := (space[p] # 0) & (a <= Machine.Get64(image[p] + 24) - n) end;
+  return result
+end Inside;
 
 (*@ purpose: Код конца процесса p (0 -- ещё работает или кончился успешно).
     pre 20: (p >= 0) & (p < Max)

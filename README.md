@@ -5,7 +5,7 @@
 
 - [`docs/SPEC.md`](docs/SPEC.md) — спецификация: язык, контракты, процесс.
 - [`docs/PROCESSES.md`](docs/PROCESSES.md) — процессы, каналы, сервисы, развёртывание.
-- [`docs/KERNEL.md`](docs/KERNEL.md) — ядро ОС на Обероне-К без C (шаги 1–3 сделаны: вид `system`, `Machine`, `symbol`; загрузка в QEMU; прерывания, исключения, таймер, клавиатура; точный сборщик мусора `kernel/KGc.m` и обменная куча `kernel/KXHeap.m`; задачи ядра `kernel/KTask.m` с `Machine.Switch`; каналы, `select`, `connect`/`accept` ядра `kernel/KChan.m`).
+- [`docs/KERNEL.md`](docs/KERNEL.md) — ядро ОС на Обероне-К без C (шаги 1–4 сделаны и проверены в QEMU: вид `system`, `Machine`, `symbol`; загрузка в QEMU; прерывания, исключения, таймер, клавиатура; точный сборщик мусора `kernel/KGc.m` и обменная куча `kernel/KXHeap.m`; задачи ядра `kernel/KTask.m` с `Machine.Switch`; каналы, `select`, `connect`/`accept` ядра `kernel/KChan.m`).
 - [`docs/CPU.md`](docs/CPU.md) — мозговой штурм: процессор под Оберон-К (цена проверок, расширение RISC-V, транспьютер на ПЛИС и в кремнии).
 - [`docs/CPU-PLAN.md`](docs/CPU-PLAN.md) — план разработки процессора: своя ISA, эмулятор и бэкенд LLVM, многоядерный процессор с аппаратными каналами на ПЛИС; проверки и вехи.
 - [`docs/LLM-CARD.md`](docs/LLM-CARD.md) — краткая памятка для вставки в запрос к модели.

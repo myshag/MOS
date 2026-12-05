@@ -16,7 +16,9 @@
       конца по EndSize байт [адрес канала, сторона, открыт, ждущий, владелец] (значение
       конца -- его адрес; 0 -- клиент, 1 -- сервер), затем адрес таблицы переходов контракта
       (её копия -- в конце блока), число сообщений, состояние автомата и две очереди по Cap
-      сообщений [номер, объект] (сторона d -- посланные стороной d). Владелец -- код Mine
+      сообщений [номер, объект] (сторона d -- посланные стороной d), затем место
+      нарушенного клиентом предусловия сервиса (V-6, KSvc: код, строка, имя модуля; код 0
+      -- не было). Владелец -- код Mine
       (процесс p -- p + 2, ядро -- 1) или Transit (сообщение в пути); ждущий -- код владельца
       * Tasks + задача + 1: свою задачу будит KTask, чужой процесс -- KProc.Signal.
       Освобождение и смена владельца обходят объекты без рекурсии: стек -- блок KGc, который
@@ -25,7 +27,7 @@
 *)
 module KXHeap;
 
-import KGc, KProc, KTask, KXMem, Machine;
+import KGc, KIdle, KProc, KTask, KXMem, Machine;
 
 const
   Head = 16;       (* заголовок объекта *)
@@ -40,7 +42,10 @@ const
   CHead* = 120;    (* начало очереди стороны d -- слово CHead + 8 * d *)
   CCount* = 136;   (* длина очереди стороны d -- слово CCount + 8 * d *)
   CQueue* = 152;   (* очередь стороны d -- CQueue + d * Cap * 16; элемент [номер, объект] *)
-  ChanSize = CQueue + 2 * Cap * 16;
+  CFault* = CQueue + 2 * Cap * 16;   (* нарушенное предусловие сервиса (V-6): код, *)
+  CLine* = CFault + 8; CMod* = CLine + 8;   (* строка и имя модуля (до ModLen знаков) *)
+  ModLen* = 32;
+  ChanSize = CMod + ModLen;
   Transit* = 0FFFFH;   (* владелец сообщения в пути *)
   Tasks = 10000H;      (* ждущий: владелец * Tasks + задача + 1 *)
   Cache = 64;          (* раскладки, уже найденные в области *)
@@ -154,14 +159,16 @@ end Share;
     modifies: keys, copies, память области
     example: new(p) для p: linear pointer to R -- New(размер R, @okc.layout.p)
 *)
-procedure New(n, layout: longint): longint;
+procedure New*(n, layout: longint): longint;
   var result, b, esize, lead: longint;
 begin
+  KIdle.Enter;
   b := KXMem.New(n + Head, KXMem.Object, Mine());
   esize := Machine.Get32(layout + 4); lead := Machine.Get32(layout + 8);
   Machine.Put64(b, Share(layout));
   if (esize > 0) & (n > lead) then Machine.Put64(b + 8, (n - lead) div esize) end;
   Count(1); result := b + Head;
+  KIdle.Leave;
   return result
 end New;
 
@@ -311,7 +318,9 @@ end Drain;
 procedure Dispose*(p: longint);
   var base: longint;
 begin
-  if p # 0 then base := sp; Push(p); Drain(base, 0) end
+  KIdle.Enter;
+  if p # 0 then base := sp; Push(p); Drain(base, 0) end;
+  KIdle.Leave
 end Dispose;
 
 (*@ purpose: Объект p со всем, чем он владеет, и концы каналов в нём получают владельца code
@@ -337,7 +346,9 @@ end Own;
 procedure Close*(e: longint);
   var base: longint;
 begin
-  base := sp; Shut(e); Drain(base, 0)
+  KIdle.Enter;
+  base := sp; Shut(e); Drain(base, 0);
+  KIdle.Leave
 end Close;
 
 (*@ purpose: okc_channel: новый канал с контрактом c (описатель @okc.contract.T: число
@@ -353,6 +364,7 @@ procedure Channel*(c: longint): longint;
   var result, k, n: longint;
 begin
   assert(c # 0, 20);
+  KIdle.Enter;
   n := 4 * Machine.Get32(c) * Machine.Get32(c + 4);
   result := KXMem.New(ChanSize + n, KXMem.Channel, 0);
   for k := 0 to 1 do
@@ -362,6 +374,7 @@ begin
   Machine.Copy(Machine.Get64(c + 8), result + ChanSize, n);
   Machine.Put64(result + CNext, result + ChanSize);
   Machine.Put64(result + CMsgs, Machine.Get32(c + 4));
+  KIdle.Leave;
   return result
 end Channel;
 
@@ -375,7 +388,9 @@ procedure Other(e: longint): longint;
   var result: longint;
 begin
   assert(e # 0, 20);
+  KIdle.Enter;
   result := Peer(e);
+  KIdle.Leave;
   return result
 end Other;
 
@@ -399,8 +414,8 @@ begin
 end Ends;
 
 (*@ purpose: Уборка за кончившимся процессом с кодом code (K-4): освободить его объекты (без
-      обхода: вложенные -- тоже его) и закрыть его концы каналов; собеседники видят закрытый
-      канал, сообщения в пути остаются получателям.
+      обхода: вложенные -- тоже его) и буферы драйвера (KXMem.Buffer), закрыть его концы
+      каналов; собеседники видят закрытый канал, сообщения в пути остаются получателям.
     pre 20: code >= 2
     modifies: stack, cap, sp, каналы, очередь готовых KTask, процессы, память кучи, память
       области
@@ -418,6 +433,7 @@ begin
     next := KXMem.Next(p);
     if (KXMem.Kind(p) = KXMem.Object) & (KXMem.Owner(p) = code) then
       KXMem.Release(p); Count(-1)
+    elsif (KXMem.Kind(p) = KXMem.Buffer) & (KXMem.Owner(p) = code) then KXMem.Release(p)
     elsif KXMem.Kind(p) = KXMem.Channel then Ends(p, code)
     end;
     p := next

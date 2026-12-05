@@ -2,7 +2,7 @@
     kind: lib
     purpose: Проверка аргументов вызова процедуры против её сигнатуры (типа процедуры); у
       Machine.Adr аргумент -- любая переменная, у Machine.ProcAdr -- обработчик прерывания или
-      процедура без параметров и результата этого модуля (Y-5).
+      процедура без результата с параметрами-значениями integer и longint этого модуля (Y-5).
     note: Аргументы уже проверены, их типы взяты из Sem.
 *)
 module CheckSig;
@@ -78,14 +78,15 @@ begin
 end IsMachine;
 
 (*@ purpose: Аргумент arg Machine.ProcAdr -- имя процедуры этого модуля с клаузой interrupt
-      или без параметров и результата (вход задачи) (Y-5).
+      или без результата, все параметры которой -- значения integer и longint (вход задачи,
+      функция, которую вызывают по адресу Machine.Call и CallIP) (Y-5).
     pre 20: c # nil
     pre 21: Ast.IsNode(c.tree, arg)
     modifies: -
     example: Machine.ProcAdr(Tick) для procedure Tick с interrupt -- истина
 *)
 procedure IsHandler(c: CheckCtx.Ctx; arg: integer): boolean;
-  var result: boolean; o, t: integer;
+  var result: boolean; o, t, k, m: integer;
 begin
   assert(c # nil, 20);
   assert(Ast.IsNode(c.tree, arg), 21);
@@ -101,7 +102,15 @@ begin
     result := (t >= 1) & (t < Types.Count(c.types));
     if result then
       result := (Types.Kind(c.types, t) = Types.KProc) & (Types.Base(c.types, t) = Types.NoType)
-        & (Types.MemberCount(c.types, t) = 0)
+    end;
+    k := 0;
+    (*@ invariant -: параметры до k -- значения integer или longint
+        variant: Types.MemberCount(c.types, t) - k
+    *)
+    while result & (k < Types.MemberCount(c.types, t)) do
+      m := Types.MemberType(c.types, t, k);
+      result := (Types.MemberFlag(c.types, t, k) = 0) & ((m = Types.TInt) or (m = Types.TLong));
+      inc(k)
     end
   end;
   return result
@@ -129,7 +138,7 @@ begin
     if proc then
       if ~IsHandler(c, arg) then
         CheckCtx.Fail(c, arg,
-          "Y-5: ProcAdr expects an interrupt or parameterless procedure of this module")
+          "Y-5: ProcAdr expects an interrupt or integer-parameter procedure of this module")
       end
     elsif ~adr then OneArg(c, arg, ct, k)
     elsif ~CheckAccess.IsVariable(c, arg) then
