@@ -1,0 +1,5 @@
+Store /svc/Store
+net:export:PORT:/svc/Store
+&
+net:import:127.0.0.1:PORT /svc/Store
+Store,StoreClient

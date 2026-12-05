@@ -1,0 +1,10 @@
+units 2
+size 2048
+disk 0: disk one
+disk 1: disk two
+write 1:1 err 0
+1:1: written by the driver
+read 0:5000 err 2
+read 2:0 err 1
+spare: disk three
+spare 0:1: spare sector
