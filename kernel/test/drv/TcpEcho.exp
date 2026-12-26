@@ -1,0 +1,4 @@
+open err 0
+echo: hello over tcp
+echo: second line
+closed err 0

@@ -1,0 +1,5 @@
+GraphServer /svc/graph
+net:export:PORT:/svc/graph
+&
+net:import:127.0.0.1:PORT /svc/graph
+GraphClient

@@ -1,0 +1,8 @@
+1240 225
+-2 -1 254 65535 -1
+xxxxxxxx
+ababcdef
+cdefghgh
+tsc ok
+syscall 1 -9 0 55
+copy 999 ok

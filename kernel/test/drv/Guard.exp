@@ -1,0 +1,9 @@
+units 2
+size 2048
+disk 0: guarded one
+disk 1: guarded two
+write 0:1 err 0
+0:1: written through the iommu
+probe blocked: yes
+victim intact: yes
+disk 0 again: guarded one

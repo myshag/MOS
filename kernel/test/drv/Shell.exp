@@ -1,0 +1,10 @@
+mos> echo hi
+hi
+mos> mac
+mac 52:54:00:12:34:56
+mos> foo
+unknown: foo
+mos> fetch motd.txt
+welcome to mos
+mos> exit
+bye

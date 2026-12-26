@@ -1,0 +1,3 @@
+VBlk,Blk pci:1af4:1001 pci:1af4:1001 /svc/Blk
+VBlk,Spare pci:1af4:1001 /svc/Spare
+VBlk,Blk,Spare,DriveUse

@@ -1,0 +1,3 @@
+VKbd,Cons isa:0060:0005:0001 /dev/cons
+VNet,Net pci:1af4:1000 /dev/net
+VKbd,Cons,VNet,Net,Ip,Udp,Tftp,Shell

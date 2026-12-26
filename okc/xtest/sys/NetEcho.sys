@@ -1,0 +1,5 @@
+EchoServer /svc/echo
+net:export:PORT:/svc/echo
+&
+net:import:127.0.0.1:PORT /svc/echo
+EchoClient

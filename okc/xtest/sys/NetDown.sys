@@ -1,0 +1,2 @@
+net:import:127.0.0.1:1 /svc/Store
+Store,StoreClient

@@ -1,0 +1,3 @@
+build Store
+build Store,StoreClient
+plan Restart

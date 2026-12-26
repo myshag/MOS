@@ -1,0 +1,15 @@
+put one: 0
+put two: 0
+get two: 0
+2
+get three: 1
+-1
+k0: 0
+k1: 0
+k2: 2
+count 4
+div 7: 0
+14
+div 0: 9
+-1
+get one: 1
