@@ -1,33 +1,25 @@
 (*@ module: KDev
     kind: system
-    purpose: Устройства процессов-драйверов (docs/KERNEL.md, раздел 18): драйвер -- процесс
-      кольца 3, ядро только отдаёт ему устройства PCI. Пускач закрепляет устройство за
-      процессом словом "pci:VVVV:DDDD" (Bind; слов может быть несколько -- устройства 0, 1, ...
-      процесса): процессу открываются порты BAR0 устройства (карта портов задачи,
-      KUser.Open), окна памяти его BAR (регистры отображаются в пространство процесса,
-      KUser.Device; virtio 1.0) и его линия прерывания. Если есть IOMMU (KIommu, раздел 19),
-      устройство входит в домен процесса: его DMA видит только буферы, отданные ему
-      системным вызовом Grant (KCall). Прерывание ядро не обслуживает: оно заставляет
-      устройство замолчать, считает прерывание и будит процесс (KProc.Signal); процесс узнаёт
-      число прерываний (Pending), снимает прерывание у устройства и разрешает ему снова
-      просить (Unmask). Буферы для DMA процесс берёт в обменной куче (KXMem.Buffer): она
-      отображена в ядре сама на себя, поэтому её адрес -- физический.
-    note: Линию делят устройства PCI 2.3: каждое умеет молчать (бит DisINTx, KPci.Quiet) и
-      говорит, что просит прерывания (KPci.Asks). Обработчик линии спрашивает все её
-      устройства, просящим велит молчать и отмечает прерывание, пока просящих нет; линия при
-      этом разрешена всегда. Устройство без DisINTx держит линию одно (alone): тогда при
-      прерывании запрещается вся линия (KPic.Disable). Обработчики есть у линий First .. 15
-      (0 -- таймер, 1 -- клавиатура, 2 -- каскад); у 7 и 15 ложное прерывание (KPic.Serving)
-      только подтверждается. Устройство без линии драйвер опрашивает. Разбудить процесс можно,
-      только если прерывание пришло в кольце 3 (очередь задач ядра тогда согласована, как
-      при вытеснении); иначе прерывание ждёт Deliver: его зовут тик таймера в кольце 3 (KSys)
-      и простой ядра (Pump -- обработчик KIdle). Pump ждёт прерываний в hlt, пока
-      какой-нибудь драйвер спит в ожидании устройства (KProc.Waiting), -- иначе простой ядра
-      -- взаимная блокировка, как раньше. Владелец кончился -- устройство останавливается
-      (KPci.Stop: ни портов, ни памяти, ни DMA, молчит), выходит из домена IOMMU, место
-      освобождается: сразу, до уборки за процессом (Gone -- обработчик KUser), чтобы
-      устройство не писало в освобождённые буферы, и на всякий случай при обходе (Sweep). Обработчик
-      сохраняет порт адреса конфигурации PCI (KPci.Mark, Back).
+    purpose: Устройства процессов-драйверов (docs/KERNEL.md, разделы 18--20): драйвер --
+      процесс кольца 3, ядро только отдаёт ему устройства. Слово пускача "pci:VVVV:DDDD"
+      (Bind; слов может быть несколько -- устройства 0, 1, ... процесса) даёт устройство PCI:
+      порты BAR0 (карта портов задачи, KUser.Open), окна памяти BAR (KUser.Device) и линию;
+      с IOMMU (KIommu) устройство входит в домен процесса и видит в DMA только буферы,
+      отданные вызовом Grant. Слово "isa:PPPP:NNNN:LLLL" (первый порт, число портов, линия,
+      шестнадцатеричные; 0FFFFh -- линии нет) даёт устройство ISA: порты и линию (Legacy;
+      клавиатура PS/2 -- "isa:0060:0005:0001"). Прерывание ядро не обслуживает: велит
+      устройству молчать, считает его и будит процесс (KProc.Signal); процесс спрашивает
+      Pending, снимает прерывание у устройства и разрешает просить снова (Unmask).
+    note: Линию делят устройства PCI 2.3 (DisINTx, KPci.Quiet, Asks): обработчик велит
+      молчать всем просящим, линия разрешена всегда. Устройство без DisINTx (и ISA) держит
+      линию одно (alone): при прерывании запрещается вся линия. Обработчики -- у линий First
+      .. 15 и у линии 1 для устройства ISA (обработчик KKbd заменяется); ложные 7 и 15 только
+      подтверждаются. Разбудить процесс можно, только если прервано кольцо 3; иначе
+      прерывание ждёт Deliver (тик таймера в кольце 3 -- KSys, простой ядра -- Pump, который
+      ждёт в hlt, пока драйвер спит в ожидании устройства). Владелец кончился -- устройство
+      останавливается (KPci.Stop), выходит из домена IOMMU и место освобождается: сразу, до
+      уборки за процессом (Gone), и при обходе (Sweep). Обработчик сохраняет порт адреса
+      конфигурации PCI (KPci.Mark, Back).
 *)
 module KDev;
 
@@ -37,6 +29,7 @@ const
   Slots = 64;           (* устройств процессов *)
   Lines = 16;           (* линий прерываний контроллера *)
   First = 3;            (* первая линия с обработчиком *)
+  Kbd = 1;              (* линия клавиатуры: только для устройства ISA *)
   None = -1;
   Bars = 6;             (* BAR устройства *)
   Page = 4096;
@@ -67,8 +60,8 @@ begin
   end
 end Init;
 
-(*@ purpose: Освободить место d: остановить устройство, снять его с линии (последнее --
-      запретить линию).
+(*@ purpose: Освободить место d: остановить устройство PCI (у устройства ISA -- только порты
+      и линия), снять его с линии (последнее -- запретить линию).
     pre 20: (d >= 0) & (d < Slots) & (proc[d] # None)
     modifies: proc, users, alone, io
     example: Free(d) -- процесс устройства кончился
@@ -77,8 +70,11 @@ procedure Free(d: integer);
   var l: integer;
 begin
   assert((d >= 0) & (d < Slots) & (proc[d] # None), 20);
-  KPci.Stop(pci[d]); l := line[d];
-  if KIommu.Present() then KIommu.Detach(pci[d], proc[d]) end;
+  l := line[d];
+  if pci[d] # 0 then
+    KPci.Stop(pci[d]);
+    if KIommu.Present() then KIommu.Detach(pci[d], proc[d]) end
+  end;
   if l >= 0 then
     dec(users[l]);
     if users[l] = 0 then KPic.Disable(l); alone[l] := false end
@@ -174,14 +170,14 @@ end Claim;
 (*@ purpose: Прерывание линии l (кадр frame): ложное (7, 15) -- только подтвердить; иначе
       спрашивать устройства линии, пока просят (Claim), подтвердить линию и, если прервано
       кольцо 3, сразу сказать владельцам.
-    pre 20: (l >= First) & (l < Lines) & (frame # 0)
+    pre 20: ((l = Kbd) or (l >= First)) & (l < Lines) & (frame # 0)
     modifies: pending, told, proc, users, alone, процессы, очередь готовых KTask, io
     example: Raise(11, frame) в Line11
 *)
 procedure Raise(l: integer; frame: longint);
   var a, d, n, pass: integer; hit, any: boolean;
 begin
-  assert((l >= First) & (l < Lines) & (frame # 0), 20);
+  assert(((l = Kbd) or (l >= First)) & (l < Lines) & (frame # 0), 20);
   a := KPci.Mark(); any := false;
   if ((l = 7) or (l = 15)) & ~KPic.Serving(l) then KPic.Stray(l)
   else
@@ -199,6 +195,15 @@ begin
   KPci.Back(a);
   if any & (Machine.Get64(frame + 8) mod 4 = 3) then n := Deliver() end
 end Raise;
+
+(*@ purpose: Прерывание линии 1 (клавиатура, устройство ISA процесса).
+    interrupt: IRQ 1, вектор KPic.Base + 1
+    modifies: pending, told, proc, процессы, io
+*)
+procedure Line1(frame: longint);
+begin
+  Raise(Kbd, frame)
+end Line1;
 
 (*@ purpose: Прерывание линии 3.
     interrupt: IRQ 3, вектор KPic.Base + 3
@@ -317,8 +322,8 @@ begin
   Raise(15, frame)
 end Line15;
 
-(*@ purpose: Обработчик линии l (First .. 15).
-    pre 20: (l >= First) & (l < Lines)
+(*@ purpose: Обработчик линии l (Kbd или First .. 15).
+    pre 20: ((l = Kbd) or (l >= First)) & (l < Lines)
     post 60: result # 0
     modifies: -
     example: Handler(11) = Machine.ProcAdr(Line11)
@@ -326,8 +331,9 @@ end Line15;
 procedure Handler(l: integer): longint;
   var result: longint;
 begin
-  assert((l >= First) & (l < Lines), 20);
-  if l = 3 then result := Machine.ProcAdr(Line3)
+  assert(((l = Kbd) or (l >= First)) & (l < Lines), 20);
+  if l = Kbd then result := Machine.ProcAdr(Line1)
+  elsif l = 3 then result := Machine.ProcAdr(Line3)
   elsif l = 4 then result := Machine.ProcAdr(Line4)
   elsif l = 5 then result := Machine.ProcAdr(Line5)
   elsif l = 6 then result := Machine.ProcAdr(Line6)
@@ -409,6 +415,29 @@ begin
   return result
 end Taken;
 
+(*@ purpose: Порты [port, port + n) задевают порты ядра (контроллеры прерываний, таймер,
+      выход из QEMU, COM1 и COM2, конфигурация PCI) или порты устройства живого процесса.
+    pre 20: (port >= 0) & (n > 0)
+    modifies: proc, ready, users, alone, io
+    example: Clash(3F8H, 8) -- COM1 ядра
+*)
+procedure Clash(port, n: integer): boolean;
+  var result: boolean; d: integer;
+begin
+  assert((port >= 0) & (n > 0), 20);
+  result := (port < 22H) & (port + n > 20H) or (port < 44H) & (port + n > 40H)
+    or (port < 0A2H) & (port + n > 0A0H) or (port < 0F8H) & (port + n > 0F4H)
+    or (port < 300H) & (port + n > 2F8H) or (port < 400H) & (port + n > 3F8H)
+    or (port < 0D00H) & (port + n > 0CF8H);
+  Sweep;
+  for d := 0 to Slots - 1 do
+    if (proc[d] # None) & (ports[d] > 0) then
+      result := result or (port < base[d] + ports[d]) & (port + n > base[d])
+    end
+  end;
+  return result
+end Clash;
+
 (*@ purpose: Подключить линию устройства d: обработчик (первое устройство линии), счёт
       устройств. Устройство с DisINTx молчит, линия разрешена; без него -- линия только его и
       запрещена. Разрешит устройство (линию) процесс (Unmask). Линия вне First .. 15 или
@@ -422,8 +451,8 @@ procedure Wire(d: integer): boolean;
   var result: boolean; l: integer;
 begin
   assert((d >= 0) & (d < Slots) & (proc[d] # None), 20);
-  mutes[d] := KPci.Mutes(pci[d]); l := line[d]; result := true;
-  if (l < First) or (l >= Lines) then line[d] := -1
+  mutes[d] := (pci[d] # 0) & KPci.Mutes(pci[d]); l := line[d]; result := true;
+  if ((l < First) & ~((l = Kbd) & (pci[d] = 0))) or (l >= Lines) then line[d] := -1
   elsif ~mutes[d] & (users[l] > 0) then result := false; line[d] := -1
   elsif alone[l] then line[d] := -1
   else
@@ -488,20 +517,74 @@ begin
   end
 end Take;
 
+(*@ purpose: Отдать свободное место d процессу p с устройством ISA: порты [port, port + n),
+      линия l (-1 -- нет). Порты, задевающие чужие (Clash), или линия, которую нельзя
+      делить, -- место остаётся свободным.
+    pre 20: (d >= 0) & (d < Slots) & (proc[d] = None) & (p >= 0)
+    pre 21: (port > 0) & (n > 0) & (port + n <= 10000H)
+    modifies: proc, rank, base, ports, line, pci, window, span, mutes, pending, told, users,
+      alone, карта портов задачи, IDT, io
+    example: Isa(0, p, 60H, 5, 1) -- клавиатура PS/2
+*)
+procedure Isa(d, p, port, n, l: integer);
+  var k: integer;
+begin
+  assert((d >= 0) & (d < Slots) & (proc[d] = None) & (p >= 0), 20);
+  assert((port > 0) & (n > 0) & (port + n <= 10000H), 21);
+  if ~Clash(port, n) then
+    rank[d] := Count(p); proc[d] := p; pci[d] := 0; pending[d] := 0; told[d] := false;
+    base[d] := port; ports[d] := n; line[d] := l;
+    for k := 0 to Bars - 1 do window[d * Bars + k] := 0; span[d * Bars + k] := 0 end;
+    if Wire(d) then KUser.Open(p, port, n) else proc[d] := None end
+  end
+end Isa;
+
+(*@ purpose: Слово w -- устройство ISA "isa:PPPP:NNNN:LLLL" (первый порт, число портов, линия;
+      0FFFFh -- линии нет): отдать его процессу p в свободном месте; результат -- слово
+      такое (даже если устройство не дано).
+    pre 20: p >= 0
+    modifies: proc, rank, base, ports, line, pci, window, span, mutes, pending, told, users,
+      alone, карта портов задачи, IDT, io
+    example: Legacy("isa:0060:0005:0001", p)
+*)
+procedure Legacy(w: array of char; p: integer): boolean;
+  var result: boolean; d, port, n, l: integer;
+begin
+  assert(p >= 0, 20);
+  result := (len(w) >= 18) & (w[0] = "i") & (w[1] = "s") & (w[2] = "a") & (w[3] = ":");
+  if result then
+    result := (w[8] = ":") & (w[13] = ":") & ((len(w) = 18) or (w[18] = 0X))
+  end;
+  if result then
+    port := Hex(w, 4); n := Hex(w, 9); l := Hex(w, 14); d := 0; Sweep;
+    if l = 0FFFFH then l := -1 elsif l < 0 then l := Lines end;   (* не число -- не дать *)
+    (*@ invariant -: места до d заняты
+        variant: Slots - d
+    *)
+    while (d < Slots) & (proc[d] # None) do inc(d) end;
+    if (port > 0) & (n > 0) & (port + n <= 10000H) & (l >= -1) & (l < Lines) & (d < Slots) then
+      Isa(d, p, port, n, l)
+    end
+  end;
+  return result
+end Legacy;
+
 (*@ purpose: Слово w строки модуля пускача -- устройство "pci:VVVV:DDDD" (производитель и
       номер, шестнадцатеричные): закрепить следующее такое свободное устройство за процессом
       p (его номер у процесса -- число устройств, полученных раньше). Результат -- истина, если
       слово -- устройство (даже если его нет или мест нет: тогда процесс его не получает).
+      Слово "isa:..." -- устройство ISA (Legacy).
     pre 20: p >= 0
     modifies: proc, rank, base, ports, line, pci, mutes, pending, told, users, alone, карта
       портов задачи, IDT, io
     example: Bind("pci:1af4:1001", p) -- диск virtio
 *)
 procedure Bind*(w: array of char; p: integer): boolean;
-  var result, more: boolean; d, v, id: integer; dev: longint;
+  var result, more, isa: boolean; d, v, id: integer; dev: longint;
 begin
   assert(p >= 0, 20);
-  result := (len(w) >= 13) & (w[0] = "p") & (w[1] = "c") & (w[2] = "i") & (w[3] = ":");
+  isa := Legacy(w, p);
+  result := ~isa & (len(w) >= 13) & (w[0] = "p") & (w[1] = "c") & (w[2] = "i") & (w[3] = ":");
   if result then result := (w[8] = ":") & ((len(w) = 13) or (w[13] = 0X)) end;
   if result then
     v := Hex(w, 4); id := Hex(w, 9); d := 0; Sweep;
@@ -518,6 +601,7 @@ begin
       if more then Take(d, p, dev) end
     end
   end;
+  result := result or isa;   (* слово ISA -- тоже устройство, не имя (Launch, KChan.Bind) *)
   return result
 end Bind;
 
@@ -539,7 +623,7 @@ end Owned;
       портов, 2 -- линия прерывания (-1 -- её нет); what = 3 -- число устройств процесса (k
       не важен); 4 -- слово конфигурации PCI по смещению c (кратно 4, меньше 256); 5 и 6 --
       адрес в процессе и байтов окна памяти BAR номер c (0 -- не память); -1 -- устройства
-      нет или what, c неверны.
+      нет или what, c неверны (у устройства ISA слова конфигурации нет).
     modifies: proc, ready, users, alone, io
     example: Info(p, 0, 0, 0) = 0C040H; Info(p, 0, 5, 4) = 78000000H
 *)
@@ -553,7 +637,7 @@ begin
     elsif what = 1 then result := ports[d]
     elsif what = 2 then result := line[d]
     end
-  elsif (d # None) & (what = 4) & (c >= 0) & (c < 256) & (c mod 4 = 0) then
+  elsif (d # None) & (what = 4) & (c >= 0) & (c < 256) & (c mod 4 = 0) & (pci[d] # 0) then
     result := KPci.Read(pci[d], short(c))
   elsif (d # None) & (what = 5) & (c >= 0) & (c < Bars) then result := window[d * Bars + c]
   elsif (d # None) & (what = 6) & (c >= 0) & (c < Bars) then result := span[d * Bars + c]
