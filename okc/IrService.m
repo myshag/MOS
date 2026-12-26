@@ -9,7 +9,8 @@
       результат; если сервис недоступен -- пишет errUnavailable в err (V-7). Сервер
       (okc_svc_serve) вызывает @"M.%dispatch"(i, блок): процедура получает значения из блока,
       а var-параметры -- адресами полей блока, и блок уходит ответом. Описатель
-      @"M.%svc" = { контракт (как @okc.contract), путь /svc/M, N, dispatch или null, кэш
+      @"M.%svc" = { контракт (как @okc.contract), путь /svc/M (или из клаузы path заголовка,
+      V-15), N, dispatch или null, кэш
       соединения, @okc_state, @okc_state_fp (у сервера) }; раскладки блоков @"M.%lay.i" без
       ссылок. Состояние (V-11): @"M.%state"(буфер, op) копирует переменные модуля в буфер
       (op = 1), из буфера (op = 0) или только считает байты (op = 2) и возвращает конец.
@@ -217,11 +218,19 @@ begin
   assert(Ast.IsNode(g.c.tree, root) & (Ast.Kind(g.c.tree, root) = Ast.NModule), 21);
   n := Procs(g, root, procs);
   IrBuf.Clear(g.out);
-  path := "/svc/"; k := 5;
-  (*@ invariant -: path[0 .. k) -- "/svc/" и начало имени модуля
-      variant: len(path) - k
-  *)
-  while (k < len(path) - 1) & (g.modName[k - 5] # 0X) do path[k] := g.modName[k - 5]; inc(k) end;
+  if IrCtx.Path(g, root, path) then
+    k := 0;
+    (*@ invariant -: path[0 .. k) -- знаки имени из клаузы path
+        variant: len(path) - k
+    *)
+    while (k < len(path) - 1) & (path[k] # 0X) do inc(k) end
+  else
+    path := "/svc/"; k := 5;
+    (*@ invariant -: path[0 .. k) -- "/svc/" и начало имени модуля
+        variant: len(path) - k
+    *)
+    while (k < len(path) - 1) & (g.modName[k - 5] # 0X) do path[k] := g.modName[k - 5]; inc(k) end
+  end;
   path[k] := 0X;
   Sym(g, "path"); IrCtx.S(g, " = private unnamed_addr constant ["); IrCtx.I(g, k + 1);
   IrCtx.S(g, " x i8] "); IrBuf.Quoted(g.out, path, k); IrCtx.Ln(g);

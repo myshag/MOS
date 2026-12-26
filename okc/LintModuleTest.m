@@ -203,5 +203,17 @@ begin
   Put("(*@ module: M`kind: deploy`purpose: x`*) module M; import Out; end M.");
   Only("M-6");
 
+  (* V-15 *)
+  Put("(*@ module: M`kind: service`purpose: x`path: /dev/net`invariant 100: Valid`*) module M; ");
+  Add("const errUnavailable* = 9; procedure Valid(): boolean; ");
+  Add("begin return true end Valid; procedure P*(var err: integer); begin end P; end M.");
+  Clean;
+  Put("(*@ module: M`kind: service`purpose: x`path: dev net`invariant 100: Valid`*) module M; ");
+  Add("const errUnavailable* = 9; procedure Valid(): boolean; ");
+  Add("begin return true end Valid; procedure P*(var err: integer); begin end P; end M.");
+  Only("V-15");
+  Put("(*@ module: M`kind: lib`purpose: x`path: /dev/net`*) module M; end M.");
+  Only("V-15");
+
   Out.String("LintModuleTest: OK"); Out.Ln
 end LintModuleTest.

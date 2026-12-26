@@ -1,2 +1,2 @@
-VNet,Net pci:1af4:1000 /svc/Net
+VNet,Net pci:1af4:1000 /dev/net
 VNet,Net,Ip,Udp,Tftp,FetchUse

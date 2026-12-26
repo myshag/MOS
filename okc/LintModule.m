@@ -66,6 +66,50 @@ begin
   return result
 end StdClass;
 
+(*@ purpose: Текст клаузы path -- имя сервиса: "/", затем знаки a..z, 0..9, "/", ".", "-", "_"
+      (не меньше одного), короче 64 знаков (V-15).
+    modifies: -
+    example: Named("/dev/net") -- истина; Named("dev net") -- ложь
+*)
+procedure Named(text: array of char): boolean;
+  var result: boolean; k: integer; c: char;
+begin
+  result := (len(text) > 1) & (text[0] = "/") & (text[1] # 0X); k := 1;
+  (*@ invariant -: знаки text[1..k) годятся
+      variant: len(text) - k
+  *)
+  while result & (k < len(text)) & (text[k] # 0X) do
+    c := text[k];
+    result := (c >= "a") & (c <= "z") or (c >= "0") & (c <= "9") or (c = "/") or (c = ".")
+      or (c = "-") or (c = "_");
+    inc(k)
+  end;
+  result := result & (k < 64);
+  return result
+end Named;
+
+(*@ purpose: Проверить клаузу path заголовка a (V-15): только у сервиса, текст -- имя (Named).
+    pre 20: (a # nil) & (d # nil)
+    modifies: d^
+    example: path: /dev/net у модуля kind lib даёт ошибку V-15
+*)
+procedure CheckPath(a: Annot.Annotation; kind: array of char; d: Diag.List);
+  var i: integer; text: array Buf of char;
+begin
+  assert((a # nil) & (d # nil), 20);
+  i := Annot.Find(a, Annot.KPath, 0);
+  if (i >= 0) & (kind # "service") then
+    Diag.Add(d, Diag.Error, Annot.Line(a, i), Annot.Col(a, i),
+      "V-15: path clause outside a service module")
+  elsif i >= 0 then
+    text[0] := 0X;
+    if Annot.TextLength(a, i) < len(text) then Annot.GetText(a, i, text) end;
+    if ~Named(text) then
+      Diag.Add(d, Diag.Error, Annot.Line(a, i), Annot.Col(a, i), "V-15: bad service path")
+    end
+  end
+end CheckPath;
+
 (*@ purpose: Проверить заголовок (M-1); в kind записать вид модуля или пустую строку.
     pre 20: (t # nil) & (d # nil)
     pre 21: Ast.IsNode(t, root) & (Ast.Kind(t, root) = Ast.NModule)
@@ -108,7 +152,8 @@ begin
     end;
     if Annot.Find(a, Annot.KPurpose, 0) < 0 then
       Diag.Add(d, Diag.Error, Ast.Line(t, h), Ast.Col(t, h), "M-1: header has no purpose clause")
-    end
+    end;
+    CheckPath(a, kind, d)
   end
 end CheckHeader;
 

@@ -19,7 +19,7 @@
 *)
 module IrCtx;
 
-import Ast, CheckCtx, IrBuf, IrType, Sem, Types;
+import Ast, CheckCtx, IrBuf, IrType, ModKind, Sem, Types;
 
 const
   NameLen* = 64;
@@ -652,5 +652,19 @@ begin
   g.gcOn := false;
   assert(~g.gcOn, 60)
 end Frame;
+
+(*@ purpose: Имя сервиса модуля root из клаузы path его заголовка (V-15); ложь -- клаузы нет
+      (имя -- /svc/Имя модуля).
+    pre 20: (g # nil) & (g.c # nil)
+    modifies: path
+    example: Path(g, root, path) для сервиса с path: /dev/net -- истина, path = "/dev/net"
+*)
+procedure Path*(g: Gen; root: integer; var path: array of char): boolean;
+  var result: boolean;
+begin
+  assert((g # nil) & (g.c # nil), 20);
+  result := ModKind.Path(g.c.tree, root, path);
+  return result
+end Path;
 
 end IrCtx.

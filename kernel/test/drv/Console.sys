@@ -1,2 +1,2 @@
-VKbd,Cons isa:0060:0005:0001 /svc/Cons
+VKbd,Cons isa:0060:0005:0001 /dev/cons
 VKbd,Cons,ConsUse

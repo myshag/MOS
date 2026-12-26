@@ -68,7 +68,8 @@ keys() {
 # и $2.goterr (COM2), код -- в code. Если задан $iommu -- машина q35 с IOMMU VT-d (intel-iommu, первым
 # устройством), диски -- virtio 1.0 за ним (docs/KERNEL.md, раздел 19). С модулями: $sysnet -- сетевая
 # карта virtio-net в сети user QEMU (значение -- каталог сервера TFTP или 1), $syskeys -- файл клавиш,
-# которые монитор QEMU нажимает, когда процесс что-то вывел в COM1 (раздел 20).
+# которые монитор QEMU нажимает, когда процесс что-то вывел в COM1 (раздел 20); $sysfwd -- guestfwd сети
+# user (например tcp:10.0.2.100:7-cmd:cat -- эхо-сервер TCP, раздел 21).
 boot() {
   label=${2:-$1}
   rm -f $OUT/$label.got $OUT/$label.goterr
@@ -89,6 +90,7 @@ boot() {
   fi
   if [ -n "$3" ] && [ -n "$sysnet" ]; then
     tftp=""; [ -d "$sysnet" ] && tftp=",tftp=$sysnet"
+    [ -n "$sysfwd" ] && tftp="$tftp,guestfwd=$sysfwd"
     dev="$dev -netdev user,id=n0$tftp -device virtio-net-pci,netdev=n0"
   fi
   if [ -n "$3" ] && [ -n "$syskeys" ]; then
@@ -168,9 +170,11 @@ if [ $# = 0 ]; then
     [ -n "$noqemu" ] && { echo "p-$name: built"; continue; }
     # Запуски по очереди с общим диском (если их несколько или есть $dir/$name.disk -- начало
     # диска; $name.disk2, $name.disk3 -- ещё диски; $name.iommu -- машина с IOMMU; $name.net --
-    # сетевая карта, каталог $name.tftp -- файлы сервера TFTP; $name.keys -- клавиши); вывод -- общий.
-    sysdisk=""; iommu=""; sysnet=""; syskeys=""
+    # сетевая карта, каталог $name.tftp -- файлы сервера TFTP; $name.fwd -- guestfwd; $name.keys --
+    # клавиши); вывод -- общий.
+    sysdisk=""; iommu=""; sysnet=""; syskeys=""; sysfwd=""
     [ -f $dir/$name.iommu ] && iommu=1
+    [ -f $dir/$name.fwd ] && { sysnet=1; sysfwd=$(head -1 $dir/$name.fwd); }
     [ -f $dir/$name.net ] && sysnet=1
     [ -d $dir/$name.tftp ] && sysnet=$(cd $dir/$name.tftp && pwd)
     [ -f $dir/$name.keys ] && syskeys=$dir/$name.keys
@@ -189,7 +193,7 @@ if [ $# = 0 ]; then
       cat $OUT/p-$name-run$k.goterr >> $OUT/p-$name.allerr
       [ "$first" = 0 ] && first=$code
     done < $OUT/p-$name.parts
-    sysdisk=""; iommu=""; sysnet=""; syskeys=""; code=$first
+    sysdisk=""; iommu=""; sysnet=""; syskeys=""; sysfwd=""; code=$first
     cp $OUT/p-$name.all $OUT/p-$name.got; cp $OUT/p-$name.allerr $OUT/p-$name.goterr
     check $dir/$name p-$name
   done

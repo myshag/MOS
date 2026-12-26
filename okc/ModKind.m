@@ -2,7 +2,7 @@
     kind: lib
     purpose: Вид модуля (клауза kind заголовка) для проверки и генерации: сервис в программе
       клиента -- заглушка, в корне -- сервер (PROCESSES.md, раздел 6); модуль system и
-      клаузы symbol и interrupt его процедур (docs/KERNEL.md).
+      клаузы symbol и interrupt его процедур (docs/KERNEL.md); имя сервиса из клаузы path (V-15).
     note: Ошибки заголовка здесь не сообщаются: их находит линтер (M-1).
 *)
 module ModKind;
@@ -31,6 +31,32 @@ begin
     if (i >= 0) & (Annot.TextLength(a, i) < len(kind)) then Annot.GetText(a, i, kind) end
   end
 end Get;
+
+(*@ purpose: Имя сервиса из клаузы path заголовка модуля root (V-15: "/dev/net" и т. п.);
+      ложь -- клаузы нет или текст не помещается в path.
+    pre 20: t # nil
+    pre 21: Ast.IsNode(t, root) & (Ast.Kind(t, root) = Ast.NModule)
+    modifies: path
+    example: для заголовка с path: /dev/net -- истина, path = "/dev/net"
+*)
+procedure Path*(t: Ast.Tree; root: integer; var path: array of char): boolean;
+  var result: boolean; h, i: integer; a: Annot.Annotation; text: array Scan.MaxLexeme of char;
+begin
+  assert(t # nil, 20);
+  assert(Ast.IsNode(t, root) & (Ast.Kind(t, root) = Ast.NModule), 21);
+  result := false; path[0] := 0X;
+  h := Ast.Child(t, root, 3);
+  if (h # Ast.NoNode) & (Ast.Kind(t, h) = Ast.NAnnot)
+      & (Ast.StringLength(t, Ast.Str(t, h)) < len(text)) then
+    Ast.GetString(t, Ast.Str(t, h), text);
+    a := Annot.Parse(text, Ast.Line(t, h), Ast.Col(t, h) + 3, Diag.New());
+    i := Annot.Find(a, Annot.KPath, 0);
+    if (i >= 0) & (Annot.TextLength(a, i) < len(path)) then
+      Annot.GetText(a, i, path); result := true
+    end
+  end;
+  return result
+end Path;
 
 (*@ purpose: Модуль с корнем root -- сервис (kind: service).
     pre 20: t # nil
