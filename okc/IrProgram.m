@@ -6,10 +6,11 @@
       Sema (импортируемые раньше), @okc_main вызывает их тела в том же порядке. Корень --
       последний модуль. Сервис, который не корень, -- заглушка (IrService.Client); корень-сервис
       -- сервер: после тел модулей @okc_main вызывает okc_svc_serve (PROCESSES.md, раздел 6.2),
-      а @okc_state сохраняет и восстанавливает переменные всех модулей (V-11). Функции
-      встроенного модуля Machine, внешние функции клауз symbol и входы обработчиков прерываний
-      выводит IrSystem. Корни сборщика (docs/IR.md, раздел 3): @okc.gc = [вершина теневого
-      стека, таблица глобальных переменных с указателями @okc.gc.globals].
+      а @okc_state сохраняет и восстанавливает переменные всех модулей, кроме модулей вида
+      system -- рантайма процесса: задачи, кучи, каналы (V-11). Функции встроенного модуля
+      Machine, внешние функции клауз symbol и входы обработчиков прерываний выводит IrSystem.
+      Корни сборщика (docs/IR.md, раздел 3): @okc.gc = [вершина теневого стека, таблица
+      глобальных переменных с указателями @okc.gc.globals].
 *)
 module IrProgram;
 
@@ -58,7 +59,8 @@ begin
 end Defined;
 
 (*@ purpose: Вывести модули программы s в prog; у программы-сервера (svc: корень -- сервис) --
-      и функции состояния модулей (stated[k] -- у модуля k она есть). Результат -- отпечаток
+      и функции состояния модулей, кроме модулей вида system (stated[k] -- у модуля k она
+      есть): их переменные -- состояние рантайма процесса, не программы. Результат -- отпечаток
       состояния программы (V-11): 0, если сохранить его копией нельзя.
     pre 20: (g # nil) & (s # nil) & (prog # nil) & (g.nmods = Sema.OrderCount(s))
     post 60: result >= 0
@@ -84,7 +86,7 @@ begin
       IrModule.Module(g, Unit.Root(u), IrModule.Plain, prog);
       if g.serving then IrService.Server(g, Unit.Root(u), prog) end;
       IrSystem.Symbols(g, Unit.Root(u), prog); IrSystem.Interrupts(g, Unit.Root(u), prog);
-      g.serving := false; g.system := false; stated[k] := svc
+      stated[k] := svc & ~g.system; g.serving := false; g.system := false
     end;
     if stated[k] then
       f := IrService.State(g, Unit.Root(u), prog);
