@@ -6,7 +6,7 @@ BUILD = build
 
 TESTS = DiagTest ScanTest AnnotTest AstTest PStateTest AstShowTest ParseExprTest ParseTypeTest ParseStmtTest ParseDeclTest LintContractTest LintModuleTest LintNamesTest LintFrameTest LintSizeTest LintTextTest NamesTest TypesTest TypeRelTest SymbolsTest SemTest PredefTest CheckOpsTest CheckExprTest CheckTypeTest CheckStmtTest CheckDeclTest SemaTest IrBufTest IrTypeTest IrPreludeTest StdLibTest
 
-.PHONY: test clean lint all e2e bootstrap
+.PHONY: test clean lint all e2e bootstrap bench
 
 $(BUILD):
 	mkdir -p $(BUILD)
@@ -128,12 +128,20 @@ bootstrap: $(BUILD)/okc
 	cmp $(BUILD)/okc1.ll $(BUILD)/okc3.ll
 	@echo "bootstrap: okc with the precise collector (kernel/KGc.m) gives the same okc1.ll"
 
+# Замеры для docs/CPU.md (раздел 11): цена проверок (okc компилирует сам себя без проверок
+# разных видов; время и, если есть valgrind, число инструкций) и обмен сообщениями задач и
+# процессов. Около двух минут; BENCH_RUNS -- число прогонов для времени, BENCH_VG=0 -- без
+# valgrind.
+bench: $(BUILD)/okc
+	sh bench.sh $(BUILD)/okc "$(OKC_SRC) $(STD)"
+
 # Линтер проверяет сам проект.
 lint: $(BUILD)/okc
 	$(BUILD)/okc check *.m $(STD) xtest/*.m xtest/sys/*.m ../examples/*.m
 	$(BUILD)/okc check xtest/sys/v2/*.m
 	$(BUILD)/okc check std/Strings.m std/Deploy.m xtest/deploy/*.m
 	$(BUILD)/okc check xtest/low/*.m
+	$(BUILD)/okc check bench/*.m
 	$(BUILD)/okc check ../kernel/KGc.m ../kernel/KXMem.m ../kernel/KIdle.m ../kernel/KXHeap.m ../kernel/KTask.m \
 	  ../kernel/KChan.m ../kernel/KSvc.m ../kernel/KFrame.m ../kernel/KVm.m xtest/gc/*.m
 	$(BUILD)/okc check ../kernel/*.m ../kernel/test/*.m ../kernel/test/proc/*.m

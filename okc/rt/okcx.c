@@ -28,7 +28,9 @@
 #include <sys/syscall.h>
 #include <linux/futex.h>
 
+#ifndef XREGION                          /* замер под valgrind задаёт меньший (bench.sh) */
 #define XREGION (64L << 30)              /* резерв адресов области */
+#endif
 #define XBASE ((char *) 0x300000000000L) /* адрес общей области во всех процессах */
 #define XMINCLS 5                        /* наименьший блок -- 32 байта */
 #define XMAXCLS 40
